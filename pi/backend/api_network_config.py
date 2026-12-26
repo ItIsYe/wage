@@ -19,7 +19,7 @@ from network import settings as net
 from network.nm import terse_fields
 
 from .database import db_cursor
-from .schemas import NetworkConfigIn, WifiNetworkIn, WifiOrderIn, WifiTestIn
+from .schemas import NetworkConfigIn, WifiNetworkIn, WifiTestIn
 
 router = APIRouter(prefix="/api/v1/config/network", tags=["network-config"])
 
@@ -78,7 +78,7 @@ def _service_active() -> bool | None:
 def _to_public(s: net.NetworkSettings) -> dict:
     st = _state()
     wifi = _wifi_interfaces()
-    first = s.wifi_networks[0] if s.wifi_networks else None
+    first = s.selected_network or (s.wifi_networks[0] if s.wifi_networks else None)
     dhcp = net.dhcp_range(s, _scale_ip(s))
     return {
         "network_mode": s.mode,
@@ -93,9 +93,9 @@ def _to_public(s: net.NetworkSettings) -> dict:
         "ap_channel": s.ap_channel,
         "ap_channels": list(net.AP_CHANNELS),
         "dhcp_range": f"{dhcp[0]} – {dhcp[1]}",
-        "wifi_networks": [{"id": n.id, "ssid": n.ssid, "password_set": bool(n.password), "security": n.security,
-                           "autoconnect": n.autoconnect, "hidden": n.hidden} for n in s.wifi_networks],
-        # Bis die WLAN-Liste eine eigene Oberflaeche hat: erstes WLAN der Liste
+        "wifi_networks": [_public_wifi(n) for n in s.wifi_networks],
+        "wifi_selected": s.wifi_selected,
+        # aeltere Oberflaechen: ausgewaehltes (sonst erstes) WLAN
         "client_ssid": first.ssid if first else "",
         "client_password_set": bool(first and first.password),
         "last_network_apply_status": st.get("last_network_apply_status", "never"),
@@ -159,20 +159,23 @@ def set_network_config(payload: NetworkConfigIn):
         s.ap_password = upd["ap_password"]
     if upd.get("client_ssid") is not None:
         # Uebergang bis zur Listen-Oberflaeche: das Feld bearbeitet das erste WLAN der Liste
+        # aeltere Oberflaechen: Feld bearbeitet das ausgewaehlte WLAN
         ssid = upd["client_ssid"].strip()
-        first = s.wifi_networks[0] if s.wifi_networks else None
+        first = s.selected_network
         if not ssid:
             if first:
-                s.wifi_networks.pop(0)
+                s.wifi_networks.remove(first)
+                s.wifi_selected = ""
         elif first:
             first.ssid = ssid
             if upd.get("client_password"):
                 first.password = upd["client_password"]
         else:
-            s.wifi_networks.insert(0, net.WifiNetwork(id=net.WifiNetwork.new_id(), ssid=ssid,
-                                                      password=upd.get("client_password") or ""))
-    elif upd.get("client_password") and s.wifi_networks:
-        s.wifi_networks[0].password = upd["client_password"]
+            n = net.WifiNetwork(id=net.WifiNetwork.new_id(), ssid=ssid, password=upd.get("client_password") or "")
+            s.wifi_networks.insert(0, n)
+            s.wifi_selected = n.id
+    elif upd.get("client_password") and s.selected_network:
+        s.selected_network.password = upd["client_password"]
     try:
         with db_cursor() as (conn, _):
             net.save(conn, s)
@@ -197,7 +200,8 @@ def get_ap_password_secret(request: Request):
 def get_client_password_secret(request: Request):
     _require_local(request)
     s = _load()
-    return {"ok": True, "value": s.wifi_networks[0].password if s.wifi_networks else ""}
+    n = s.selected_network
+    return {"ok": True, "value": n.password if n else ""}
 
 
 def _new_request_id(suffix: str = "") -> str:
@@ -205,17 +209,18 @@ def _new_request_id(suffix: str = "") -> str:
 
 
 def _public_wifi(n: net.WifiNetwork) -> dict:
-    return {"id": n.id, "ssid": n.ssid, "password_set": bool(n.password), "security": n.security,
-            "autoconnect": n.autoconnect, "hidden": n.hidden}
+    return {"id": n.id, "ssid": n.ssid, "password_set": bool(n.password), "security": n.security, "hidden": n.hidden}
 
 
-def _save_and_apply_wifi(s: net.NetworkSettings) -> str:
-    """WLAN-Liste speichern und sofort uebernehmen lassen - nur die Liste, der AP bleibt unberuehrt."""
-    request_id = _new_request_id(":wifi")
+def _save_wifi(s: net.NetworkSettings, apply: bool) -> str | None:
+    """WLAN-Liste speichern; betrifft die Aenderung das ausgewaehlte WLAN, sofort uebernehmen lassen
+    (nur Liste und Auswahl - der AP und vorgemerkte AP-Aenderungen bleiben unberuehrt)."""
+    request_id = _new_request_id(":wifi") if apply else None
     try:
         with db_cursor() as (conn, _):
             net.save(conn, s)
-            net.write_state(conn, {"network_apply_request": request_id})
+            if request_id:
+                net.write_state(conn, {"network_apply_request": request_id})
     except net.SettingsError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return request_id
@@ -239,8 +244,6 @@ def _apply_fields(n: net.WifiNetwork, payload: WifiNetworkIn) -> None:
         n.security = payload.security
         if payload.security == "open":
             n.password = ""
-    if payload.autoconnect is not None:
-        n.autoconnect = payload.autoconnect
     if payload.hidden is not None:
         n.hidden = payload.hidden
 
@@ -251,17 +254,16 @@ def add_wifi(payload: WifiNetworkIn):
     n = net.WifiNetwork(id=net.WifiNetwork.new_id(), ssid="")
     _apply_fields(n, payload)
     s.wifi_networks.append(n)
-    return {"ok": True, "network": _public_wifi(n), "request_id": _save_and_apply_wifi(s)}
+    # Gespeichert wird nur; verbunden wird erst, wenn es im Dropdown ausgewaehlt wird
+    return {"ok": True, "network": _public_wifi(n), "request_id": _save_wifi(s, apply=False)}
 
 
-@router.post("/wifi/order")
-def order_wifi(payload: WifiOrderIn):
+@router.post("/wifi/disconnect")
+def disconnect_wifi():
+    """Stick mit keinem WLAN verbinden (Auswahl "nicht verbinden")."""
     s = _load()
-    by_id = {n.id: n for n in s.wifi_networks}
-    if sorted(payload.ids) != sorted(by_id):
-        raise HTTPException(status_code=400, detail="Die Reihenfolge muss jedes WLAN genau einmal enthalten.")
-    s.wifi_networks = [by_id[i] for i in payload.ids]
-    return {"ok": True, "request_id": _save_and_apply_wifi(s)}
+    s.wifi_selected = ""
+    return {"ok": True, "request_id": _save_wifi(s, apply=True)}
 
 
 def _action_pending(st: dict[str, str]) -> bool:
@@ -303,7 +305,7 @@ def update_wifi(net_id: str, payload: WifiNetworkIn):
     s = _load()
     n = _find(s, net_id)
     _apply_fields(n, payload)
-    return {"ok": True, "network": _public_wifi(n), "request_id": _save_and_apply_wifi(s)}
+    return {"ok": True, "network": _public_wifi(n), "request_id": _save_wifi(s, apply=n.id == s.wifi_selected)}
 
 
 @router.delete("/wifi/{net_id}")
@@ -311,13 +313,19 @@ def delete_wifi(net_id: str):
     s = _load()
     n = _find(s, net_id)
     s.wifi_networks.remove(n)
-    return {"ok": True, "request_id": _save_and_apply_wifi(s)}
+    was_selected = s.wifi_selected == n.id
+    if was_selected:
+        s.wifi_selected = ""
+    return {"ok": True, "request_id": _save_wifi(s, apply=was_selected)}
 
 
 @router.post("/wifi/{net_id}/connect")
 def connect_wifi(net_id: str):
-    _find(_load(), net_id)
-    return {"ok": True, "action_id": _request_action({"type": "connect", "network_id": net_id})}
+    """Dieses WLAN auswaehlen: der Stick verbindet sich nur noch damit."""
+    s = _load()
+    _find(s, net_id)
+    s.wifi_selected = net_id
+    return {"ok": True, "request_id": _save_wifi(s, apply=True)}
 
 
 @router.get("/action")

@@ -171,8 +171,8 @@ class Service:
         return status
 
     def handle_request(self, request_id: str) -> None:
-        """Anforderung "Jetzt anwenden". Endet die ID auf ":wifi", wird nur die WLAN-Liste des Sticks
-        uebernommen (Aenderungen an der Liste wirken sofort, ohne vorgemerkte AP-Aenderungen mitzunehmen)."""
+        """Anforderung "Jetzt anwenden". Endet die ID auf ":wifi", werden nur WLAN-Liste und Auswahl des
+        Sticks uebernommen (wirken sofort, ohne vorgemerkte AP-Aenderungen mitzunehmen)."""
         wifi_only = request_id.endswith(":wifi")
         self.event("WLAN-Liste wird übernommen" if wifi_only else "Neue Netzwerk-Einstellungen werden angewendet")
         self.store.put({K_LAST_STATUS: "applying", K_LAST_AT: now_iso()})
@@ -181,6 +181,7 @@ class Service:
             if wifi_only:
                 s = self.applied_settings()
                 s.wifi_networks = current.wifi_networks
+                s.wifi_selected = current.wifi_selected
             else:
                 s = current
             settings_mod.validate(s)
@@ -201,14 +202,14 @@ class Service:
             if status["stick"].get("connected"):
                 parts.append(f"USB-Stick verbunden mit {status['stick']['ssid']}")
             elif wifi_only:
-                parts.append("WLAN-Liste übernommen")
+                parts.append("USB-Stick nicht verbunden" if not s.wifi_selected else "WLAN übernommen")
             result = "applied: " + ", ".join(parts)
         self.event(result.split(": ", 1)[1])
         self.store.put({K_LAST_STATUS: result, K_LAST_AT: now_iso(), K_DONE: request_id})
 
     def handle_action(self, raw: str) -> None:
-        """Aktion aus der Oberflaeche: "connect" (WLAN der Liste jetzt verbinden) oder "test"
-        (Zugangsdaten ausprobieren, ohne zu speichern). Das Ergebnis landet in network_action_result."""
+        """Aktion aus der Oberflaeche: "test" (Zugangsdaten ausprobieren, ohne zu speichern).
+        Das Ergebnis landet in network_action_result."""
         try:
             action = json.loads(raw)
         except ValueError:
@@ -218,9 +219,7 @@ class Service:
         self.store.put({K_ACTION: json.dumps({"id": action_id, "type": action.get("type")}), K_ACTION_DONE: ""})
         ctx = Context(settings=self.applied_settings(), state=self.state)
         try:
-            if action.get("type") == "connect":
-                result = self.reconciler.connect_network(ctx, str(action.get("network_id", "")))
-            elif action.get("type") == "test":
+            if action.get("type") == "test":
                 net = settings_mod.WifiNetwork.from_dict(action.get("network") or {})
                 result = self.reconciler.test_network(ctx, net)
             else:

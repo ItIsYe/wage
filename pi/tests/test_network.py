@@ -18,7 +18,8 @@ def settings(**kw):
     base = dict(mode="ap_client", ap_ssid="wage-net", ap_password="geheim12345", ap_ip="192.168.50.1",
                 ap_channel="auto",
                 wifi_networks=[net.WifiNetwork(id="a1", ssid="Home Wlan", password="pass#wort!+"),
-                               net.WifiNetwork(id="b2", ssid="Smarthome", password="anderes-pw")])
+                               net.WifiNetwork(id="b2", ssid="Smarthome", password="anderes-pw")],
+                wifi_selected="a1")
     base.update(kw)
     return net.NetworkSettings(**base)
 
@@ -162,7 +163,7 @@ def test_validate_rules():
         net.validate(settings(wifi_networks=dup))
     with pytest.raises(net.SettingsError):
         net.validate(settings(wifi_networks=[net.WifiNetwork(id="x", ssid="wage-net", password="12345678")]))
-    net.validate(settings(wifi_networks=[net.WifiNetwork(id="x", ssid="Cafe")]))  # offenes WLAN
+    net.validate(settings(wifi_networks=[net.WifiNetwork(id="x", ssid="Cafe")], wifi_selected="x"))  # offenes WLAN
 
 
 def test_dhcp_range_never_covers_scale_or_ap():
@@ -193,6 +194,7 @@ def test_migrate_old_settings(tmp_path):
     s = net.load(c)
     assert s.mode == "ap_client" and s.ap_channel == "auto"
     assert [(n.ssid, n.password) for n in s.wifi_networks] == [("Home Wlan", "pw-12345")]
+    assert s.wifi_selected == s.wifi_networks[0].id
     assert net.migrate(c) is False  # nur einmal
     assert c.execute("SELECT COUNT(*) FROM app_state WHERE key='client_ssid'").fetchone()[0] == 0
 
@@ -242,7 +244,7 @@ def test_first_run_creates_profiles_and_binds_to_mac(rig):
     assert ("scan", "wlan0", True) in fake.calls                            # Kanal-Scan ueber den Stick
     assert (paths.dhcp_conf.read_text() == "dhcp-range=192.168.50.150,192.168.50.199,255.255.255.0,12h\n")
     wifi = sorted(f.name for f in paths.conn_dir.glob("wage-wlan-*"))
-    assert wifi == ["wage-wlan-a1.nmconnection", "wage-wlan-b2.nmconnection"]
+    assert wifi == ["wage-wlan-a1.nmconnection"]          # nur das ausgewaehlte WLAN bekommt ein Profil
     assert f"mac-address={USB_MAC}" in (paths.conn_dir / "wage-wlan-a1.nmconnection").read_text()
     assert ("delete", "old-client") in fake.calls and ("noauto", "imager") in fake.calls
     assert not paths.legacy_dispatcher.exists()
@@ -407,19 +409,27 @@ def test_status_shows_visibility_of_networks(rig):
     st = rec.run(Context(settings=settings()))
     nets = {n["ssid"]: n for n in st["stick"]["networks"]}
     assert nets["Home Wlan"]["visible"] and nets["Home Wlan"]["signal"] == 80 and nets["Home Wlan"]["active"]
-    assert not nets["Smarthome"]["visible"] and nets["Smarthome"]["priority"] == 2
+    assert not nets["Smarthome"]["visible"] and not nets["Smarthome"]["selected"] and nets["Home Wlan"]["selected"]
 
 
-def test_connect_network_switches_stick(rig):
+def test_selecting_other_network_switches_stick(rig):
     fake, rec, paths, _ = rig
-    ctx = Context(settings=settings())
-    rec.run(ctx)
+    rec.run(Context(settings=settings()))
     fake.calls.clear()
-    r = rec.connect_network(ctx, "b2")
-    assert r["ok"] and ("up", profile_uuid("wage-wlan-b2")) in fake.calls and r["internet"] is True
+    st = rec.run(Context(settings=settings(wifi_selected="b2"), force_connect=True))
+    assert not (paths.conn_dir / "wage-wlan-a1.nmconnection").exists()
+    assert (paths.conn_dir / "wage-wlan-b2.nmconnection").exists()
+    assert ("delete", profile_uuid("wage-wlan-a1")) in fake.calls
     assert ("up", profile_uuid(AP_ID)) not in fake.calls
-    assert rec.connect_network(ctx, "gibtsnicht")["ok"] is False
-    assert rec.connect_network(Context(settings=settings(mode="ap")), "b2")["ok"] is False
+    # "nicht verbinden": kein Profil mehr, AP laeuft weiter
+    st = rec.run(Context(settings=settings(wifi_selected="")))
+    assert not list(paths.conn_dir.glob("wage-wlan-*")) and st["ap"]["active"]
+
+
+def test_validate_selected_must_exist():
+    with pytest.raises(net.SettingsError):
+        net.validate(settings(wifi_selected="weg"))
+    net.validate(settings(wifi_selected=""))
 
 
 def test_test_network_restores_previous_connection(rig):
@@ -473,13 +483,15 @@ def test_wifi_only_apply_keeps_pending_ap_changes(tmp_path, rig):
     s = store.current_settings()
     s.ap_password = "vorgemerkt-123"                  # gespeichert, aber nicht angewendet
     s.wifi_networks.append(net.WifiNetwork(id="c3", ssid="Hotspot", password="handy-1234"))
+    s.wifi_selected = "c3"
     with store.conn() as conn:
         net.save(conn, s)
     svc.handle_request("req-2:wifi")
     applied = json.loads(store.get("network_applied")["network_applied"])
     assert applied["ap_password"] == "geheim12345"
     assert [n["ssid"] for n in applied["wifi_networks"]] == ["Home Wlan", "Smarthome", "Hotspot"]
-    assert (paths.conn_dir / "wage-wlan-c3.nmconnection").exists()
+    assert applied["wifi_selected"] == "c3"
+    assert [f.name for f in paths.conn_dir.glob("wage-wlan-*")] == ["wage-wlan-c3.nmconnection"]
     assert "geheim12345" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
 
 
@@ -495,6 +507,3 @@ def test_service_action_test_removes_password(tmp_path, rig):
     assert st["network_action_done"] == "a-1"
     res = json.loads(st["network_action_result"])
     assert res["ok"] and res["id"] == "a-1" and res["type"] == "test"
-    req = json.dumps({"id": "a-2", "type": "connect", "network_id": "b2"})
-    svc.handle_action(req)
-    assert json.loads(store.get("network_action_result")["network_action_result"])["ok"]

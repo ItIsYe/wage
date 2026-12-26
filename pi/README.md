@@ -117,7 +117,7 @@ ob alles so läuft wie angewendet, und korrigiert nur, was abweicht.
 ### Modi
 - **Nur Waage-WLAN:** AP `wage-net` auf dem eingebauten WLAN. Internet nur über LAN-Kabel.
 - **Waage-WLAN + WLAN über USB-Stick:** AP wie oben, zusätzlich verbindet sich der USB-Stick
-  mit einem WLAN aus der Liste (Reihenfolge = Priorität). Fehlt der Stick, läuft der AP trotzdem.
+  mit dem ausgewählten WLAN. Fehlt der Stick, läuft der AP trotzdem.
 
 Einen Modus ohne AP gibt es nicht mehr: die Waage erreicht den Pi (und ihre Updates) nur über den AP.
 
@@ -131,10 +131,12 @@ Einen Modus ohne AP gibt es nicht mehr: die Waage erreicht den Pi (und ihre Upda
   Waage gerade eine Firmware (`/api/v1/esp-firmware/latest.bin`), wartet eine AP-Änderung, bis sie fertig ist
 - Die Profile hängen an der festen MAC der Adapter (wlan0/wlan1 tauschen je nach Boot-Reihenfolge)
 
-### WLAN-Liste für den USB-Stick
-- Unter **Konfiguration → WLANs für den USB-Stick**: hinzufügen (mit Scan), bearbeiten, löschen, Reihenfolge ▲▼
-- Der Stick verbindet sich mit dem ersten erreichbaren WLAN der Liste; „automatisch verbinden“ aus = nur per **Verbinden**
-- Änderungen an der Liste gelten sofort (nur die Liste – vorgemerkte AP-Änderungen bleiben vorgemerkt)
+### WLAN für den USB-Stick
+- Unter **Konfiguration → WLAN für den USB-Stick**: gespeicherte WLANs im Dropdown, **Verbinden** / **Trennen**,
+  **Bearbeiten**, **Löschen**; neue WLANs über das Formular darunter (mit Scan) speichern
+- Der Stick ist immer nur mit dem ausgewählten WLAN verbunden (nur dieses bekommt ein NetworkManager-Profil).
+  Ist es weg, versucht er es weiter – er wechselt nicht von selbst zu einem anderen
+- Auswahl und Änderungen am ausgewählten WLAN gelten sofort (nur der Stick – vorgemerkte AP-Änderungen bleiben vorgemerkt)
 - **Verbindung testen** probiert Zugangsdaten auf dem Stick aus, ohne zu speichern (bis ca. 45 s, der Stick ist so lange
   getrennt; danach wird die vorige Verbindung wiederhergestellt). Meldet IP und ob Internet erreichbar ist
 - Passwörter: alle Tastaturzeichen außer Umlauten und ß (WPA2-Standard), auch `#`, `!`, `+`, `;`

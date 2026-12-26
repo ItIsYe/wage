@@ -259,7 +259,7 @@ class Reconciler:
         visible: dict[str, int] = {}          # SSID -> bestes Signal laut (zwischengespeichertem) Scan
         status: dict = {"present": stick is not None, "adapter": stick.name if stick else None,
                         "connected": False, "ssid": "", "ip": "", "signal": None, "error": None, "networks": []}
-        if s.mode == "ap_client" and stick is None and s.wifi_networks:
+        if s.mode == "ap_client" and stick is None and s.selected_network:
             status["error"] = "Kein USB-WLAN-Stick gefunden - der AP für die Waage läuft trotzdem."
             self._log_once("no-stick", status["error"])
         elif stick is not None:
@@ -269,7 +269,8 @@ class Reconciler:
             scan = {e.ssid: e.security for e in entries}
             for e in entries:
                 visible[e.ssid] = max(visible.get(e.ssid, 0), e.signal)
-            for i, net in enumerate(s.wifi_networks):
+            # Nur das ausgewaehlte WLAN bekommt ein Profil: so kann der Stick mit genau einem Netz verbunden sein
+            for net in [s.selected_network] if s.selected_network else []:
                 # Verschluesselung laut Scan merken: ist das Netz mal nicht sichtbar, bleibt das Profil gleich
                 # (sonst wuerde es bei jedem Lauf neu geschrieben und die Verbindung neu aufgebaut)
                 sec = scan.get(net.ssid)
@@ -277,7 +278,7 @@ class Reconciler:
                     sec = ctx.state.get(f"sec:{net.id}")
                 else:
                     ctx.state[f"sec:{net.id}"] = sec
-                want[filename_for(net)] = (net, max(1, 50 - i), sec)
+                want[filename_for(net)] = (net, 50, sec)
 
         # Nicht mehr gewuenschte Profile entfernen
         by_file = {c.filename: c for c in self.nm.connections() if c.filename}
@@ -341,33 +342,14 @@ class Reconciler:
         status["ip"] = self.nm.ip4(stick.name) if status["connected"] else ""
         if status["connected"]:
             status["error"] = None
-        status["networks"] = [{"id": n.id, "ssid": n.ssid, "priority": i + 1, "autoconnect": n.autoconnect,
+        status["selected"] = s.wifi_selected
+        status["networks"] = [{"id": n.id, "ssid": n.ssid, "selected": n.id == s.wifi_selected,
                                "active": status["connected"] and n.ssid == ssid,
                                "visible": n.ssid in visible, "signal": visible.get(n.ssid)}
-                              for i, n in enumerate(s.wifi_networks)]
+                              for n in s.wifi_networks]
         return status
 
     # --- Aktionen aus der Oberflaeche --------------------------------------------------------
-    def connect_network(self, ctx: Context, net_id: str) -> dict:
-        """Stick sofort mit einem WLAN der (angewendeten) Liste verbinden."""
-        net = next((n for n in ctx.settings.wifi_networks if n.id == net_id), None)
-        _, stick = adapters_mod.roles(adapters_mod.detect(self.paths.sysfs))
-        if net is None:
-            return {"ok": False, "message": "Dieses WLAN steht nicht (mehr) in der Liste."}
-        if stick is None:
-            return {"ok": False, "message": "Kein USB-WLAN-Stick gefunden."}
-        if ctx.settings.mode != "ap_client":
-            return {"ok": False, "message": "Im Modus „Nur Waage-WLAN“ ist der Stick nicht in Benutzung."}
-        self.log(f"Verbinde USB-Stick mit „{net.ssid}“")
-        r = self.nm.up(profile_uuid(wifi_id(net)), wait=40)
-        if not r.ok:
-            msg = explain(r.output)
-            self.log(f"„{net.ssid}“: {msg}")
-            return {"ok": False, "message": f"„{net.ssid}“: {msg}"}
-        ip = self.nm.ip4(stick.name)
-        return {"ok": True, "message": f"Verbunden mit „{net.ssid}“" + (f" (IP {ip})" if ip else ""), "ip": ip,
-                "internet": self.nm.internet(stick.name)}
-
     def test_network(self, ctx: Context, net: WifiNetwork) -> dict:
         """Zugangsdaten auf dem Stick ausprobieren, ohne sie zu speichern. Der AP bleibt unberuehrt;
         die bisherige Verbindung des Sticks wird danach wiederhergestellt."""
@@ -400,7 +382,7 @@ class Reconciler:
             self.nm.delete(profile.uuid)
             if previous and previous.uuid != profile.uuid:
                 self.nm.up(previous.uuid)
-            elif ctx.settings.mode == "ap_client" and ctx.settings.wifi_networks:
+            elif ctx.settings.mode == "ap_client" and ctx.settings.selected_network:
                 self.nm.device_connect(stick.name)
         self.log(f"Test „{net.ssid}“: {result['message']}")
         return result

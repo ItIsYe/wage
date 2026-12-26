@@ -56,14 +56,22 @@
   </div>
 
   <div class="card">
-    <h3>WLANs für den USB-Stick</h3>
-    <p class="hint">Der Stick verbindet sich mit dem ersten erreichbaren WLAN der Liste (oben zuerst). Änderungen an der Liste gelten sofort – das Waage-WLAN bleibt dabei unberührt.</p>
-    <div id="wifi-list" class="wifi-list"></div>
+    <h3>WLAN für den USB-Stick</h3>
+    <p class="hint">Der Stick ist immer nur mit dem hier ausgewählten WLAN verbunden. Das Waage-WLAN bleibt davon unberührt.</p>
+    <div class="form-group">
+      <label>Verbinden mit</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <select id="wifi-select" style="flex:1;min-width:220px" onchange="wifiSelectChanged()"></select>
+        <button type="button" id="btn-wifi-connect" onclick="connectSelectedWifi()">Verbinden</button>
+        <button type="button" id="btn-wifi-edit" class="btn-secondary" onclick="editSelectedWifi()">Bearbeiten</button>
+        <button type="button" id="btn-wifi-delete" class="btn-secondary" onclick="deleteSelectedWifi()">Löschen</button>
+      </div>
+    </div>
     <div id="wifi-list-msg" class="msg"></div>
   </div>
 
   <div class="card" id="wifi-form-card">
-    <h3 id="wifi-form-title">WLAN hinzufügen</h3>
+    <h3 id="wifi-form-title">Neues WLAN speichern</h3>
     <input type="hidden" id="wifi-edit-id">
     <div class="grid two">
       <div class="form-group">
@@ -87,12 +95,11 @@
       </div>
     </div>
     <div class="mode-group" style="margin-top:4px">
-      <label class="mode-label"><input type="checkbox" id="wifi-autoconnect" checked> automatisch verbinden</label>
       <label class="mode-label"><input type="checkbox" id="wifi-hidden"> verstecktes WLAN</label>
     </div>
     <div class="toolbar" style="margin-top:10px">
       <button type="button" id="btn-wifi-test" class="btn-secondary" onclick="testWifi()">Verbindung testen</button>
-      <button type="button" id="btn-wifi-save" onclick="saveWifi()">Hinzufügen</button>
+      <button type="button" id="btn-wifi-save" onclick="saveWifi()">Speichern</button>
       <button type="button" id="btn-wifi-cancel" class="btn-secondary" onclick="resetWifiForm()" style="display:none">Abbrechen</button>
     </div>
     <div id="wifi-form-msg" class="msg"></div>
