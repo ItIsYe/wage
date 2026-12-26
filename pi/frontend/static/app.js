@@ -1463,7 +1463,7 @@ async function toggleDebugMode() {
       body: JSON.stringify({ enabled: newState })
     });
     _applyDebugMode(newState);
-    flash(newState ? 'Debug-Modus aktiviert — kein Auto-Shutdown.' : 'Debug-Modus deaktiviert.', true);
+    flash(newState ? 'Debug-Modus aktiviert – Bildschirm bleibt an, kein Auto-Shutdown.' : 'Debug-Modus deaktiviert.', true);
   } catch (e) {
     flash('Fehler: ' + e.message);
   } finally {
