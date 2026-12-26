@@ -53,7 +53,7 @@ dhcp_range_valid() {
 # Boot-Reihenfolge vertauschen, deshalb wird ueber den USB-Pfad unterschieden.
 SYSFS_NET="${WAGE_SYSFS_NET:-/sys/class/net}"   # ueberschreibbar fuer Tests
 is_usb_iface() { [[ "$(readlink -f "$SYSFS_NET/$1/device" 2>/dev/null)" == */usb* ]]; }
-WIFI_IFACES=($(nmcli -t -f DEVICE,TYPE device status | awk -F: '$2=="wifi"{print $1}'))
+mapfile -t WIFI_IFACES < <(nmcli -t -f DEVICE,TYPE device status | awk -F: '$2=="wifi"{print $1}')
 [[ ${#WIFI_IFACES[@]} -gt 0 ]] || fail "Kein WLAN-Interface gefunden"
 ONBOARD_IFACE=""; USB_IFACE=""
 for i in "${WIFI_IFACES[@]}"; do
@@ -64,6 +64,39 @@ WLAN_IFACE="${ONBOARD_IFACE:-${WIFI_IFACES[0]}}"   # AP bzw. Client im Einzelmod
 log "WLAN-Interfaces: eingebaut=${ONBOARD_IFACE:-–} usb=${USB_IFACE:-–}"
 
 CLIENT_CON="wage-net-client"
+
+# Profile an die Hardware binden statt an den Namen: wlan0/wlan1 tauschen je nach Boot-Reihenfolge
+# (Stick beim Booten eingesteckt -> oft wlan0). Mit Bindung an den Namen startete der AP nach so einem
+# Neustart auf dem Stick und das Haus-WLAN auf dem eingebauten WLAN.
+BIND_MODE=""; BIND_MAC=""
+# Feste MAC des WLAN-Chips (wiphy); nicht die aktuelle Adresse, die NM beim Scannen zufaellig setzt
+perm_mac() {
+  local mac
+  mac="$(cat "$SYSFS_NET/$1/phy80211/macaddress" 2>/dev/null || true)"
+  if [[ "$mac" =~ ^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$ ]]; then echo "$mac"; fi
+}
+bind_by_name() {
+  BIND_MODE="name"; BIND_MAC=""
+  nmcli connection modify "$1" connection.interface-name "$2" 802-11-wireless.mac-address "" >/dev/null 2>&1 || true
+}
+bind_profile() {
+  local mac
+  mac="$(perm_mac "$2")"
+  if [[ -n "$mac" ]] && nmcli connection modify "$1" connection.interface-name "" 802-11-wireless.mac-address "$mac" >/dev/null 2>&1; then
+    BIND_MODE="mac"; BIND_MAC="$mac"
+  else
+    bind_by_name "$1" "$2"
+  fi
+}
+bind_note() { [[ "$BIND_MODE" == "mac" ]] && echo "MAC $BIND_MAC" || echo "Name $1"; }
+
+# Verstaendlicher Grund fuer haeufige Fehler beim Verbinden ins Haus-WLAN
+client_hint() {
+  case "$CONNECT_OUT" in
+    *"Secrets were required"*) echo " – Passwort fuer '$CLIENT_SSID' falsch? Der Router hat die Anmeldung abgelehnt." ;;
+    *"No network with SSID"*) echo " – WLAN '$CLIENT_SSID' nicht gefunden (Name pruefen, ausser Reichweite?)." ;;
+  esac
+}
 
 # Verbindung ins Haus-WLAN auf dem angegebenen Interface. Rueckgabe != 0 bei Fehler.
 connect_client() {
@@ -80,9 +113,22 @@ connect_client() {
   else
     CONNECT_OUT=$(nmcli --wait 20 device wifi connect "$CLIENT_SSID" ifname "$iface" name "$CLIENT_CON" 2>&1) || CONNECT_RC=$?
   fi
-  [[ $CONNECT_RC -eq 0 ]] || return 1
-  # Verbindung fest an dieses Interface binden, damit sie nach dem Booten nicht auf dem AP-WLAN landet
-  nmcli connection modify "$CLIENT_CON" connection.interface-name "$iface" connection.autoconnect yes >/dev/null 2>&1 || true
+  if [[ $CONNECT_RC -ne 0 ]]; then
+    # nmcli legt das Profil auch bei falschem Passwort an (ungebunden, autoconnect an). Nach einem
+    # Neustart konkurrierte es mit dem AP um das eingebaute WLAN.
+    nmcli connection delete "$CLIENT_CON" >/dev/null 2>&1 || true
+    return 1
+  fi
+  # Verbindung fest an diesen Adapter binden, damit sie nach dem Booten nicht auf dem AP-WLAN landet.
+  # Einmal neu aktivieren: prueft, dass NM den Adapter ueber die MAC findet; sonst Bindung an den Namen.
+  bind_profile "$CLIENT_CON" "$iface"
+  if [[ "$BIND_MODE" == "mac" ]] && ! nmcli --wait 20 connection up "$CLIENT_CON" >/dev/null 2>&1; then
+    log "Haus-WLAN mit Bindung an MAC $BIND_MAC nicht aktivierbar - binde an den Namen $iface"
+    bind_by_name "$CLIENT_CON" "$iface"
+    nmcli --wait 20 connection up "$CLIENT_CON" >/dev/null 2>&1 || true
+  fi
+  nmcli connection modify "$CLIENT_CON" connection.autoconnect yes >/dev/null 2>&1 || true
+  log "Haus-WLAN-Profil gebunden an $(bind_note "$iface")"
   return 0
 }
 
@@ -150,7 +196,18 @@ start_ap() {
     802-11-wireless-security.psk "$AP_PASSWORD" \
     || { AP_ERR="AP-Profil konnte nicht eingerichtet werden"; return 1; }
 
-  if ! nmcli connection up wage-net-ap >/dev/null 2>&1; then
+  bind_profile wage-net-ap "$WLAN_IFACE"
+  local ap_active=0
+  if [[ "$BIND_MODE" == "mac" ]]; then
+    if nmcli connection up wage-net-ap >/dev/null 2>&1; then
+      ap_active=1
+    else
+      # Findet NM den Adapter nicht ueber die MAC, bleibt es bei der Bindung an den Namen (wie frueher)
+      log "AP startet mit Bindung an MAC $BIND_MAC nicht - binde an den Namen $WLAN_IFACE"
+      bind_by_name wage-net-ap "$WLAN_IFACE"
+    fi
+  fi
+  if [[ $ap_active -eq 0 ]] && ! nmcli connection up wage-net-ap >/dev/null 2>&1; then
     sleep 2
     if ! nmcli connection up wage-net-ap >/dev/null 2>&1; then
       if [[ -f "$DHCP_CONF" ]]; then
@@ -165,7 +222,7 @@ start_ap() {
       fi
     fi
   fi
-  log "AP-Modus erfolgreich aktiviert"
+  log "AP-Modus erfolgreich aktiviert (Profil gebunden an $(bind_note "$WLAN_IFACE"))"
   [[ -z "$DHCP_NOTE" ]] || log "$DHCP_NOTE"
   log "Security=WPA2-PSK/RSN/CCMP PMF=$AP_PMF Band=$AP_BAND Channel=$AP_CHANNEL"
 
@@ -201,7 +258,7 @@ if [[ "$MODE" == "ap" || "$MODE" == "ap_client" ]]; then
       log "Haus-WLAN ueber USB-Stick ($USB_IFACE) verbunden: $CONNECT_OUT"
       log "Modus AP + Haus-WLAN erfolgreich aktiviert"
     else
-      fail "AP aktiv, aber Haus-WLAN ueber USB-Stick fehlgeschlagen (rc=$CONNECT_RC): $CONNECT_OUT"
+      fail "AP aktiv, aber Haus-WLAN ueber USB-Stick fehlgeschlagen (rc=$CONNECT_RC)$(client_hint): $CONNECT_OUT"
     fi
   fi
 else
@@ -209,11 +266,10 @@ else
   [[ -n "$CLIENT_SSID" ]] || fail "Client-SSID fehlt"
   if ! connect_client "$WLAN_IFACE"; then
     # Ohne Rueckfall waere der AP abgebaut: die Waage verliert den Pi, der Pi ist nur noch per LAN erreichbar.
-    CLIENT_ERR="WLAN-Verbindung fehlgeschlagen (rc=$CONNECT_RC): $CONNECT_OUT"
+    CLIENT_ERR="WLAN-Verbindung fehlgeschlagen (rc=$CONNECT_RC)$(client_hint): $CONNECT_OUT"
     log "$CLIENT_ERR"
     log "Rueckfall: starte den AP fuer die Waage wieder..."
-    # Halb angelegtes Client-Profil entfernen, sonst konkurriert es nach einem Neustart mit dem AP
-    nmcli connection delete "$CLIENT_CON" >/dev/null 2>&1 || true
+    # (das halb angelegte Client-Profil hat connect_client bereits entfernt)
     if start_ap; then
       # Gespeicherten Modus an den tatsaechlichen Zustand anpassen (SSID/Passwort bleiben gespeichert)
       sqlite3 "$DB_PATH" "UPDATE app_state SET value='ap' WHERE key='network_mode';" 2>/dev/null || true
