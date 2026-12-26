@@ -132,6 +132,7 @@ def test_network_config_validation(client):
                                                     "client_password": "pass#wort!+"})
     nets = r.json()["config"]["wifi_networks"]
     assert [n["ssid"] for n in nets] == ["Home Wlan"] and nets[0]["password_set"]
+    assert r.json()["config"]["wifi_selected"] == nets[0]["id"]
     assert client.post("/api/v1/config/network", json={**ok, "client_ssid": "wage-net"}).status_code == 400
 
 
@@ -149,6 +150,53 @@ def test_network_apply_creates_request(client, monkeypatch):
     assert client.get("/api/v1/config/network/status").json()["apply_pending"] is False
     monkeypatch.setattr(api, "_service_active", lambda: False)
     assert client.post("/api/v1/config/network/apply").json()["ok"] is False
+
+
+def test_wifi_list_endpoints(client):
+    base = "/api/v1/config/network"
+    client.post(base, json={"ap_password": "geheim123"})
+    r = client.post(f"{base}/wifi", json={"ssid": "Home Wlan", "password": "pass#wort!+"}).json()
+    assert r["ok"] and r["request_id"] is None          # nur gespeichert, verbunden wird per Auswahl
+    a = r["network"]["id"]
+    b = client.post(f"{base}/wifi", json={"ssid": "Smarthome", "password": "12345678"}).json()["network"]["id"]
+    assert client.post(f"{base}/wifi", json={"ssid": "Home Wlan", "password": "12345678"}).status_code == 400  # doppelt
+    assert client.post(f"{base}/wifi", json={"ssid": "wage-net", "password": "12345678"}).status_code == 400   # eigener AP
+    assert client.post(f"{base}/wifi", json={"ssid": "X", "password": "kurz"}).status_code == 400
+    # Auswahl = verbinden (nur Stick)
+    r = client.post(f"{base}/wifi/{a}/connect").json()
+    assert r["request_id"].endswith(":wifi")
+    assert client.get(base).json()["wifi_selected"] == a
+    # Bearbeiten des nicht ausgewaehlten WLANs: nur speichern; leeres Passwort behaelt das alte
+    assert client.put(f"{base}/wifi/{b}", json={"ssid": "Smarthome", "password": "", "hidden": True}).json()["request_id"] is None
+    assert client.put(f"{base}/wifi/{a}", json={"ssid": "Home Wlan", "password": ""}).json()["request_id"].endswith(":wifi")
+    with db() as c:
+        nets = json.loads(c.execute("SELECT value FROM app_state WHERE key='wifi_networks'").fetchone()[0])
+    assert next(n for n in nets if n["id"] == a)["password"] == "pass#wort!+"
+    assert next(n for n in nets if n["id"] == b)["hidden"] is True
+    assert client.get(f"{base}/secret/wifi/{a}").status_code == 403        # nur lokal
+    # Ausgewaehltes loeschen -> Stick getrennt
+    r = client.delete(f"{base}/wifi/{a}").json()
+    assert r["request_id"].endswith(":wifi") and client.get(base).json()["wifi_selected"] == ""
+    assert client.delete(f"{base}/wifi/{a}").status_code == 404
+    client.post(f"{base}/wifi/{b}/connect")
+    assert client.post(f"{base}/wifi/disconnect").json()["request_id"].endswith(":wifi")
+    assert client.get(base).json()["wifi_selected"] == ""
+
+
+def test_wifi_test_action(client):
+    base = "/api/v1/config/network"
+    client.post(base, json={"ap_password": "geheim123"})
+    a = client.post(f"{base}/wifi", json={"ssid": "Home Wlan", "password": "pass#wort!+"}).json()["network"]["id"]
+    r = client.post(f"{base}/wifi/test", json={"ssid": "Home Wlan", "password": "", "id": a}).json()
+    with db() as c:
+        req = json.loads(c.execute("SELECT value FROM app_state WHERE key='network_action_request'").fetchone()[0])
+    assert req["id"] == r["action_id"] and req["network"]["password"] == "pass#wort!+"   # gespeichertes Passwort
+    assert client.get(f"{base}/action").json()["pending"] is True
+    assert client.post(f"{base}/wifi/test", json={"ssid": "Home Wlan", "password": "12345678"}).status_code == 409
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO app_state(key, value) VALUES('network_action_done', ?)", (r["action_id"],))
+    assert client.post(f"{base}/wifi/test", json={"ssid": "Home Wlan", "password": "12345678"}).json()["ok"]
+    assert client.post(f"{base}/wifi/test", json={"ssid": "wage-net", "password": "12345678"}).status_code == 400
 
 
 def test_network_settings_migration(client):

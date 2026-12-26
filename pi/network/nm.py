@@ -149,6 +149,17 @@ class Nmcli:
                 result[mac] = int(m.group(1))
         return result
 
+    def internet(self, ifname: str) -> bool:
+        """Kommt man ueber dieses Interface ins Internet? (ein Ping an zwei bekannte Ziele)"""
+        for target in ("1.1.1.1", "8.8.8.8"):
+            try:
+                if subprocess.run(["ping", "-I", ifname, "-c", "1", "-W", "3", target],
+                                  capture_output=True, timeout=6).returncode == 0:
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return False
+
     def neighbor_mac(self, ip: str) -> str | None:
         try:
             p = subprocess.run(["ip", "neigh", "show", ip], capture_output=True, text=True, timeout=5)

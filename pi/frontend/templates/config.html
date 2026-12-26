@@ -56,29 +56,54 @@
   </div>
 
   <div class="card">
-    <h3>WLAN über USB-Stick</h3>
-    <p class="hint">Hier bearbeitest du das erste WLAN der Liste. Die Liste mit mehreren WLANs folgt.</p>
+    <h3>WLAN für den USB-Stick</h3>
+    <p class="hint">Der Stick ist immer nur mit dem hier ausgewählten WLAN verbunden. Das Waage-WLAN bleibt davon unberührt.</p>
+    <div class="form-group">
+      <label>Verbinden mit</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <select id="wifi-select" style="flex:1;min-width:220px" onchange="wifiSelectChanged()"></select>
+        <button type="button" id="btn-wifi-connect" onclick="connectSelectedWifi()">Verbinden</button>
+        <button type="button" id="btn-wifi-edit" class="btn-secondary" onclick="editSelectedWifi()">Bearbeiten</button>
+        <button type="button" id="btn-wifi-delete" class="btn-secondary" onclick="deleteSelectedWifi()">Löschen</button>
+      </div>
+    </div>
+    <div id="wifi-list-msg" class="msg"></div>
+  </div>
+
+  <div class="card" id="wifi-form-card">
+    <h3 id="wifi-form-title">Neues WLAN speichern</h3>
+    <input type="hidden" id="wifi-edit-id">
     <div class="grid two">
       <div class="form-group">
         <label>WLAN-Name (SSID)</label>
         <div style="display:flex;gap:8px">
-          <input id="client-ssid" placeholder="SSID eingeben oder scannen" style="flex:1">
+          <input id="wifi-ssid" placeholder="eingeben oder scannen" style="flex:1">
           <button type="button" onclick="scanWifi()" id="btn-scan" class="btn-secondary">🔍 Scan</button>
         </div>
-        <select id="wifi-scan-list" style="display:none;margin-top:6px" onchange="if(this.value) byId('client-ssid').value=this.value">
+        <select id="wifi-scan-list" style="display:none;margin-top:6px" onchange="if(this.value) byId('wifi-ssid').value=this.value">
           <option value="">— Netzwerk auswählen —</option>
         </select>
         <div id="wifi-scan-msg" class="msg" style="margin-top:4px;font-size:.8rem"></div>
       </div>
       <div class="form-group">
-        <label>WLAN-Passwort</label>
+        <label>Passwort <span class="hint" style="display:inline">(Sonderzeichen wie # ! + erlaubt)</span></label>
         <div class="pw-field">
-          <div><input id="client-password" type="password" placeholder="leer lassen = behalten"></div>
-          <button type="button" id="toggle-client-password" class="btn-secondary">anzeigen</button>
-          <button type="button" id="load-client-password" class="btn-secondary">laden</button>
+          <div><input id="wifi-password" type="password" placeholder="leer = offenes WLAN"></div>
+          <button type="button" id="toggle-wifi-password" class="btn-secondary">anzeigen</button>
+          <button type="button" id="load-wifi-password" class="btn-secondary" style="display:none">laden</button>
         </div>
       </div>
     </div>
+    <div class="mode-group" style="margin-top:4px">
+      <label class="mode-label"><input type="checkbox" id="wifi-hidden"> verstecktes WLAN</label>
+    </div>
+    <div class="toolbar" style="margin-top:10px">
+      <button type="button" id="btn-wifi-test" class="btn-secondary" onclick="testWifi()">Verbindung testen</button>
+      <button type="button" id="btn-wifi-save" onclick="saveWifi()">Speichern</button>
+      <button type="button" id="btn-wifi-cancel" class="btn-secondary" onclick="resetWifiForm()" style="display:none">Abbrechen</button>
+    </div>
+    <div id="wifi-form-msg" class="msg"></div>
+    <p class="hint">„Verbindung testen“ probiert die Zugangsdaten auf dem Stick aus, ohne sie zu speichern (bis ca. 45 s; der Stick ist so lange getrennt).</p>
   </div>
 
   <div class="card">
@@ -88,7 +113,7 @@
       <button onclick="refreshConfigPage()" class="btn-secondary">Status neu laden</button>
     </div>
     <div id="network-action-msg" class="msg"></div>
-    <p class="hint">„Speichern“ merkt die Einstellungen nur vor, erst „Jetzt anwenden“ übernimmt sie. Passwörter werden nur auf Knopfdruck angezeigt.</p>
+    <p class="hint">Gilt für Modus und Waage-WLAN: „Speichern“ merkt die Einstellungen nur vor, erst „Jetzt anwenden“ übernimmt sie. Passwörter werden nur auf Knopfdruck angezeigt.</p>
   </div>
 </div>
 

@@ -84,6 +84,20 @@ class NetworkConfigIn(BaseModel):
     ap_password: Optional[str] = None
     ap_ip: Optional[str] = None
     ap_channel: Optional[str] = None
-    # Uebergang bis zur Oberflaeche fuer die WLAN-Liste: bearbeitet das erste WLAN der Liste
+    # aeltere Oberflaechen: bearbeitet das ausgewaehlte WLAN
     client_ssid: Optional[str] = None
     client_password: Optional[str] = None
+
+class WifiNetworkIn(BaseModel):
+    ssid: Optional[str] = None
+    password: Optional[str] = None      # leer = beim Bearbeiten behalten
+    security: Optional[str] = None      # auto | wpa-psk | sae | open
+    hidden: Optional[bool] = None
+
+
+class WifiTestIn(BaseModel):
+    ssid: str
+    password: Optional[str] = None      # leer + id: gespeichertes Passwort dieses Eintrags
+    security: Optional[str] = None
+    hidden: Optional[bool] = None
+    id: Optional[str] = None

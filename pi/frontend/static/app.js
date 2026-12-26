@@ -386,12 +386,205 @@ async function loadNetworkConfig() {
     if (byId('ap-channel')) byId('ap-channel').value = cfg.ap_channel || 'auto';
     if (byId('ap-auto-hint')) byId('ap-auto-hint').textContent =
       `DHCP-Bereich: automatisch (${cfg.dhcp_range}). Der Kanal wird nur gewechselt, wenn das Waage-WLAN ohnehin neu startet – nie während eines Laufs oder Updates.`;
-    byId('client-ssid').value = cfg.client_ssid || '';
     if (byId('ap-password')) byId('ap-password').placeholder = cfg.ap_password_set ? 'Passwort gesetzt – leer lassen = behalten' : 'Passwort (8–63 Zeichen)';
     setApPasswordHint(!cfg.ap_password_set, 'AP-Passwort erforderlich, 8–63 Zeichen');
-    if (byId('client-password')) byId('client-password').placeholder = cfg.client_password_set ? 'Passwort gesetzt – leer lassen = behalten' : 'WLAN-Passwort (leer = offenes WLAN)';
     renderNetworkStatus(cfg, status);
+    renderWifiList(cfg, status);
   } catch (e) { flash(`Konfiguration konnte nicht geladen werden: ${e.message}`); }
+}
+
+// === WLAN-Liste fuer den USB-Stick ===
+let wifiNetworks = [];
+
+function wifiMsg(id, text, tone = 'info') {
+  const el = byId(id);
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = `msg msg-${tone}`;
+}
+
+function renderWifiList(cfg, status) {
+  const sel = byId('wifi-select');
+  if (!sel) return;
+  wifiNetworks = cfg.wifi_networks || [];
+  const live = {};
+  ((status.network || {}).stick?.networks || []).forEach((n) => { live[n.id] = n; });
+  const stickMode = cfg.network_mode === 'ap_client';
+  const label = (n) => {
+    const l = live[n.id] || {};
+    let state = '';
+    if (stickMode && l.active) state = ' – verbunden';
+    else if (l.visible) state = ` – in Reichweite${l.signal != null ? ` (${l.signal} %)` : ''}`;
+    else if (live[n.id]) state = ' – nicht in Reichweite';
+    return `${n.ssid}${n.hidden ? ' (versteckt)' : ''}${n.password_set ? '' : ' (offen)'}${state}`;
+  };
+  // Eine laufende Auswahl des Benutzers nicht beim Neuladen ueberschreiben
+  const keep = sel.dataset.touched === '1' ? sel.value : null;
+  sel.innerHTML = '<option value="">— nicht verbinden —</option>' +
+    wifiNetworks.map((n) => `<option value="${esc(n.id)}">${esc(label(n))}</option>`).join('');
+  sel.value = keep !== null && (keep === '' || wifiNetworks.some((n) => n.id === keep)) ? keep : (cfg.wifi_selected || '');
+  sel.dataset.applied = cfg.wifi_selected || '';
+  wifiSelectChanged(stickMode);
+}
+
+function wifiSelectChanged(stickMode) {
+  const sel = byId('wifi-select');
+  if (!sel) return;
+  if (stickMode === undefined) sel.dataset.touched = '1';
+  const none = !sel.value;
+  const btn = byId('btn-wifi-connect');
+  btn.textContent = none ? 'Trennen' : 'Verbinden';
+  btn.disabled = none && !sel.dataset.applied;
+  byId('btn-wifi-edit').disabled = none;
+  byId('btn-wifi-delete').disabled = none;
+}
+
+// Wartet, bis der Netzwerkdienst die Anforderung erledigt hat (Verbindungsabbrueche werden ueberbrueckt)
+async function waitForApply(requestId, msgId) {
+  const started = Date.now();
+  while (Date.now() - started < 90000) {
+    await new Promise((r) => setTimeout(r, 1500));
+    let st;
+    try { st = await api('/api/v1/config/network/status'); } catch (e) { continue; }
+    if (st.request_id === requestId && !st.apply_pending) {
+      const res = String(st.last_network_apply_status || '');
+      wifiMsg(msgId, res.replace(/^(applied|error):\s*/, ''), res.startsWith('applied') ? 'ok' : 'err');
+      return;
+    }
+  }
+  wifiMsg(msgId, 'Keine Rückmeldung vom Netzwerkdienst – Status später neu laden.', 'warn');
+}
+
+async function waitForAction(actionId, msgId) {
+  const started = Date.now();
+  while (Date.now() - started < 120000) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let a;
+    try { a = await api('/api/v1/config/network/action'); } catch (e) { continue; }
+    if (!a.pending && a.result && a.result.id === actionId) {
+      wifiMsg(msgId, a.result.message, a.result.ok ? 'ok' : 'err');
+      return a.result;
+    }
+  }
+  wifiMsg(msgId, 'Keine Rückmeldung vom Netzwerkdienst.', 'warn');
+  return null;
+}
+
+async function wifiListChange(promise, text) {
+  wifiMsg('wifi-list-msg', text, 'info');
+  try {
+    const d = await promise;
+    const sel = byId('wifi-select');
+    if (sel) sel.dataset.touched = '';
+    await loadNetworkConfig();
+    if (d.request_id) await waitForApply(d.request_id, 'wifi-list-msg');
+    else wifiMsg('wifi-list-msg', 'Gespeichert.', 'ok');
+  } catch (e) {
+    wifiMsg('wifi-list-msg', `Fehler: ${e.message}`, 'err');
+  } finally {
+    await loadNetworkConfig();
+  }
+}
+
+function connectSelectedWifi() {
+  const id = byId('wifi-select').value;
+  if (!id) {
+    wifiListChange(api('/api/v1/config/network/wifi/disconnect', {method: 'POST'}), 'USB-Stick wird getrennt…');
+    return;
+  }
+  const n = wifiNetworks.find((x) => x.id === id);
+  wifiListChange(api(`/api/v1/config/network/wifi/${encodeURIComponent(id)}/connect`, {method: 'POST'}),
+    `Verbinde mit „${n ? n.ssid : id}“…`);
+}
+
+function editSelectedWifi() {
+  const id = byId('wifi-select').value;
+  if (id) editWifi(id);
+}
+
+function deleteSelectedWifi() {
+  const id = byId('wifi-select').value;
+  const n = wifiNetworks.find((x) => x.id === id);
+  if (!n || !confirm(`WLAN „${n.ssid}“ löschen?`)) return;
+  wifiListChange(api(`/api/v1/config/network/wifi/${encodeURIComponent(id)}`, {method: 'DELETE'}), `„${n.ssid}“ wird gelöscht…`);
+}
+
+function editWifi(id) {
+  const n = wifiNetworks.find((x) => x.id === id);
+  if (!n) return;
+  byId('wifi-edit-id').value = n.id;
+  byId('wifi-ssid').value = n.ssid;
+  byId('wifi-password').value = '';
+  byId('wifi-password').placeholder = n.password_set ? 'Passwort gesetzt – leer lassen = behalten' : 'leer = offenes WLAN';
+  byId('wifi-hidden').checked = !!n.hidden;
+  byId('wifi-form-title').textContent = `WLAN „${n.ssid}“ bearbeiten`;
+  byId('btn-wifi-save').textContent = 'Speichern';
+  byId('btn-wifi-cancel').style.display = '';
+  const load = byId('load-wifi-password');
+  if (load) {
+    load.style.display = n.password_set ? '' : 'none';
+    load.onclick = () => fetchSecretIntoField('wifi-password', `/api/v1/config/network/secret/wifi/${encodeURIComponent(n.id)}`, 'toggle-wifi-password', 'load-wifi-password');
+  }
+  wifiMsg('wifi-form-msg', '');
+  byId('wifi-form-card').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+function resetWifiForm() {
+  byId('wifi-edit-id').value = '';
+  byId('wifi-ssid').value = '';
+  byId('wifi-password').value = '';
+  byId('wifi-password').placeholder = 'leer = offenes WLAN';
+  byId('wifi-hidden').checked = false;
+  byId('wifi-form-title').textContent = 'Neues WLAN speichern';
+  byId('btn-wifi-save').textContent = 'Speichern';
+  byId('btn-wifi-cancel').style.display = 'none';
+  const load = byId('load-wifi-password');
+  if (load) load.style.display = 'none';
+}
+
+function wifiFormValues() {
+  return {
+    id: byId('wifi-edit-id').value || null,
+    ssid: (byId('wifi-ssid').value || '').trim(),
+    password: byId('wifi-password').value || '',
+    hidden: byId('wifi-hidden').checked,
+  };
+}
+
+async function testWifi() {
+  const v = wifiFormValues();
+  if (!v.ssid) { wifiMsg('wifi-form-msg', 'Bitte zuerst einen WLAN-Namen eingeben.', 'err'); return; }
+  const btn = byId('btn-wifi-test');
+  btn.disabled = true;
+  wifiMsg('wifi-form-msg', `Teste „${v.ssid}“ auf dem USB-Stick (bis ca. 45 s)…`, 'info');
+  try {
+    const d = await api('/api/v1/config/network/wifi/test', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ssid: v.ssid, password: v.password, hidden: v.hidden, id: v.id})});
+    await waitForAction(d.action_id, 'wifi-form-msg');
+  } catch (e) {
+    wifiMsg('wifi-form-msg', `Fehler: ${e.message}`, 'err');
+  } finally {
+    btn.disabled = false;
+    await loadNetworkConfig();
+  }
+}
+
+async function saveWifi() {
+  const v = wifiFormValues();
+  if (!v.ssid) { wifiMsg('wifi-form-msg', 'Bitte einen WLAN-Namen eingeben.', 'err'); return; }
+  const body = {ssid: v.ssid, hidden: v.hidden};
+  if (v.password) body.password = v.password;
+  const editing = !!v.id;
+  const url = editing ? `/api/v1/config/network/wifi/${encodeURIComponent(v.id)}` : '/api/v1/config/network/wifi';
+  try {
+    const p = api(url, {method: editing ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    await p;
+    resetWifiForm();
+    wifiMsg('wifi-form-msg', editing ? 'Gespeichert.' : `„${v.ssid}“ gespeichert – oben auswählen und „Verbinden“ drücken.`, 'ok');
+    wifiListChange(p, editing ? `„${v.ssid}“ wird übernommen…` : `„${v.ssid}“ wird gespeichert…`);
+  } catch (e) {
+    wifiMsg('wifi-form-msg', `Fehler: ${e.message}`, 'err');
+  }
 }
 
 async function refreshConfigPage() {
@@ -421,12 +614,10 @@ async function saveNetworkSettings() {
   const mode = document.querySelector('input[name="network-mode"]:checked')?.value || 'ap';
   const payload = {
     network_mode: mode, ap_ssid: byId('ap-ssid')?.value || '', ap_password: byId('ap-password')?.value || '',
-    ap_ip: byId('ap-ip')?.value || '', ap_channel: byId('ap-channel')?.value || 'auto',
-    client_ssid: byId('client-ssid')?.value || '', client_password: byId('client-password')?.value || ''
+    ap_ip: byId('ap-ip')?.value || '', ap_channel: byId('ap-channel')?.value || 'auto'
   };
   await api('/api/v1/config/network', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
   if (byId('ap-password')) byId('ap-password').value = '';
-  if (byId('client-password')) byId('client-password').value = '';
 }
 
 async function applyNetworkConfig() {
@@ -672,7 +863,7 @@ loadUpdateStatus();
 // Bildschirmtastatur: static/keyboard.js
 
 setupPasswordToggle('ap-password', 'toggle-ap-password', 'load-ap-password', '/api/v1/config/network/secret/ap-password');
-setupPasswordToggle('client-password', 'toggle-client-password', 'load-client-password', '/api/v1/config/network/secret/client-password');
+setupPasswordToggle('wifi-password', 'toggle-wifi-password', null, null);
 
 
 
