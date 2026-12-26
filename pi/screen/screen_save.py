@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """
-wage-pi-screen-save: Schaltet den Pi-Bildschirm (DSI) aus, wenn X Minuten weder ein Lauf
+wage-pi-screen-save: Schaltet den Pi-Bildschirm aus, wenn X Minuten weder ein Lauf
 eingegangen ist noch der Bildschirm bedient wurde. Aktiviert ihn bei neuem Lauf oder Touch wieder.
 Nach auto_shutdown_after_minutes (Standard 10, 0 = aus) faehrt der Pi herunter, ausser im Debug-Modus.
+
+Abschalten: DSI-Displays ueber ihr Backlight (/sys/class/backlight). HDMI-Monitore haben keins;
+dort wird der Ausgang unter Wayland (labwc) per wlopm (DPMS) bzw. wlr-randr abgeschaltet.
 
 Bedienung (Touch, Dienststart) wird als last_activity_at gespeichert, Laeufe als last_run_received_at
 (frueher schrieb dieser Dienst die Bedienung in last_run_received_at).
 """
 import os
+import shutil
 import sqlite3
+import subprocess
 import threading
 import time
 from datetime import datetime, timezone
@@ -39,13 +44,73 @@ def _max_brightness() -> int:
         return int((BACKLIGHT.parent / "max_brightness").read_text().strip())
     except (AttributeError, OSError, ValueError):
         return 255
+
+
+# HDMI-Ausgang fuer wlr-randr/wlopm, z.B. "HDMI-A-1"; leer = alle Ausgaenge
+DISPLAY_OUTPUT = os.getenv("WAGE_PI_DISPLAY_OUTPUT", "").strip()
+DISPLAY_CMD_TIMEOUT = 5
+
 POLL_SECONDS = 10.0
+TOUCH_RETRY_SECONDS = 10.0  # Touch-Geraet fehlt/abgesteckt -> erneut suchen
 STARTUP_GRACE_SECONDS = 300  # 5 Minuten nach Boot kein Power-Save
 DEFAULT_SHUTDOWN_AFTER_MINUTES = 10
 
 _screen_off = False
 _touch_wakeup = False
+_wake = threading.Event()  # Touch bei dunklem Bildschirm -> Hauptschleife sofort wecken
 _start_time = time.monotonic()
+
+
+def _wayland_env() -> dict | None:
+    """Umgebung fuer Wayland-Werkzeuge. Der Dienst laeuft als wage, aber ohne Desktop-Sitzung:
+    XDG_RUNTIME_DIR und WAYLAND_DISPLAY werden aus /run/user/<uid> ergaenzt.
+    None, wenn (noch) kein Wayland-Compositor laeuft."""
+    env = dict(os.environ)
+    runtime = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    env["XDG_RUNTIME_DIR"] = runtime
+    if not env.get("WAYLAND_DISPLAY"):
+        sockets = sorted(
+            p.name for p in Path(runtime).glob("wayland-*") if not p.name.endswith(".lock")
+        )
+        if not sockets:
+            return None
+        env["WAYLAND_DISPLAY"] = sockets[0]
+    return env
+
+
+def _run_display_cmd(cmd: list[str], env: dict) -> bool:
+    try:
+        return subprocess.run(cmd, env=env, capture_output=True, timeout=DISPLAY_CMD_TIMEOUT).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _wayland_outputs(env: dict) -> list[str]:
+    """Namen aller Ausgaenge laut wlr-randr (auch abgeschaltete), z.B. ["HDMI-A-1"]."""
+    try:
+        out = subprocess.run(
+            ["wlr-randr"], env=env, capture_output=True, text=True, timeout=DISPLAY_CMD_TIMEOUT
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [line.split()[0] for line in out.splitlines() if line.strip() and not line[0].isspace()]
+
+
+def _display_power(on: bool) -> bool:
+    """Bildschirm ohne Backlight-Geraet (HDMI) ein-/ausschalten.
+    Bevorzugt wlopm: schaltet nur das Signal ab (DPMS), Fensterlayout und Kiosk bleiben unberuehrt.
+    Sonst wlr-randr --off/--on, das den Ausgang komplett deaktiviert."""
+    env = _wayland_env()
+    if env is None:
+        return False
+    state = "--on" if on else "--off"
+    if shutil.which("wlopm") and _run_display_cmd(["wlopm", state, DISPLAY_OUTPUT or "*"], env):
+        return True
+    if shutil.which("wlr-randr"):
+        outputs = [DISPLAY_OUTPUT] if DISPLAY_OUTPUT else _wayland_outputs(env)
+        results = [_run_display_cmd(["wlr-randr", "--output", name, state], env) for name in outputs]
+        return any(results)
+    return False
 
 
 def _get_config() -> dict:
@@ -115,7 +180,6 @@ def _mark_activity() -> None:
 
 def _shutdown():
     """Pi herunterfahren (gleicher Ablauf wie "Herunterfahren" in der Oberfläche)."""
-    import subprocess
     # LEDs ausschalten
     try:
         with sqlite3.connect(DB) as c:
@@ -129,12 +193,8 @@ def _shutdown():
     # LEDs und OLED schalten ihre Dienste beim Herunterfahren selbst aus bzw. zeigen "Ausgeschaltet"
     # (SIGTERM-Handler in leds/led_service.py und oled/oled_service.py). Ein zweiter Zugriff auf das
     # OLED von hier aus konkurrierte mit dem OLED-Dienst um den I2C-Bus.
-    # Backlight aus
-    try:
-        BACKLIGHT.write_text("0\n")
-    except Exception:
-        pass
-    import time
+    # Bildschirm aus
+    _screen_off_cmd()
     time.sleep(1)
     try:
         subprocess.run(["sudo", "shutdown", "-h", "now"], timeout=10)
@@ -142,40 +202,68 @@ def _shutdown():
         pass
 
 
-def _screen_off_cmd():
+def _set_backlight(value: str) -> bool:
+    if BACKLIGHT is None:
+        return False
     try:
-        BACKLIGHT.write_text("0\n")
-    except Exception:
-        pass
+        BACKLIGHT.write_text(value)
+        return True
+    except OSError:
+        return False
+
+
+def _screen_off_cmd():
+    if not _set_backlight("0\n"):
+        _display_power(False)
 
 
 def _screen_on_cmd():
-    try:
-        BACKLIGHT.write_text(f"{_max_brightness()}\n")
-    except Exception:
-        pass
+    if not _set_backlight(f"{_max_brightness()}\n"):
+        _display_power(True)
+
+
+def _find_touch_device(evdev):
+    """Erstes Eingabegeraet mit Absolutkoordinaten (Touchscreen), sonst None."""
+    for path in evdev.list_devices():
+        try:
+            dev = evdev.InputDevice(path)
+            caps = dev.capabilities()
+        except OSError:
+            continue
+        if evdev.ecodes.EV_ABS in caps:
+            return dev
+        dev.close()
+    return None
 
 
 def _touch_watcher():
-    """Überwacht Touch-Events und setzt _touch_wakeup=True bei Berührung."""
+    """Überwacht Touch-Events und setzt _touch_wakeup=True bei Berührung.
+    Sucht erneut, wenn kein Touch-Geraet da ist oder es verschwindet: USB-Touch (HDMI-Monitor)
+    meldet sich teils erst nach dem Dienststart an."""
     global _touch_wakeup
     try:
         import evdev
-        # Erstes Touch-Device finden
-        devices = [evdev.InputDevice(p) for p in evdev.list_devices()]
-        touch_dev = None
-        for d in devices:
-            caps = d.capabilities()
-            if evdev.ecodes.EV_ABS in caps:
-                touch_dev = d
-                break
-        if touch_dev is None:
-            return
-        for event in touch_dev.read_loop():
-            if event.type == evdev.ecodes.EV_ABS:
-                _touch_wakeup = True
-    except Exception:
-        pass
+    except ImportError:
+        return
+    while True:
+        dev = None
+        try:
+            dev = _find_touch_device(evdev)
+            if dev is not None:
+                for event in dev.read_loop():
+                    if event.type == evdev.ecodes.EV_ABS:
+                        _touch_wakeup = True
+                        if _screen_off:
+                            _wake.set()
+        except OSError:
+            pass
+        finally:
+            if dev is not None:
+                try:
+                    dev.close()
+                except OSError:
+                    pass
+        time.sleep(TOUCH_RETRY_SECONDS)
 
 
 def main():
@@ -218,7 +306,9 @@ def main():
 
         except Exception:
             pass
-        time.sleep(POLL_SECONDS)
+        # Wartet POLL_SECONDS; ein Touch bei dunklem Bildschirm beendet das Warten sofort
+        _wake.wait(POLL_SECONDS)
+        _wake.clear()
 
 
 if __name__ == "__main__":
