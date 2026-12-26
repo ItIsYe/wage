@@ -19,7 +19,7 @@ from network import settings as net
 from network.nm import terse_fields
 
 from .database import db_cursor
-from .schemas import NetworkConfigIn
+from .schemas import NetworkConfigIn, WifiNetworkIn, WifiOrderIn, WifiTestIn
 
 router = APIRouter(prefix="/api/v1/config/network", tags=["network-config"])
 
@@ -27,7 +27,8 @@ AP_MODES = set(net.MODES)          # in allen Modi laeuft der AP fuer die Waage
 MODE_LABELS = net.MODE_LABELS
 SERVICE = "wage-pi-network"
 STATE_KEYS = ("network_status", "network_apply_request", "network_apply_done",
-              "last_network_apply_status", "last_network_apply_at")
+              "last_network_apply_status", "last_network_apply_at",
+              "network_action_request", "network_action_done", "network_action_result")
 
 
 def _load() -> net.NetworkSettings:
@@ -199,6 +200,146 @@ def get_client_password_secret(request: Request):
     return {"ok": True, "value": s.wifi_networks[0].password if s.wifi_networks else ""}
 
 
+def _new_request_id(suffix: str = "") -> str:
+    return f"{datetime.now(timezone.utc).isoformat()}-{secrets.token_hex(3)}{suffix}"
+
+
+def _public_wifi(n: net.WifiNetwork) -> dict:
+    return {"id": n.id, "ssid": n.ssid, "password_set": bool(n.password), "security": n.security,
+            "autoconnect": n.autoconnect, "hidden": n.hidden}
+
+
+def _save_and_apply_wifi(s: net.NetworkSettings) -> str:
+    """WLAN-Liste speichern und sofort uebernehmen lassen - nur die Liste, der AP bleibt unberuehrt."""
+    request_id = _new_request_id(":wifi")
+    try:
+        with db_cursor() as (conn, _):
+            net.save(conn, s)
+            net.write_state(conn, {"network_apply_request": request_id})
+    except net.SettingsError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return request_id
+
+
+def _find(s: net.NetworkSettings, net_id: str) -> net.WifiNetwork:
+    n = next((n for n in s.wifi_networks if n.id == net_id), None)
+    if n is None:
+        raise HTTPException(status_code=404, detail="WLAN nicht gefunden.")
+    return n
+
+
+def _apply_fields(n: net.WifiNetwork, payload: WifiNetworkIn) -> None:
+    if payload.ssid is not None:
+        n.ssid = payload.ssid.strip()
+    if payload.password:
+        n.password = payload.password
+    if payload.security is not None:
+        if payload.security not in net.SECURITY_CHOICES:
+            raise HTTPException(status_code=400, detail="Unbekannte Verschlüsselung.")
+        n.security = payload.security
+        if payload.security == "open":
+            n.password = ""
+    if payload.autoconnect is not None:
+        n.autoconnect = payload.autoconnect
+    if payload.hidden is not None:
+        n.hidden = payload.hidden
+
+
+@router.post("/wifi")
+def add_wifi(payload: WifiNetworkIn):
+    s = _load()
+    n = net.WifiNetwork(id=net.WifiNetwork.new_id(), ssid="")
+    _apply_fields(n, payload)
+    s.wifi_networks.append(n)
+    return {"ok": True, "network": _public_wifi(n), "request_id": _save_and_apply_wifi(s)}
+
+
+@router.post("/wifi/order")
+def order_wifi(payload: WifiOrderIn):
+    s = _load()
+    by_id = {n.id: n for n in s.wifi_networks}
+    if sorted(payload.ids) != sorted(by_id):
+        raise HTTPException(status_code=400, detail="Die Reihenfolge muss jedes WLAN genau einmal enthalten.")
+    s.wifi_networks = [by_id[i] for i in payload.ids]
+    return {"ok": True, "request_id": _save_and_apply_wifi(s)}
+
+
+def _action_pending(st: dict[str, str]) -> bool:
+    try:
+        action_id = json.loads(st.get("network_action_request") or "{}").get("id", "")
+    except ValueError:
+        action_id = ""
+    return bool(action_id) and action_id != st.get("network_action_done")
+
+
+def _request_action(action: dict) -> str:
+    if _action_pending(_state()):
+        raise HTTPException(status_code=409, detail="Es läuft noch ein Test oder Verbindungsaufbau.")
+    action_id = _new_request_id()
+    with db_cursor() as (conn, _):
+        net.write_state(conn, {"network_action_request": json.dumps({"id": action_id, **action}, ensure_ascii=False)})
+    return action_id
+
+
+@router.post("/wifi/test")
+def test_wifi(payload: WifiTestIn):
+    """Zugangsdaten auf dem USB-Stick ausprobieren, ohne zu speichern (dauert bis zu ~45 s)."""
+    password = payload.password or ""
+    if not password and payload.id:
+        password = _find(_load(), payload.id).password
+    candidate = net.WifiNetwork(id="test", ssid=payload.ssid.strip(), password=password,
+                                security=payload.security or "auto", hidden=bool(payload.hidden))
+    try:
+        net.validate_network(candidate, _load().ap_ssid)
+    except net.SettingsError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    action_id = _request_action({"type": "test", "network": {
+        "ssid": candidate.ssid, "password": candidate.password, "security": candidate.security, "hidden": candidate.hidden}})
+    return {"ok": True, "action_id": action_id}
+
+
+@router.put("/wifi/{net_id}")
+def update_wifi(net_id: str, payload: WifiNetworkIn):
+    s = _load()
+    n = _find(s, net_id)
+    _apply_fields(n, payload)
+    return {"ok": True, "network": _public_wifi(n), "request_id": _save_and_apply_wifi(s)}
+
+
+@router.delete("/wifi/{net_id}")
+def delete_wifi(net_id: str):
+    s = _load()
+    n = _find(s, net_id)
+    s.wifi_networks.remove(n)
+    return {"ok": True, "request_id": _save_and_apply_wifi(s)}
+
+
+@router.post("/wifi/{net_id}/connect")
+def connect_wifi(net_id: str):
+    _find(_load(), net_id)
+    return {"ok": True, "action_id": _request_action({"type": "connect", "network_id": net_id})}
+
+
+@router.get("/action")
+def action_status():
+    st = _state()
+    try:
+        result = json.loads(st.get("network_action_result") or "{}")
+    except ValueError:
+        result = {}
+    try:
+        current = json.loads(st.get("network_action_request") or "{}").get("id", "")
+    except ValueError:
+        current = ""
+    return {"pending": _action_pending(st), "action_id": current, "result": result}
+
+
+@router.get("/secret/wifi/{net_id}")
+def get_wifi_password_secret(net_id: str, request: Request):
+    _require_local(request)
+    return {"ok": True, "value": _find(_load(), net_id).password}
+
+
 @router.post("/apply")
 def apply_network_config():
     """Gespeicherte Einstellungen anwenden lassen (asynchron durch den Netzwerkdienst)."""
@@ -207,7 +348,7 @@ def apply_network_config():
         net.validate(s)
     except net.SettingsError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    request_id = f"{datetime.now(timezone.utc).isoformat()}-{secrets.token_hex(3)}"
+    request_id = _new_request_id()
     with db_cursor() as (conn, _):
         net.write_state(conn, {"network_apply_request": request_id})
     active = _service_active()

@@ -151,6 +151,49 @@ def test_network_apply_creates_request(client, monkeypatch):
     assert client.post("/api/v1/config/network/apply").json()["ok"] is False
 
 
+def test_wifi_list_endpoints(client):
+    base = "/api/v1/config/network"
+    client.post(base, json={"ap_password": "geheim123"})
+    r = client.post(f"{base}/wifi", json={"ssid": "Home Wlan", "password": "pass#wort!+"}).json()
+    assert r["ok"] and r["request_id"].endswith(":wifi")
+    a = r["network"]["id"]
+    b = client.post(f"{base}/wifi", json={"ssid": "Smarthome", "password": "12345678", "autoconnect": False}).json()["network"]["id"]
+    assert client.post(f"{base}/wifi", json={"ssid": "Home Wlan", "password": "12345678"}).status_code == 400  # doppelt
+    assert client.post(f"{base}/wifi", json={"ssid": "wage-net", "password": "12345678"}).status_code == 400   # eigener AP
+    assert client.post(f"{base}/wifi", json={"ssid": "X", "password": "kurz"}).status_code == 400
+    # Reihenfolge
+    assert client.post(f"{base}/wifi/order", json={"ids": [a]}).status_code == 400
+    client.post(f"{base}/wifi/order", json={"ids": [b, a]})
+    cfg = client.get(base).json()
+    assert [n["ssid"] for n in cfg["wifi_networks"]] == ["Smarthome", "Home Wlan"]
+    # Bearbeiten: leeres Passwort behaelt das alte
+    client.put(f"{base}/wifi/{a}", json={"ssid": "Home Wlan", "password": "", "hidden": True})
+    with db() as c:
+        nets = json.loads(c.execute("SELECT value FROM app_state WHERE key='wifi_networks'").fetchone()[0])
+    home = next(n for n in nets if n["id"] == a)
+    assert home["password"] == "pass#wort!+" and home["hidden"] is True
+    assert client.get(f"{base}/secret/wifi/{a}").status_code == 403        # nur lokal
+    assert client.delete(f"{base}/wifi/{b}").json()["ok"]
+    assert client.delete(f"{base}/wifi/{b}").status_code == 404
+    assert [n["ssid"] for n in client.get(base).json()["wifi_networks"]] == ["Home Wlan"]
+
+
+def test_wifi_test_and_connect_actions(client):
+    base = "/api/v1/config/network"
+    client.post(base, json={"ap_password": "geheim123"})
+    a = client.post(f"{base}/wifi", json={"ssid": "Home Wlan", "password": "pass#wort!+"}).json()["network"]["id"]
+    r = client.post(f"{base}/wifi/test", json={"ssid": "Home Wlan", "password": "", "id": a}).json()
+    with db() as c:
+        req = json.loads(c.execute("SELECT value FROM app_state WHERE key='network_action_request'").fetchone()[0])
+    assert req["id"] == r["action_id"] and req["network"]["password"] == "pass#wort!+"   # gespeichertes Passwort
+    assert client.get(f"{base}/action").json()["pending"] is True
+    assert client.post(f"{base}/wifi/{a}/connect").status_code == 409                    # erst der Test
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO app_state(key, value) VALUES('network_action_done', ?)", (r["action_id"],))
+    assert client.post(f"{base}/wifi/{a}/connect").json()["ok"]
+    assert client.post(f"{base}/wifi/test", json={"ssid": "wage-net", "password": "12345678"}).status_code == 400
+
+
 def test_network_settings_migration(client):
     from backend.config_migration import ensure_config_defaults
     with db() as c:

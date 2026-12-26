@@ -149,7 +149,7 @@ def validate(s: NetworkSettings) -> None:
     if not _ssid_len_ok(s.ap_ssid.strip()) or s.ap_ssid != s.ap_ssid.strip():
         raise SettingsError("Name des Waage-WLANs (AP-SSID): 1 bis 32 Zeichen, ohne Leerzeichen am Anfang/Ende.")
     if not _psk_ok(s.ap_password):
-        raise SettingsError("AP-Passwort muss gesetzt sein: 8 bis 63 Zeichen (ohne Umlaute).")
+        raise SettingsError("AP-Passwort muss gesetzt sein: 8 bis 63 Zeichen, alle Tastaturzeichen außer Umlauten und ß.")
     try:
         ap_ip = ipaddress.IPv4Address(s.ap_ip.strip())
     except ValueError:
@@ -161,19 +161,24 @@ def validate(s: NetworkSettings) -> None:
         raise SettingsError("AP-Kanal: Automatisch, 1, 6 oder 11.")
     seen: set[str] = set()
     for n in s.wifi_networks:
-        if not _ssid_len_ok(n.ssid):
-            raise SettingsError("WLAN-Name (SSID) muss 1 bis 32 Zeichen lang sein.")
+        validate_network(n, s.ap_ssid)
         if n.ssid in seen:
             raise SettingsError(f"Das WLAN „{n.ssid}“ steht doppelt in der Liste.")
         seen.add(n.ssid)
-        if n.ssid == s.ap_ssid:
-            raise SettingsError(f"„{n.ssid}“ ist das eigene Waage-WLAN und kann nicht für den Stick genutzt werden.")
-        if n.security == "open" and n.password:
-            raise SettingsError(f"„{n.ssid}“ ist als offenes WLAN markiert, hat aber ein Passwort.")
-        if n.security in ("wpa-psk", "sae") and not n.password:
-            raise SettingsError(f"Für „{n.ssid}“ fehlt das Passwort.")
-        if n.password and not _psk_ok(n.password):
-            raise SettingsError(f"Passwort für „{n.ssid}“: 8 bis 63 Zeichen (ohne Umlaute).")
+
+
+def validate_network(n: WifiNetwork, ap_ssid: str) -> None:
+    """Ein WLAN der Liste (auch fuer "Verbindung testen" vor dem Speichern)."""
+    if not _ssid_len_ok(n.ssid):
+        raise SettingsError("WLAN-Name (SSID) muss 1 bis 32 Zeichen lang sein.")
+    if n.ssid == ap_ssid:
+        raise SettingsError(f"„{n.ssid}“ ist das eigene Waage-WLAN und kann nicht für den Stick genutzt werden.")
+    if n.security == "open" and n.password:
+        raise SettingsError(f"„{n.ssid}“ ist als offenes WLAN markiert, hat aber ein Passwort.")
+    if n.security in ("wpa-psk", "sae") and not n.password:
+        raise SettingsError(f"Für „{n.ssid}“ fehlt das Passwort.")
+    if n.password and not _psk_ok(n.password):
+        raise SettingsError(f"Passwort für „{n.ssid}“: 8 bis 63 Zeichen, alle Tastaturzeichen außer Umlauten und ß.")
 
 
 def dhcp_range(s: NetworkSettings, scale_ip: str | None = None) -> tuple[str, str]:

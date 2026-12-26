@@ -38,8 +38,16 @@ K_REQUEST, K_DONE, K_APPLIED = "network_apply_request", "network_apply_done", "n
 K_STATUS, K_SERVICE_STATE = "network_status", "network_service_state"
 K_LAST_STATUS, K_LAST_AT = "last_network_apply_status", "last_network_apply_at"
 K_OTA_UNTIL = "esp_ota_active_until"
+K_ACTION, K_ACTION_DONE, K_ACTION_RESULT = "network_action_request", "network_action_done", "network_action_result"
 
 log = logging.getLogger("wage-network")
+
+
+def _action_id(raw: str | None) -> str:
+    try:
+        return str(json.loads(raw).get("id", "")) if raw else ""
+    except (ValueError, AttributeError):
+        return ""
 
 
 def now_iso() -> str:
@@ -163,10 +171,18 @@ class Service:
         return status
 
     def handle_request(self, request_id: str) -> None:
-        self.event("Neue Netzwerk-Einstellungen werden angewendet")
+        """Anforderung "Jetzt anwenden". Endet die ID auf ":wifi", wird nur die WLAN-Liste des Sticks
+        uebernommen (Aenderungen an der Liste wirken sofort, ohne vorgemerkte AP-Aenderungen mitzunehmen)."""
+        wifi_only = request_id.endswith(":wifi")
+        self.event("WLAN-Liste wird übernommen" if wifi_only else "Neue Netzwerk-Einstellungen werden angewendet")
         self.store.put({K_LAST_STATUS: "applying", K_LAST_AT: now_iso()})
         try:
-            s = self.store.current_settings()
+            current = self.store.current_settings()
+            if wifi_only:
+                s = self.applied_settings()
+                s.wifi_networks = current.wifi_networks
+            else:
+                s = current
             settings_mod.validate(s)
         except SettingsError as e:
             msg = f"error: {e}"
@@ -181,20 +197,54 @@ class Service:
         elif problems:
             result = "applied: " + " ".join(problems)
         else:
-            parts = [f"Waage-WLAN {s.ap_ssid} auf Kanal {status['ap'].get('channel')}"]
+            parts = [] if wifi_only else [f"Waage-WLAN {s.ap_ssid} auf Kanal {status['ap'].get('channel')}"]
             if status["stick"].get("connected"):
                 parts.append(f"USB-Stick verbunden mit {status['stick']['ssid']}")
+            elif wifi_only:
+                parts.append("WLAN-Liste übernommen")
             result = "applied: " + ", ".join(parts)
         self.event(result.split(": ", 1)[1])
         self.store.put({K_LAST_STATUS: result, K_LAST_AT: now_iso(), K_DONE: request_id})
+
+    def handle_action(self, raw: str) -> None:
+        """Aktion aus der Oberflaeche: "connect" (WLAN der Liste jetzt verbinden) oder "test"
+        (Zugangsdaten ausprobieren, ohne zu speichern). Das Ergebnis landet in network_action_result."""
+        try:
+            action = json.loads(raw)
+        except ValueError:
+            action = {}
+        action_id = str(action.get("id", ""))
+        # Passwort eines Tests nicht laenger als noetig in der Datenbank lassen
+        self.store.put({K_ACTION: json.dumps({"id": action_id, "type": action.get("type")}), K_ACTION_DONE: ""})
+        ctx = Context(settings=self.applied_settings(), state=self.state)
+        try:
+            if action.get("type") == "connect":
+                result = self.reconciler.connect_network(ctx, str(action.get("network_id", "")))
+            elif action.get("type") == "test":
+                net = settings_mod.WifiNetwork.from_dict(action.get("network") or {})
+                result = self.reconciler.test_network(ctx, net)
+            else:
+                result = {"ok": False, "message": "Unbekannte Aktion"}
+        except Exception as e:  # Ergebnis muss immer zurueck, sonst wartet die Oberflaeche ewig
+            log.exception("Aktion fehlgeschlagen")
+            result = {"ok": False, "message": f"Fehler: {e}"}
+        self.event(result["message"])
+        result.update({"id": action_id, "type": action.get("type"), "finished_at": now_iso()})
+        self.store.put({K_ACTION_RESULT: json.dumps(result, ensure_ascii=False), K_ACTION_DONE: action_id,
+                        K_SERVICE_STATE: json.dumps(self.state, ensure_ascii=False)})
+        self.run_once(ctx.settings)
 
     def loop(self) -> None:
         last_tick = 0.0
         while True:
             try:
-                req = self.store.get(K_REQUEST, K_DONE)
+                req = self.store.get(K_REQUEST, K_DONE, K_ACTION, K_ACTION_DONE)
+                action_id = _action_id(req.get(K_ACTION))
                 if req.get(K_REQUEST) and req.get(K_REQUEST) != req.get(K_DONE):
                     self.handle_request(req[K_REQUEST])
+                    last_tick = time.monotonic()
+                elif action_id and action_id != req.get(K_ACTION_DONE):
+                    self.handle_action(req[K_ACTION])
                     last_tick = time.monotonic()
                 elif time.monotonic() - last_tick >= TICK_SECONDS:
                     self.run_once(self.applied_settings())
