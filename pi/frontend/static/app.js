@@ -626,12 +626,24 @@ async function applyNetworkConfig() {
     // Ungespeicherte Eingaben zuerst speichern, sonst wuerde der alte Stand angewendet
     networkActionMsg("Speichere und wende an...", "info");
     await saveNetworkSettings();
-    const d = await api('/api/v1/config/network/apply', {method:'POST'});
+    const post = (body) => api('/api/v1/config/network/apply', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body || {})});
+    let d = await post({});
+    if (d.need_confirm) {
+      // Waage kann nicht mitziehen (aus, alte Firmware, IP geaendert): nur mit ausdruecklicher Bestaetigung
+      if (!confirm(`${d.message}\n\nWaage-WLAN trotzdem ändern?`)) {
+        networkActionMsg('Nicht angewendet – die Änderung bleibt gespeichert.', 'warn');
+        return;
+      }
+      d = await post({confirm_without_scale: true});
+    }
     if (!d.ok) { networkActionMsg(d.message || d.status, 'err'); return; }
     networkActionMsg(d.message || 'Wird angewendet…', 'info');
-    // Der Netzwerkdienst arbeitet im Hintergrund; bricht die Verbindung kurz ab, einfach weiter fragen
+    // Der Netzwerkdienst arbeitet im Hintergrund; bricht die Verbindung kurz ab, einfach weiter fragen.
+    // Zieht die Waage mit um, dauert es bis zu 3 Minuten (plus Rueckfall).
     const started = Date.now();
-    while (Date.now() - started < 120000) {
+    const limit = d.transfer ? 330000 : 120000;
+    while (Date.now() - started < limit) {
       await new Promise((r) => setTimeout(r, 2000));
       let st;
       try { st = await api('/api/v1/config/network/status'); } catch (e) { networkActionMsg('Verbindung kurz unterbrochen – warte…', 'warn'); continue; }
@@ -642,6 +654,7 @@ async function applyNetworkConfig() {
         flash(ok ? 'Netzwerk angewendet.' : 'Netzwerk konnte nicht vollständig angewendet werden.', ok);
         return;
       }
+      if (st.transfer && st.transfer.step) networkActionMsg(`${st.transfer.step}…`, 'info');
     }
     networkActionMsg('Keine Rückmeldung vom Netzwerkdienst – Status später neu laden.', 'warn');
   } catch (e) {

@@ -133,6 +133,13 @@ def receive_heartbeat(payload: HeartbeatIn, request: Request):
                 last_ip=excluded.last_ip""",
             (payload.device_id, payload.firmware_version, utc_now_iso(), payload.boot_id, payload.queue_depth, client_ip),
         )
+        if payload.wifi_switch is not None:
+            # Fuer den Netzwerkdienst: kann die Waage in ein geaendertes Waage-WLAN mitziehen, und hat sie es getan?
+            for key, value in (("esp_wifi_switch", str(payload.wifi_switch)),
+                               ("esp_wifi_switch_state", str(payload.wifi_switch_state or 0)),
+                               ("esp_wifi_switch_at", utc_now_iso())):
+                cur.execute("INSERT INTO app_state(key, value) VALUES(?, ?) "
+                            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
     return {"ok": True}
 
 

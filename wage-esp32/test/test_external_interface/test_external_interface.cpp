@@ -101,6 +101,18 @@ void test_heartbeat_uses_new_device_id() {
   TEST_ASSERT_TRUE(httpStub().lastBody.find("\"device_id\":\"waage-kueche\"") != std::string::npos);
 }
 
+void test_heartbeat_reports_wifi_switch_and_ok_time() {
+  fresh(); httpStub().codes = {201};
+  tick(1);
+  TEST_ASSERT_TRUE(httpStub().lastBody.find("\"wifi_switch\":1") != std::string::npos);
+  TEST_ASSERT_TRUE(httpStub().lastBody.find("\"wifi_switch_state\":0") != std::string::npos);
+  TEST_ASSERT_EQUAL_UINT32(stubMillis(), externalInterfaceLastHeartbeatOkMs());
+  httpStub() = HttpStubState(); httpStub().codes = {-1};
+  uint32_t ok = externalInterfaceLastHeartbeatOkMs();
+  stubMillis() += HEARTBEAT_INTERVAL_MS + 1; externalInterfaceService(stubMillis(), true);
+  TEST_ASSERT_EQUAL_UINT32(ok, externalInterfaceLastHeartbeatOkMs());   // Fehler aendert nichts
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_success_empties_queue);
@@ -112,5 +124,6 @@ int main() {
   RUN_TEST(test_restored_runs_have_no_age);
   RUN_TEST(test_disable_keeps_queue_and_rejects_new_runs);
   RUN_TEST(test_heartbeat_uses_new_device_id);
+  RUN_TEST(test_heartbeat_reports_wifi_switch_and_ok_time);
   return UNITY_END();
 }

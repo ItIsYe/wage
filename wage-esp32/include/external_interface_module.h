@@ -15,6 +15,10 @@ bool externalInterfaceEnqueueRun(const RunDataSnapshot& snapshot);
 // gilt, und mit kurzem Verbindungs-Timeout, um die Messschleife nicht zu blockieren.
 void externalInterfaceService(uint32_t now, bool safeToRetry, bool quietHeartbeat = false);
 size_t externalInterfaceQueueDepth();
+// Zeitpunkt (millis) der letzten erfolgreichen Heartbeat-Antwort des Pi, 0 = noch keine
+uint32_t externalInterfaceLastHeartbeatOkMs();
+// Naechsten Heartbeat sofort senden (z.B. direkt nach einem WLAN-Wechsel)
+void externalInterfaceRequestHeartbeat();
 const char* externalInterfaceLastStatus();
 bool externalInterfaceHasSendError();
 uint32_t externalInterfaceErrorEventCounter();

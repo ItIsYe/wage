@@ -25,6 +25,7 @@ from pathlib import Path
 from . import settings as settings_mod
 from .nm import Nmcli
 from .reconcile import Context, Reconciler
+from .scale import ScaleClient, checksum
 from .settings import NetworkSettings, SettingsError
 
 PI_DIR = Path(__file__).resolve().parents[1]
@@ -39,6 +40,9 @@ K_STATUS, K_SERVICE_STATE = "network_status", "network_service_state"
 K_LAST_STATUS, K_LAST_AT = "last_network_apply_status", "last_network_apply_at"
 K_OTA_UNTIL = "esp_ota_active_until"
 K_ACTION, K_ACTION_DONE, K_ACTION_RESULT = "network_action_request", "network_action_done", "network_action_result"
+K_TRANSFER = "network_transfer"            # Fortschritt beim Umzug der Waage (fuer die Oberflaeche)
+K_SCALE_SWITCH_STATE, K_SCALE_SWITCH_AT = "esp_wifi_switch_state", "esp_wifi_switch_at"
+SCALE_WAIT_SECONDS = 180                   # so lange wartet der Pi auf die Waage im neuen Waage-WLAN
 
 log = logging.getLogger("wage-network")
 
@@ -124,6 +128,15 @@ class Store:
                 continue
         return None
 
+    def scale_switched_since(self, since_iso: str) -> bool:
+        """Hat sich die Waage nach since_iso mit vorgemerkten Daten gemeldet (Heartbeat, Zustand 2)?"""
+        st = self.get(K_SCALE_SWITCH_STATE, K_SCALE_SWITCH_AT)
+        try:
+            return st.get(K_SCALE_SWITCH_STATE) == "2" and \
+                datetime.fromisoformat(st.get(K_SCALE_SWITCH_AT, "")) > datetime.fromisoformat(since_iso)
+        except ValueError:
+            return False
+
     def ota_active(self) -> bool:
         until = self.get(K_OTA_UNTIL).get(K_OTA_UNTIL, "")
         try:
@@ -132,10 +145,18 @@ class Store:
             return False
 
 
+def ap_credentials_changed(a: NetworkSettings, b: NetworkSettings) -> bool:
+    return (a.ap_ssid, a.ap_password, a.ap_ip) != (b.ap_ssid, b.ap_password, b.ap_ip)
+
+
 class Service:
-    def __init__(self, store: Store, reconciler: Reconciler):
+    def __init__(self, store: Store, reconciler: Reconciler, scale: ScaleClient | None = None,
+                 wait_seconds: float = SCALE_WAIT_SECONDS, poll_seconds: float = POLL_SECONDS):
         self.store = store
         self.reconciler = reconciler
+        self.scale = scale or ScaleClient()
+        self.wait_seconds = wait_seconds
+        self.poll_seconds = poll_seconds
         self.events: list[str] = []
         state = store.get(K_SERVICE_STATE).get(K_SERVICE_STATE)
         try:
@@ -178,8 +199,9 @@ class Service:
         self.store.put({K_LAST_STATUS: "applying", K_LAST_AT: now_iso()})
         try:
             current = self.store.current_settings()
+            old = self.applied_settings()
             if wifi_only:
-                s = self.applied_settings()
+                s = NetworkSettings.from_dict(old.to_dict())
                 s.wifi_networks = current.wifi_networks
                 s.wifi_selected = current.wifi_selected
             else:
@@ -190,6 +212,18 @@ class Service:
             self.event(f"Nicht angewendet: {e}")
             self.store.put({K_LAST_STATUS: msg, K_DONE: request_id})
             return
+        if not wifi_only and ap_credentials_changed(s, old):
+            # Name/Passwort/IP des Waage-WLANs: entweder mit der Waage zusammen umziehen oder nur,
+            # wenn der Benutzer ausdruecklich bestaetigt hat (Waage aus / alte Firmware / IP geaendert)
+            if request_id.endswith(":transfer"):
+                self.transfer_and_apply(request_id, s, old)
+                return
+            if not request_id.endswith(":confirmed"):
+                msg = "error: Änderung am Waage-WLAN braucht eine Bestätigung (die Waage würde sonst den Pi verlieren)."
+                self.event(msg.split(": ", 1)[1])
+                self.store.put({K_LAST_STATUS: msg, K_DONE: request_id})
+                return
+            self.event("Waage-WLAN wird ohne die Waage geändert (bestätigt) – die Waage muss danach umgestellt werden")
         self.store.put({K_APPLIED: json.dumps(s.to_dict(), ensure_ascii=False)})
         status = self.run_once(s, force_connect=True)
         problems = [x for x in (status["ap"].get("error"), status["ap"].get("pending"), status["stick"].get("error")) if x]
@@ -206,6 +240,88 @@ class Service:
             result = "applied: " + ", ".join(parts)
         self.event(result.split(": ", 1)[1])
         self.store.put({K_LAST_STATUS: result, K_LAST_AT: now_iso(), K_DONE: request_id})
+
+    def _transfer_step(self, msg: str) -> None:
+        self.event(msg)
+        self.store.put({K_TRANSFER: json.dumps({"step": msg, "at": now_iso()}, ensure_ascii=False)})
+
+    def _finish_transfer(self, request_id: str, result: str) -> None:
+        self.event(result.split(": ", 1)[1])
+        self.store.put({K_LAST_STATUS: result, K_LAST_AT: now_iso(), K_DONE: request_id, K_TRANSFER: ""})
+
+    def transfer_and_apply(self, request_id: str, new: NetworkSettings, old: NetworkSettings) -> None:
+        """Waage zieht mit ins geaenderte Waage-WLAN (Ablauf mit Sicherheiten, Gegenstueck: wifi_switch.h).
+
+        1. Neue Daten bei der Waage vormerken, Pruefsumme vergleichen - sonst bleibt alles, wie es ist
+        2. AP umstellen
+        3. Bis zu SCALE_WAIT_SECONDS warten, bis sich die Waage mit den neuen Daten meldet
+        4. Freigabe an die Waage - oder alles zurueck (AP und gespeicherte Einstellungen); die Waage faellt
+           nach ihrer eigenen Wartezeit (5 min) ebenfalls zurueck
+        """
+        scale_ip = self.store.scale_ip(old)
+        if not scale_ip:
+            self._finish_transfer(request_id, "error: IP der Waage unbekannt – Waage-WLAN wurde nicht geändert.")
+            return
+        cs = checksum(new.ap_ssid, new.ap_password)
+        self._transfer_step("Neue Zugangsdaten werden bei der Waage vorgemerkt")
+        r = self.scale.post(scale_ip, "/api/wifi/switch", {"ssid": new.ap_ssid, "password": new.ap_password})
+        if not r.ok or r.data.get("checksum") != cs:
+            why = r.message if not r.ok else "Prüfsumme passt nicht"
+            self._finish_transfer(request_id, f"error: Die Waage hat die neuen Zugangsdaten nicht übernommen ({why}) – "
+                                              "Waage-WLAN wurde nicht geändert.")
+            return
+
+        switch_at = now_iso()
+        self._transfer_step("Waage-WLAN wird umgestellt")
+        self.store.put({K_APPLIED: json.dumps(new.to_dict(), ensure_ascii=False)})
+        status = self.run_once(new, force_connect=True)
+        if status["ap"].get("pending"):
+            # AP wurde nicht umgestellt (z.B. Firmware-Update der Waage laeuft): Umzug abbrechen
+            self.store.put({K_APPLIED: json.dumps(old.to_dict(), ensure_ascii=False)})
+            self.scale.post(scale_ip, "/api/wifi/switch/cancel", {})
+            self.run_once(old)
+            self._finish_transfer(request_id, f"error: {status['ap']['pending']} Waage-WLAN wurde nicht geändert – "
+                                              "bitte danach erneut anwenden.")
+            return
+        if status["ap"].get("error"):
+            self.revert_ap(old)
+            self.scale.post(scale_ip, "/api/wifi/switch/cancel", {})
+            self._finish_transfer(request_id, f"error: Neues Waage-WLAN startet nicht ({status['ap']['error']}) – "
+                                              "alte Zugangsdaten wiederhergestellt.")
+            return
+
+        self._transfer_step(f"Warte, bis sich die Waage über das neue Waage-WLAN meldet (bis {int(self.wait_seconds // 60)} Minuten)")
+        deadline = time.monotonic() + self.wait_seconds
+        seen = False
+        while time.monotonic() < deadline:
+            if self.store.scale_switched_since(switch_at):
+                seen = True
+                break
+            time.sleep(self.poll_seconds)
+        if seen:
+            self._transfer_step("Waage hat sich gemeldet – Freigabe")
+            c = self.scale.post(scale_ip, "/api/wifi/switch/commit", {"checksum": cs})
+            note = "" if c.ok else " (Freigabe nicht bestätigt – die Waage übernimmt die Daten nach 3 Minuten selbst)"
+            self.run_once(new)
+            self._finish_transfer(request_id, f"applied: Waage-WLAN geändert, die Waage hat die neuen Zugangsdaten übernommen{note}.")
+            return
+        self._transfer_step("Waage hat sich nicht gemeldet – alte Zugangsdaten werden wiederhergestellt")
+        self.revert_ap(old)
+        self._finish_transfer(request_id, "error: Die Waage hat sich nicht über das neue Waage-WLAN gemeldet – alte Zugangsdaten "
+                                          "wiederhergestellt. Die Waage verbindet sich in einigen Minuten wieder von selbst.")
+
+    def revert_ap(self, old: NetworkSettings) -> None:
+        """AP auf den alten Stand; auch die gespeicherten Einstellungen, damit die gescheiterte Aenderung
+        nicht spaeter versehentlich erneut angewendet wird."""
+        self.store.put({K_APPLIED: json.dumps(old.to_dict(), ensure_ascii=False)})
+        try:
+            cur = self.store.current_settings()
+            cur.ap_ssid, cur.ap_password, cur.ap_ip = old.ap_ssid, old.ap_password, old.ap_ip
+            with self.store.conn() as c:
+                settings_mod.save(c, cur)
+        except SettingsError as e:
+            log.warning("Gespeicherte Einstellungen konnten nicht zurückgesetzt werden: %s", e)
+        self.run_once(old)
 
     def handle_action(self, raw: str) -> None:
         """Aktion aus der Oberflaeche: "test" (Zugangsdaten ausprobieren, ohne zu speichern).

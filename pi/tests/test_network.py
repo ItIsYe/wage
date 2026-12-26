@@ -383,10 +383,14 @@ def test_service_applies_request(tmp_path, rig):
     s.ap_password = "neues-ap-pw"
     with store.conn() as conn:
         net.save(conn, s)
-    store.put({"network_apply_request": "req-1"})
-    svc.handle_request("req-1")
+    # AP-Passwort geaendert ohne Bestaetigung/Umzug -> abgelehnt, nichts geaendert
+    svc.handle_request("req-0")
+    assert store.get("last_network_apply_status")["last_network_apply_status"].startswith("error: Änderung am Waage-WLAN")
+    assert json.loads(store.get("network_applied")["network_applied"])["ap_password"] == "geheim12345"
+    store.put({"network_apply_request": "req-1:confirmed"})
+    svc.handle_request("req-1:confirmed")
     st = store.get("network_apply_done", "last_network_apply_status", "network_applied", "network_status")
-    assert st["network_apply_done"] == "req-1" and st["last_network_apply_status"].startswith("applied")
+    assert st["network_apply_done"] == "req-1:confirmed" and st["last_network_apply_status"].startswith("applied")
     assert json.loads(st["network_applied"])["ap_password"] == "neues-ap-pw"
     assert json.loads(st["network_status"])["ap"]["active"]
     # Waechter-Lauf nutzt den angewendeten Stand
@@ -507,3 +511,145 @@ def test_service_action_test_removes_password(tmp_path, rig):
     assert st["network_action_done"] == "a-1"
     res = json.loads(st["network_action_result"])
     assert res["ok"] and res["id"] == "a-1" and res["type"] == "test"
+
+
+# --- Schritt 3: Waage zieht ins geaenderte Waage-WLAN mit -------------------------------------
+class FakeScale:
+    """Nachbau der Firmware-Endpunkte /api/wifi/switch[/commit|/cancel]."""
+
+    def __init__(self, store=None, follow=True, accept=True):
+        from network.scale import Reply, checksum
+        self.Reply, self.checksum = Reply, checksum
+        self.store, self.follow, self.accept = store, follow, accept
+        self.calls = []
+        self.pending = None
+
+    def post(self, ip, path, form):
+        self.calls.append((ip, path, dict(form)))
+        if path == "/api/wifi/switch":
+            if not self.accept:
+                return self.Reply(False, 409, {"ok": False, "message": "Waage beschaeftigt (Lauf oder Update)"})
+            self.pending = (form["ssid"], form["password"])
+            return self.Reply(True, 200, {"ok": True, "checksum": self.checksum(*self.pending)})
+        if path == "/api/wifi/switch/commit":
+            ok = self.pending and form.get("checksum") == self.checksum(*self.pending)
+            return self.Reply(bool(ok), 200 if ok else 400, {"ok": bool(ok)})
+        return self.Reply(True, 200, {"ok": True})
+
+
+def _transfer_service(tmp_path, rig, scale_factory):
+    from network.service import Service, Store
+    fake, rec, paths, _ = rig
+    db_path = tmp_path / "wage.sqlite3"
+    c = sqlite3.connect(db_path)
+    c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    c.execute("CREATE TABLE devices(device_id TEXT, last_ip TEXT, last_seen_at TEXT)")
+    c.execute("INSERT INTO devices VALUES('waage-01', '192.168.50.100', '2026-12-26T10:00:00+00:00')")
+    net.migrate(c)
+    net.save(c, settings())
+    c.commit()
+    c.close()
+    store = Store(db_path)
+    scale = scale_factory(store)
+    svc = Service(store, rec, scale=scale, wait_seconds=0.3, poll_seconds=0.05)
+    svc.run_once(svc.applied_settings())
+    s = store.current_settings()
+    s.ap_password = "neues-wlan-pw"
+    with store.conn() as conn:
+        net.save(conn, s)
+    return svc, store, scale, paths
+
+
+def test_transfer_success_commits(tmp_path, rig):
+    from network.service import now_iso
+    svc, store, scale, paths = _transfer_service(tmp_path, rig, lambda st: FakeScale(st))
+    orig_run_once = svc.run_once
+
+    def run_once(s, force_connect=False):
+        st = orig_run_once(s, force_connect)
+        if s.ap_password == "neues-wlan-pw":   # Waage meldet sich ueber den neuen AP (Heartbeat, Zustand 2)
+            store.put({"esp_wifi_switch_state": "2", "esp_wifi_switch_at": now_iso()})
+        return st
+    svc.run_once = run_once
+    svc.handle_request("req-t:transfer")
+    st = store.get("last_network_apply_status", "network_applied", "network_transfer")
+    assert st["last_network_apply_status"].startswith("applied: Waage-WLAN geändert")
+    assert json.loads(st["network_applied"])["ap_password"] == "neues-wlan-pw"
+    assert [c[1] for c in scale.calls] == ["/api/wifi/switch", "/api/wifi/switch/commit"]
+    assert scale.calls[0][0] == "192.168.50.100" and scale.calls[0][2]["password"] == "neues-wlan-pw"
+    assert "neues-wlan-pw" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
+    assert st["network_transfer"] == ""
+
+
+def test_transfer_without_scale_answer_reverts(tmp_path, rig):
+    svc, store, scale, paths = _transfer_service(tmp_path, rig, lambda st: FakeScale(st))
+    svc.handle_request("req-t:transfer")
+    st = store.get("last_network_apply_status", "network_applied")
+    assert st["last_network_apply_status"].startswith("error: Die Waage hat sich nicht")
+    assert json.loads(st["network_applied"])["ap_password"] == "geheim12345"
+    assert "geheim12345" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
+    assert store.current_settings().ap_password == "geheim12345"      # gescheiterte Aenderung nicht vorgemerkt lassen
+    assert [c[1] for c in scale.calls] == ["/api/wifi/switch"]
+
+
+def test_transfer_refused_by_scale_changes_nothing(tmp_path, rig):
+    svc, store, scale, paths = _transfer_service(tmp_path, rig, lambda st: FakeScale(st, accept=False))
+    fake = rig[0]
+    fake.calls.clear()
+    svc.handle_request("req-t:transfer")
+    assert "beschaeftigt" in store.get("last_network_apply_status")["last_network_apply_status"]
+    assert ("up", profile_uuid(AP_ID)) not in fake.calls
+    assert "geheim12345" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
+
+
+def test_checksum_matches_firmware_format():
+    from network.scale import checksum
+    import hashlib
+    assert checksum("wage-net", "a#b") == hashlib.sha256(b"wage-net\na#b").hexdigest()
+
+
+def test_transfer_aborts_while_scale_updates(tmp_path, rig):
+    svc, store, scale, paths = _transfer_service(tmp_path, rig, lambda st: FakeScale(st))
+    store.ota_active = lambda: True
+    svc.handle_request("req-t:transfer")
+    assert "Firmware-Update" in store.get("last_network_apply_status")["last_network_apply_status"]
+    assert [c[1] for c in scale.calls] == ["/api/wifi/switch", "/api/wifi/switch/cancel"]
+    assert json.loads(store.get("network_applied")["network_applied"])["ap_password"] == "geheim12345"
+    assert "geheim12345" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
+
+
+def test_scale_client_talks_form_and_json():
+    import threading
+    import urllib.parse
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from network.scale import ScaleClient, checksum
+    seen = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            form = dict(urllib.parse.parse_qsl(self.rfile.read(int(self.headers["Content-Length"])).decode()))
+            seen[self.path] = form
+            if self.path == "/api/wifi/switch":
+                body, code = json.dumps({"ok": True, "checksum": checksum(form["ssid"], form["password"])}), 200
+            else:
+                body, code = json.dumps({"ok": False, "message": "Kein Umzug im Gange"}), 409
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        host = f"127.0.0.1:{srv.server_address[1]}"
+        r = ScaleClient().post(host, "/api/wifi/switch", {"ssid": "wage-net", "password": "p#w;=&+ 1"})
+        assert r.ok and r.data["checksum"] == checksum("wage-net", "p#w;=&+ 1")
+        assert seen["/api/wifi/switch"]["password"] == "p#w;=&+ 1"        # Sonderzeichen kommen unverändert an
+        r = ScaleClient().post(host, "/api/wifi/switch/commit", {"checksum": "x"})
+        assert not r.ok and r.status == 409 and r.message == "Kein Umzug im Gange"
+        assert ScaleClient().post("127.0.0.1:1", "/x", {}).ok is False      # nicht erreichbar
+    finally:
+        srv.shutdown()

@@ -130,6 +130,11 @@ Einen Modus ohne AP gibt es nicht mehr: die Waage erreicht den Pi (und ihre Upda
 - Der AP wird nur neu gestartet, wenn sich an ihm etwas ändert oder er ausgefallen ist. Lädt die
   Waage gerade eine Firmware (`/api/v1/esp-firmware/latest.bin`), wartet eine AP-Änderung, bis sie fertig ist
 - Die Profile hängen an der festen MAC der Adapter (wlan0/wlan1 tauschen je nach Boot-Reihenfolge)
+- **Name/Passwort ändern:** Ist die Waage online und hat die aktuelle Firmware, zieht sie mit um: Pi merkt die neuen
+  Daten bei der Waage vor (Prüfsumme), stellt den AP um und wartet bis zu 3 Minuten auf ihre Meldung. Dann Freigabe –
+  sonst stellen Pi (sofort) und Waage (nach 5 Minuten) von selbst auf die alten Daten zurück. Ist die Waage aus, hat
+  sie eine alte Firmware oder ändert sich die IP, geht die Änderung nur mit ausdrücklicher Bestätigung; die Waage muss
+  danach über ihren Fallback-AP umgestellt werden
 
 ### WLAN für den USB-Stick
 - Unter **Konfiguration → WLAN für den USB-Stick**: gespeicherte WLANs im Dropdown, **Verbinden** / **Trennen**,
