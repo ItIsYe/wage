@@ -1,0 +1,398 @@
+"""Netzwerkdienst: Datenmodell, Profile und Abgleich gegen ein nachgebautes NetworkManager."""
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from network import settings as net
+from network.adapters import Adapter
+from network.nm import Connection, Device, Result, ScanEntry, explain, terse_fields
+from network.profiles import AP_ID, ap_profile, channel_of, profile_uuid, wifi_profile
+from network.reconcile import Context, Paths, Reconciler
+
+AP_MAC, USB_MAC = "D8:3A:DD:00:00:02", "50:91:E3:00:00:01"
+
+
+def settings(**kw):
+    base = dict(mode="ap_client", ap_ssid="wage-net", ap_password="geheim12345", ap_ip="192.168.50.1",
+                ap_channel="auto",
+                wifi_networks=[net.WifiNetwork(id="a1", ssid="Home Wlan", password="pass#wort!+"),
+                               net.WifiNetwork(id="b2", ssid="Smarthome", password="anderes-pw")])
+    base.update(kw)
+    return net.NetworkSettings(**base)
+
+
+def fake_sysfs(tmp_path, usb_stick=True, usb_name="wlan0", onboard_name="wlan1"):
+    sysfs = tmp_path / "sys"
+    items = [(onboard_name, "platform/mmc1", AP_MAC)]
+    if usb_stick:
+        items.append((usb_name, "usb1/1-1/1-1:1.0", USB_MAC))
+    for name, devpath, mac in items:
+        dev = tmp_path / "devices" / devpath / name
+        dev.mkdir(parents=True)
+        phy = tmp_path / "phy" / name
+        phy.mkdir(parents=True)
+        (phy / "macaddress").write_text(mac.lower() + "\n")
+        (sysfs / name).mkdir(parents=True)
+        (sysfs / name / "device").symlink_to(dev)
+        (sysfs / name / "phy80211").symlink_to(phy)
+    return str(sysfs)
+
+
+class FakeNM:
+    """Nachbau der nmcli-Aufrufe: Profile kommen aus den Keyfiles im Testordner."""
+
+    def __init__(self, conn_dir: Path, version=(1, 42, 4)):
+        self.conn_dir = conn_dir
+        self.ver = version
+        self.calls: list[tuple] = []
+        self.active: dict[str, str] = {}      # uuid -> Geraet
+        self.extra: list[Connection] = []     # fremde/alte Profile
+        self.scan_result = [ScanEntry("Home Wlan", 6, 80, "WPA2"), ScanEntry("Nachbar", 1, 70, "WPA2"),
+                            ScanEntry("Nachbar2", 1, 60, "WPA2"), ScanEntry("wage-net", 6, 99, "WPA2")]
+        self.up_fail: dict[str, str] = {}     # uuid -> Fehlertext
+        self.connect_output = "Device 'wlan0' successfully activated"
+        self.connect_ok = True
+        self.devices_state = {"wlan0": "disconnected", "wlan1": "disconnected"}
+        self.stations_result = {}
+        self.neigh = None
+
+    def _profiles(self):
+        out = []
+        for f in sorted(self.conn_dir.glob("*.nmconnection")):
+            kv = dict(line.split("=", 1) for line in f.read_text().splitlines() if "=" in line)
+            out.append(Connection(kv["id"], kv["uuid"], "802-11-wireless", self.active.get(kv["uuid"], ""),
+                                  str(f), kv.get("autoconnect", "true") == "true"))
+        return out
+
+    def version(self):
+        return self.ver
+
+    def connections(self):
+        return self._profiles() + [
+            Connection(c.name, c.uuid, c.type, self.active.get(c.uuid, ""), c.filename, c.autoconnect) for c in self.extra]
+
+    def devices(self):
+        return [Device(n, "wifi", st, "") for n, st in self.devices_state.items()]
+
+    def scan(self, ifname, rescan=False):
+        self.calls.append(("scan", ifname, rescan))
+        return list(self.scan_result)
+
+    def ip4(self, ifname):
+        return "192.168.178.50"
+
+    def active_signal(self, ifname):
+        if self.devices_state.get(ifname, "").startswith("connected"):
+            return "Home Wlan", 70, 36
+        return "", None, None
+
+    def stations(self, ifname):
+        return dict(self.stations_result)
+
+    def neighbor_mac(self, ip):
+        return self.neigh
+
+    def load(self, path):
+        self.calls.append(("load", Path(path).name))
+        return Result(True, "")
+
+    def reload(self):
+        self.calls.append(("reload",))
+        return Result(True, "")
+
+    def up(self, uuid, wait=30):
+        self.calls.append(("up", uuid))
+        if uuid in self.up_fail:
+            return Result(False, self.up_fail[uuid])
+        text = next((f.read_text() for f in self.conn_dir.glob("*.nmconnection") if f"uuid={uuid}" in f.read_text()), "")
+        dev = "wlan1" if "mode=ap" in text else "wlan0"
+        self.active = {u: d for u, d in self.active.items() if d != dev}
+        self.active[uuid] = dev
+        return Result(True, "")
+
+    def delete(self, uuid):
+        self.calls.append(("delete", uuid))
+        self.extra = [c for c in self.extra if c.uuid != uuid]
+        for f in self.conn_dir.glob("*.nmconnection"):
+            if f"uuid={uuid}" in f.read_text():
+                f.unlink()
+        self.active.pop(uuid, None)
+        return Result(True, "")
+
+    def disable_autoconnect(self, uuid):
+        self.calls.append(("noauto", uuid))
+        for c in self.extra:
+            if c.uuid == uuid:
+                c.autoconnect = False
+        return Result(True, "")
+
+    def device_connect(self, ifname, wait=30):
+        self.calls.append(("connect", ifname))
+        if self.connect_ok:
+            self.devices_state[ifname] = "connected"
+            self.active[profile_uuid("wage-wlan-a1")] = ifname
+        return Result(self.connect_ok, self.connect_output)
+
+
+@pytest.fixture()
+def rig(tmp_path):
+    conn_dir = tmp_path / "nm"
+    conn_dir.mkdir()
+    paths = Paths(conn_dir=conn_dir, dhcp_conf=tmp_path / "dnsmasq" / "wage-dhcp.conf",
+                  legacy_dispatcher=tmp_path / "dispatcher" / "99-wage-eth-route", sysfs=fake_sysfs(tmp_path))
+    fake = FakeNM(conn_dir)
+    logs: list[str] = []
+    return fake, Reconciler(fake, paths, log=logs.append), paths, logs
+
+
+# --- Datenmodell ---------------------------------------------------------------------------
+def test_validate_rules():
+    net.validate(settings())
+    for bad in (dict(mode="client"), dict(ap_password="kurz"), dict(ap_channel="13"), dict(ap_ip="192.168.50.255"),
+                dict(ap_ip="8.8.8.8"), dict(ap_ssid=" wage")):
+        with pytest.raises(net.SettingsError):
+            net.validate(settings(**bad))
+    dup = [net.WifiNetwork(id="x", ssid="A", password="12345678"), net.WifiNetwork(id="y", ssid="A", password="12345678")]
+    with pytest.raises(net.SettingsError):
+        net.validate(settings(wifi_networks=dup))
+    with pytest.raises(net.SettingsError):
+        net.validate(settings(wifi_networks=[net.WifiNetwork(id="x", ssid="wage-net", password="12345678")]))
+    net.validate(settings(wifi_networks=[net.WifiNetwork(id="x", ssid="Cafe")]))  # offenes WLAN
+
+
+def test_dhcp_range_never_covers_scale_or_ap():
+    s = settings()
+    assert net.dhcp_range(s) == ("192.168.50.150", "192.168.50.199")
+    assert net.dhcp_range(s, "192.168.50.160") == ("192.168.50.100", "192.168.50.149")
+    assert net.dhcp_range(settings(ap_ip="10.0.7.120"), "10.0.7.100") == ("10.0.7.150", "10.0.7.199")
+    assert net.dhcp_range(settings(ap_ip="10.0.7.160"), "10.0.7.120") == ("10.0.7.200", "10.0.7.249")
+
+
+def test_choose_channel_ignores_own_ap_and_keeps_current():
+    scan = [(1, 70, "A"), (1, 60, "B"), (6, 80, "C"), (11, 20, "D"), (6, 99, "wage-net")]
+    assert net.choose_channel(scan, "wage-net", None) == 11
+    assert net.choose_channel(scan, "wage-net", 11) == 11
+    # bisheriger Kanal bleibt, wenn der andere nur wenig freier ist
+    assert net.choose_channel([(6, 25, "X"), (1, 15, "Y"), (11, 15, "Z")], "wage-net", 6) == 6
+    # deutlich freier -> Wechsel
+    assert net.choose_channel([(6, 90, "X"), (6, 80, "Z"), (11, 10, "Y")], "wage-net", 6) == 1
+
+
+def test_migrate_old_settings(tmp_path):
+    c = sqlite3.connect(tmp_path / "db.sqlite3")
+    c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    c.executemany("INSERT INTO app_state VALUES(?,?)", [
+        ("network_mode", "client"), ("client_ssid", "Home Wlan"), ("client_password", "pw-12345"),
+        ("ap_channel", "6"), ("ap_dhcp_start", "192.168.50.50"), ("ap_password", "geheim12345")])
+    assert net.migrate(c) is True
+    s = net.load(c)
+    assert s.mode == "ap_client" and s.ap_channel == "auto"
+    assert [(n.ssid, n.password) for n in s.wifi_networks] == [("Home Wlan", "pw-12345")]
+    assert net.migrate(c) is False  # nur einmal
+    assert c.execute("SELECT COUNT(*) FROM app_state WHERE key='client_ssid'").fetchone()[0] == 0
+
+
+# --- Profile -------------------------------------------------------------------------------
+def test_ap_profile_keyfile():
+    p = ap_profile(settings(ap_password="a\\b c"), Adapter("wlan1", False, AP_MAC), 11, ("192.168.50.150", "192.168.50.199"))
+    assert "mode=ap" in p.text and "band=bg" in p.text and "channel=11" in p.text
+    assert f"mac-address={AP_MAC}" in p.text and "interface-name" not in p.text
+    assert "psk=a\\\\b c" in p.text and "shared-dhcp-range=192.168.50.150,192.168.50.199" in p.text
+    assert "pmf=0" in p.text and "autoconnect-retries=0" in p.text
+    assert channel_of(p.text) == 11
+    byname = ap_profile(settings(), Adapter("wlan1", False, AP_MAC), 6, None, bind_by_name=True)
+    assert "interface-name=wlan1" in byname.text and "mac-address" not in byname.text
+    assert "shared-dhcp-range" not in byname.text
+
+
+def test_wifi_profile_security_and_ssid():
+    stick = Adapter("wlan0", True, USB_MAC)
+    p = wifi_profile(net.WifiNetwork(id="a1", ssid="Home Wlan", password="pw#12345"), 50, stick, "WPA2 WPA3")
+    assert "key-mgmt=wpa-psk" in p.text and "ssid=Home Wlan" in p.text and "autoconnect-priority=50" in p.text
+    assert "powersave=2" in p.text
+    sae = wifi_profile(net.WifiNetwork(id="a1", ssid="Neu", password="pw#12345"), 49, stick, "WPA3")
+    assert "key-mgmt=sae" in sae.text
+    open_ = wifi_profile(net.WifiNetwork(id="c", ssid="Café;1"), 48, stick, None)
+    assert "[wifi-security]" not in open_.text
+    assert "ssid=" + "".join(f"{b};" for b in "Café;1".encode()) in open_.text
+
+
+def test_terse_and_explain():
+    assert terse_fields(r"Home\:Wlan:6:80") == ["Home:Wlan", "6", "80"]
+    assert "Passwort falsch" in explain("Error: Connection activation failed: Secrets were required, but not provided")
+    assert "nicht gefunden" in explain("Error: No network with SSID 'X' found.")
+
+
+# --- Abgleich ------------------------------------------------------------------------------
+def test_first_run_creates_profiles_and_binds_to_mac(rig):
+    fake, rec, paths, logs = rig
+    paths.legacy_dispatcher.parent.mkdir(parents=True)
+    paths.legacy_dispatcher.write_text("#!/bin/sh\n")
+    fake.extra = [Connection("wage-net-client", "old-client", "802-11-wireless", "", "/x", True),
+                  Connection("preconfigured", "imager", "802-11-wireless", "", "/y", True)]
+    st = rec.run(Context(settings=settings()))
+    assert st["ap"]["active"] and st["ap"]["error"] is None
+    ap_text = (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
+    assert f"mac-address={AP_MAC}" in ap_text and "channel=11" in ap_text  # 11 am freiesten, eigener AP zaehlt nicht
+    assert ("scan", "wlan0", True) in fake.calls                            # Kanal-Scan ueber den Stick
+    assert (paths.dhcp_conf.read_text() == "dhcp-range=192.168.50.150,192.168.50.199,255.255.255.0,12h\n")
+    wifi = sorted(f.name for f in paths.conn_dir.glob("wage-wlan-*"))
+    assert wifi == ["wage-wlan-a1.nmconnection", "wage-wlan-b2.nmconnection"]
+    assert f"mac-address={USB_MAC}" in (paths.conn_dir / "wage-wlan-a1.nmconnection").read_text()
+    assert ("delete", "old-client") in fake.calls and ("noauto", "imager") in fake.calls
+    assert not paths.legacy_dispatcher.exists()
+    assert ("connect", "wlan0") in fake.calls and st["stick"]["connected"]
+    assert st["stick"]["ssid"] == "Home Wlan" and st["stick"]["networks"][0]["active"]
+    # Dateien gehoeren nur dem Eigentuemer (sonst ignoriert NetworkManager sie)
+    assert oct((paths.conn_dir / "wage-net-ap.nmconnection").stat().st_mode & 0o777) == "0o600"
+
+
+def test_second_run_changes_nothing(rig):
+    fake, rec, paths, _ = rig
+    rec.run(Context(settings=settings()))
+    fake.calls.clear()
+    st = rec.run(Context(settings=settings()))
+    assert not [c for c in fake.calls if c[0] in ("load", "up", "delete", "connect")]
+    assert st["ap"]["active"] and st["ap"]["channel"] == 11
+
+
+def test_wifi_change_leaves_ap_alone(rig):
+    fake, rec, paths, _ = rig
+    rec.run(Context(settings=settings()))
+    fake.calls.clear()
+    s = settings()
+    s.wifi_networks[0].password = "neues-passwort"
+    s.wifi_networks.pop(1)
+    rec.run(Context(settings=s))
+    ap_uuid = profile_uuid(AP_ID)
+    assert ("up", ap_uuid) not in fake.calls and ("load", "wage-net-ap.nmconnection") not in fake.calls
+    assert ("up", profile_uuid("wage-wlan-a1")) in fake.calls          # aktives WLAN neu verbunden
+    assert not (paths.conn_dir / "wage-wlan-b2.nmconnection").exists()
+
+
+def test_ap_change_waits_for_scale_update(rig):
+    fake, rec, paths, _ = rig
+    rec.run(Context(settings=settings()))
+    fake.calls.clear()
+    st = rec.run(Context(settings=settings(ap_password="ganz-neues-pw"), ota_active=True))
+    assert st["ap"]["pending"] and ("up", profile_uuid(AP_ID)) not in fake.calls
+    assert "geheim12345" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
+    st = rec.run(Context(settings=settings(ap_password="ganz-neues-pw"), ota_active=False))
+    assert ("up", profile_uuid(AP_ID)) in fake.calls and st["ap"]["pending"] is None
+
+
+def test_ap_down_is_restarted_without_channel_hop(rig):
+    fake, rec, paths, _ = rig
+    rec.run(Context(settings=settings()))
+    fake.active.pop(profile_uuid(AP_ID))                   # AP ausgefallen
+    fake.scan_result = [ScanEntry("X", 11, 90, "WPA2"), ScanEntry("Y", 11, 80, "WPA2")]  # 11 jetzt voll
+    fake.calls.clear()
+    st = rec.run(Context(settings=settings()))
+    assert ("up", profile_uuid(AP_ID)) in fake.calls and st["ap"]["active"]
+    assert st["ap"]["channel"] == 1                         # Neustart ohnehin noetig -> freierer Kanal
+
+
+def test_fixed_channel_and_new_nm_uses_profile_dhcp(rig, tmp_path):
+    fake, rec, paths, _ = rig
+    fake.ver = (1, 52, 0)
+    paths.dhcp_conf.parent.mkdir(parents=True)
+    paths.dhcp_conf.write_text("dhcp-range=alt\n")
+    st = rec.run(Context(settings=settings(ap_channel="6")))
+    text = (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
+    assert "channel=6" in text and "shared-dhcp-range=192.168.50.150,192.168.50.199" in text
+    assert not paths.dhcp_conf.exists() and st["ap"]["channel"] == 6
+    assert not [c for c in fake.calls if c[0] == "scan" and c[2]]   # fester Kanal: kein Kanal-Scan
+
+
+def test_mac_binding_falls_back_to_name(rig):
+    fake, rec, paths, logs = rig
+    ctx = Context(settings=settings())
+    fake.up_fail[profile_uuid(AP_ID)] = "Error: Connection activation failed: No suitable device found"
+    first = {"done": False}
+    orig_up = fake.up
+
+    def up(uuid, wait=30):
+        if uuid == profile_uuid(AP_ID) and "interface-name=wlan1" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text():
+            fake.up_fail.pop(uuid, None)
+            first["done"] = True
+        return orig_up(uuid, wait)
+    fake.up = up
+    st = rec.run(ctx)
+    assert first["done"] and st["ap"]["active"] and st["ap"]["bind"] == "Name wlan1"
+    assert ctx.state["ap_bind"] == f"name:{AP_MAC}"
+
+
+def test_stick_missing_keeps_ap(rig, tmp_path):
+    fake, rec, paths, _ = rig
+    rec.run(Context(settings=settings()))
+    paths.sysfs = fake_sysfs(tmp_path / "nostick", usb_stick=False)
+    st = rec.run(Context(settings=settings()))
+    assert st["ap"]["active"] and not st["stick"]["present"]
+    assert "USB-WLAN-Stick" in st["stick"]["error"]
+    assert not list(paths.conn_dir.glob("wage-wlan-*"))
+
+
+def test_wrong_password_is_reported(rig):
+    fake, rec, paths, _ = rig
+    fake.connect_ok = False
+    fake.connect_output = "Error: Connection activation failed: Secrets were required, but not provided"
+    st = rec.run(Context(settings=settings()))
+    assert st["ap"]["active"] and not st["stick"]["connected"]
+    assert "Passwort falsch" in st["stick"]["error"]
+
+
+def test_scale_signal_in_status(rig):
+    fake, rec, paths, _ = rig
+    fake.stations_result = {"aa:bb:cc:dd:ee:ff": -58, "11:22:33:44:55:66": -70}
+    fake.neigh = "aa:bb:cc:dd:ee:ff"
+    st = rec.run(Context(settings=settings(), scale_ip="192.168.50.100"))
+    assert st["ap"]["scale_connected"] and st["ap"]["scale_signal_dbm"] == -58 and st["ap"]["clients"] == 2
+
+
+def test_mode_ap_removes_wifi_profiles(rig):
+    fake, rec, paths, _ = rig
+    rec.run(Context(settings=settings()))
+    rec.run(Context(settings=settings(mode="ap")))
+    assert not list(paths.conn_dir.glob("wage-wlan-*"))
+
+
+# --- Dienst --------------------------------------------------------------------------------
+def test_service_applies_request(tmp_path, rig):
+    from network.service import Service, Store
+    fake, rec, paths, _ = rig
+    db_path = tmp_path / "wage.sqlite3"
+    c = sqlite3.connect(db_path)
+    c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    c.execute("CREATE TABLE devices(device_id TEXT, last_ip TEXT, last_seen_at TEXT)")
+    c.execute("INSERT INTO devices VALUES('waage-01', '192.168.50.100', '2026-12-26T10:00:00+00:00')")
+    net.migrate(c)
+    net.save(c, settings())
+    c.commit()
+    c.close()
+    store = Store(db_path)
+    svc = Service(store, rec)
+    svc.applied_settings()                                   # erster Start: gespeicherte Werte gelten
+    s = store.current_settings()
+    s.ap_password = "neues-ap-pw"
+    with store.conn() as conn:
+        net.save(conn, s)
+    store.put({"network_apply_request": "req-1"})
+    svc.handle_request("req-1")
+    st = store.get("network_apply_done", "last_network_apply_status", "network_applied", "network_status")
+    assert st["network_apply_done"] == "req-1" and st["last_network_apply_status"].startswith("applied")
+    assert json.loads(st["network_applied"])["ap_password"] == "neues-ap-pw"
+    assert json.loads(st["network_status"])["ap"]["active"]
+    # Waechter-Lauf nutzt den angewendeten Stand
+    assert svc.applied_settings().ap_password == "neues-ap-pw"
+
+
+def test_failed_fallback_keeps_mac_binding(rig):
+    fake, rec, paths, _ = rig
+    ctx = Context(settings=settings())
+    fake.up_fail[profile_uuid(AP_ID)] = "Error: Connection activation failed: No suitable device found"
+    st = rec.run(ctx)
+    assert not st["ap"]["active"] and "AP startet nicht" in st["ap"]["error"]
+    assert "ap_bind" not in ctx.state
+    assert f"mac-address={AP_MAC}" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text()

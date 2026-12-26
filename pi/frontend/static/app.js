@@ -311,47 +311,86 @@ function renderDashboardData(s) {
 }
 
 
+function dbmLabel(dbm) {
+  if (dbm === null || dbm === undefined) return '';
+  const q = dbm >= -60 ? 'gut' : dbm >= -70 ? 'mittel' : 'schwach';
+  return ` (${dbm} dBm, ${q})`;
+}
+
+function renderNetworkStatus(cfg, status) {
+  const root = byId('network-status-grid');
+  if (!root) return;
+  const n = status.network || {};
+  const ap = n.ap || {};
+  const st = n.stick || {};
+  const apState = ap.error ? `<span class="badge offline">Fehler</span> ${esc(ap.error)}`
+    : ap.active ? '<span class="badge online">aktiv</span>' : '<span class="badge offline">aus</span>';
+  const scale = ap.active
+    ? (ap.scale_connected ? `verbunden${esc(dbmLabel(ap.scale_signal_dbm))}` : 'nicht verbunden')
+    : '–';
+  let stickHtml;
+  if (!st.present) {
+    stickHtml = `<div>${cfg.network_mode === 'ap_client' ? 'Kein USB-WLAN-Stick gefunden – das Waage-WLAN läuft trotzdem.' : 'Nicht genutzt (Modus „Nur Waage-WLAN“).'}</div>`;
+  } else if (cfg.network_mode !== 'ap_client') {
+    stickHtml = `<div>Stick erkannt (${esc(st.adapter)}), im Modus „Nur Waage-WLAN“ ungenutzt.</div>`;
+  } else {
+    stickHtml = `<div><strong>Status:</strong> ${st.connected ? `<span class="badge online">verbunden</span> mit ${esc(st.ssid)}` : '<span class="badge offline">nicht verbunden</span>'}</div>
+      ${st.connected ? `<div><strong>IP:</strong> ${esc(st.ip || '-')} · <strong>Signal:</strong> ${esc(st.signal ?? '-')} %</div>` : ''}
+      ${st.error ? `<div class="msg msg-warn">${esc(st.error)}</div>` : ''}
+      <div><strong>Adapter:</strong> ${esc(st.adapter)}</div>`;
+  }
+  const pending = status.apply_pending ? '<div class="msg">Wird gerade angewendet…</div>' : '';
+  const service = status.service_active === false
+    ? '<div class="msg msg-warn">Netzwerkdienst wage-pi-network läuft nicht.</div>' : '';
+  const events = (n.events || []).slice().reverse().map((e) => `<div class="long-text">${esc(e)}</div>`).join('') || '<div>-</div>';
+  root.innerHTML = `
+    <div class="card network-status-card">
+      <h3>Waage-WLAN (AP)</h3>
+      <div><strong>Status:</strong> ${apState}</div>
+      ${ap.pending ? `<div class="msg msg-warn">${esc(ap.pending)}</div>` : ''}
+      <div><strong>Name:</strong> ${esc(ap.ssid || cfg.ap_ssid)} · <strong>Kanal:</strong> ${esc(ap.channel ?? '-')}${ap.channel_mode === 'auto' ? ' (automatisch)' : ''}</div>
+      <div><strong>Waage:</strong> ${scale} · <strong>Geräte:</strong> ${esc(ap.clients ?? 0)}</div>
+      <div><strong>DHCP:</strong> ${esc(ap.dhcp || cfg.dhcp_range)} · <strong>Pi:</strong> ${esc(cfg.ap_ip)}</div>
+      <div><strong>Adapter:</strong> ${esc(ap.adapter || '-')} ${ap.bind ? `(Bindung: ${esc(ap.bind)})` : ''}</div>
+    </div>
+    <div class="card network-status-card">
+      <h3>WLAN über USB-Stick</h3>
+      ${stickHtml}
+    </div>
+    <div class="card network-status-card">
+      <h3>Netzwerkdienst</h3>
+      ${service}${pending}
+      <div><strong>Modus:</strong> ${esc(cfg.network_mode_label || cfg.network_mode)}</div>
+      <div><strong>Letzte Anwendung:</strong> ${esc(fmtTs(status.last_network_apply_at) || '-')}</div>
+      <div><strong>Ergebnis:</strong> <span class="long-text">${esc(status.last_network_apply_status || '-')}</span></div>
+      <div><strong>Pi-IP:</strong> ${esc(cfg.current_pi_ip)} · <strong>NetworkManager:</strong> ${esc(n.nm_version || '-')}</div>
+      <details class="nm-connection-details"><summary>Ereignisse</summary>${events}</details>
+    </div>`;
+}
+
 async function loadNetworkConfig() {
   if (!byId("ap-ssid")) return;
   try {
-    const [cfg, status] = await Promise.all([api('/api/v1/config/network'), api('/api/v1/config/network/status')]);
+    const status = await api('/api/v1/config/network/status');
+    const cfg = status;
     (document.querySelector(`input[name="network-mode"][value="${cfg.network_mode}"]`) || {}).checked = true;
     const usbHint = byId('usb-wifi-hint');
-    const usbRadio = document.querySelector('input[name="network-mode"][value="ap_client"]');
-    if (usbRadio) usbRadio.disabled = !cfg.usb_wifi_present && cfg.network_mode !== 'ap_client';
     if (usbHint) {
       const usb = (cfg.wifi_interfaces || []).find((i) => i.usb);
       usbHint.textContent = usb
-        ? `USB-WLAN-Stick erkannt (${usb.name}): Der AP für die Waage bleibt aktiv, der Stick verbindet sich mit dem Haus-WLAN.`
-        : 'Kein USB-WLAN-Stick erkannt – „AP + Haus-WLAN“ ist erst mit Stick möglich.';
+        ? `USB-WLAN-Stick erkannt (${usb.name}): Das Waage-WLAN läuft auf dem eingebauten WLAN, der Stick verbindet sich mit dem WLAN unten.`
+        : 'Kein USB-WLAN-Stick erkannt – das Waage-WLAN läuft auch ohne. Für Internet per WLAN den Stick einstecken.';
     }
     byId('ap-ssid').value = cfg.ap_ssid || '';
     byId('ap-ip').value = cfg.ap_ip || '';
-    byId('ap-dhcp-start').value = cfg.ap_dhcp_start || '';
-    byId('ap-dhcp-end').value = cfg.ap_dhcp_end || '';
+    if (byId('ap-channel')) byId('ap-channel').value = cfg.ap_channel || 'auto';
+    if (byId('ap-auto-hint')) byId('ap-auto-hint').textContent =
+      `DHCP-Bereich: automatisch (${cfg.dhcp_range}). Der Kanal wird nur gewechselt, wenn das Waage-WLAN ohnehin neu startet – nie während eines Laufs oder Updates.`;
     byId('client-ssid').value = cfg.client_ssid || '';
-    if (byId('ap-password')) byId('ap-password').placeholder = cfg.ap_password_set ? 'AP Passwort gesetzt – leer lassen = behalten' : 'AP Passwort (mindestens 8 Zeichen)';
-    setApPasswordHint(!cfg.ap_password_set, 'AP-Passwort erforderlich, mindestens 8 Zeichen');
-    if (byId('client-password')) byId('client-password').placeholder = cfg.client_password_set ? 'WLAN Passwort gesetzt – leer lassen = behalten' : 'WLAN Passwort (optional)';
-    const statusRoot = byId('network-status-grid');
-    if (statusRoot) {
-      const nmConn = String(status.current_nmcli_connection || '-');
-      const shortNmConn = nmConn.length > 140 ? `${nmConn.slice(0, 140)}…` : nmConn;
-      statusRoot.innerHTML = `<div class="card network-status-card">
-        <h3>Netzwerk-Status</h3>
-        <div><strong>Gespeicherter Modus:</strong> ${esc(cfg.network_mode_label || cfg.network_mode)}</div>
-        <div><strong>Aktiver Status:</strong> ${esc(status.status)}</div>
-        <div><strong>AP-Sicherheit:</strong> ${esc(cfg.ap_security)}</div>
-        <div><strong>Pi-IP:</strong> ${esc(cfg.current_pi_ip)}</div>
-        <div><strong>API-Ziel:</strong> ${esc(cfg.api_target)}</div>
-        <div><strong>Letzte Anwendung:</strong> ${esc(status.last_network_apply_at || '-')}</div>
-        <div><strong>Letzter Apply-Status:</strong> <span class="long-text">${esc(status.last_network_apply_status || '-')}</span></div>
-        <details class="nm-connection-details">
-          <summary>Aktive NM-Connection: ${esc(shortNmConn)}</summary>
-          <div class="long-text">${esc(nmConn)}</div>
-        </details>
-      </div>`;
-    }
+    if (byId('ap-password')) byId('ap-password').placeholder = cfg.ap_password_set ? 'Passwort gesetzt – leer lassen = behalten' : 'Passwort (8–63 Zeichen)';
+    setApPasswordHint(!cfg.ap_password_set, 'AP-Passwort erforderlich, 8–63 Zeichen');
+    if (byId('client-password')) byId('client-password').placeholder = cfg.client_password_set ? 'Passwort gesetzt – leer lassen = behalten' : 'WLAN-Passwort (leer = offenes WLAN)';
+    renderNetworkStatus(cfg, status);
   } catch (e) { flash(`Konfiguration konnte nicht geladen werden: ${e.message}`); }
 }
 
@@ -365,49 +404,62 @@ async function refreshConfigPage() {
 async function saveNetworkConfig() {
   setNetworkButtonsDisabled(true);
   networkActionMsg("Speichere...", "info");
-  const mode = document.querySelector('input[name="network-mode"]:checked')?.value || 'ap';
-  const payload = {
-    network_mode: mode, ap_ssid: byId('ap-ssid')?.value || '', ap_password: byId('ap-password')?.value || '', ap_ip: byId('ap-ip')?.value || '',
-    ap_dhcp_start: byId('ap-dhcp-start')?.value || '', ap_dhcp_end: byId('ap-dhcp-end')?.value || '', client_ssid: byId('client-ssid')?.value || '',
-    client_password: byId('client-password')?.value || ''
-  };
   try {
-    await api('/api/v1/config/network', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
-    if (byId('ap-password')) byId('ap-password').value = '';
-    if (byId('client-password')) byId('client-password').value = '';
-    flash('Netzwerk-Konfiguration gespeichert.', true);
-    networkActionMsg('Gespeichert', 'ok');
+    await saveNetworkSettings();
+    flash('Netzwerk-Konfiguration gespeichert (noch nicht angewendet).', true);
+    networkActionMsg('Gespeichert – mit „Jetzt anwenden“ übernehmen.', 'ok');
     await refreshConfigPage();
   } catch (e) {
     flash(`Speichern fehlgeschlagen: ${e.message}`);
-      networkActionMsg(`Speichern fehlgeschlagen: ${e.message}`, 'err');
+    networkActionMsg(`Speichern fehlgeschlagen: ${e.message}`, 'err');
   } finally {
     setNetworkButtonsDisabled(false);
   }
 }
 
+async function saveNetworkSettings() {
+  const mode = document.querySelector('input[name="network-mode"]:checked')?.value || 'ap';
+  const payload = {
+    network_mode: mode, ap_ssid: byId('ap-ssid')?.value || '', ap_password: byId('ap-password')?.value || '',
+    ap_ip: byId('ap-ip')?.value || '', ap_channel: byId('ap-channel')?.value || 'auto',
+    client_ssid: byId('client-ssid')?.value || '', client_password: byId('client-password')?.value || ''
+  };
+  await api('/api/v1/config/network', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+  if (byId('ap-password')) byId('ap-password').value = '';
+  if (byId('client-password')) byId('client-password').value = '';
+}
+
 async function applyNetworkConfig() {
   setNetworkButtonsDisabled(true);
-  networkActionMsg("Wende Netzwerkeinstellungen an...", "info");
   try {
+    // Ungespeicherte Eingaben zuerst speichern, sonst wuerde der alte Stand angewendet
+    networkActionMsg("Speichere und wende an...", "info");
+    await saveNetworkSettings();
     const d = await api('/api/v1/config/network/apply', {method:'POST'});
-    flash(d.status || 'Angewendet.', d.ok);
-    networkActionMsg(d.status || 'Netzwerkeinstellungen angewendet', d.ok ? 'ok' : 'err');
-  } catch (e) {
-    const msg = String(e.message || '');
-    if (msg.toLowerCase().includes('failed to fetch') || msg.toLowerCase().includes('networkerror') || msg.toLowerCase().includes('network')) {
-      flash('Netzwerk wird angewendet. Verbindung kann kurz abbrechen. Bitte Seite nach einigen Sekunden neu laden.');
-      networkActionMsg('Netzwerk wird angewendet. Verbindung kann kurz abbrechen.', 'warn');
-    } else {
-      flash(`Anwenden fehlgeschlagen: ${e.message}`);
-      networkActionMsg(`Anwenden fehlgeschlagen: ${msg}`, 'err');
+    if (!d.ok) { networkActionMsg(d.message || d.status, 'err'); return; }
+    networkActionMsg(d.message || 'Wird angewendet…', 'info');
+    // Der Netzwerkdienst arbeitet im Hintergrund; bricht die Verbindung kurz ab, einfach weiter fragen
+    const started = Date.now();
+    while (Date.now() - started < 120000) {
+      await new Promise((r) => setTimeout(r, 2000));
+      let st;
+      try { st = await api('/api/v1/config/network/status'); } catch (e) { networkActionMsg('Verbindung kurz unterbrochen – warte…', 'warn'); continue; }
+      if (st.request_id === d.request_id && !st.apply_pending) {
+        const res = String(st.last_network_apply_status || '');
+        const ok = res.startsWith('applied');
+        networkActionMsg(res.replace(/^(applied|error):\s*/, ''), ok ? 'ok' : 'err');
+        flash(ok ? 'Netzwerk angewendet.' : 'Netzwerk konnte nicht vollständig angewendet werden.', ok);
+        return;
+      }
     }
+    networkActionMsg('Keine Rückmeldung vom Netzwerkdienst – Status später neu laden.', 'warn');
+  } catch (e) {
+    networkActionMsg(`Anwenden fehlgeschlagen: ${e.message}`, 'err');
+    flash(`Anwenden fehlgeschlagen: ${e.message}`);
   } finally {
     setNetworkButtonsDisabled(false);
     await loadNetworkConfig();
     await loadStatus();
-    setTimeout(() => { loadNetworkConfig(); loadStatus(); }, 2000);
-    setTimeout(() => { loadNetworkConfig(); loadStatus(); }, 5000);
   }
 }
 

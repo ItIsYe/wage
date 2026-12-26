@@ -254,16 +254,37 @@ def sync_firmware():
         return {"ok": True, "manifest": manifest, "sha256": sha256}
 
 
+OTA_DOWNLOAD_GUARD_SECONDS = 600   # laengstens so lange darf der Download dauern
+OTA_FLASH_GUARD_SECONDS = 180      # Flashen, Neustart und Wiederverbinden der Waage
+
+
+def _mark_ota_active(seconds: int) -> None:
+    until = datetime.fromtimestamp(time.time() + seconds, timezone.utc).isoformat()
+    try:
+        with db_cursor() as (_, cur):
+            cur.execute("INSERT INTO app_state(key, value) VALUES('esp_ota_active_until', ?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (until,))
+    except Exception:
+        pass
+
+
 @router.get("/latest.bin")
 def get_latest_bin():
     """Streamt die zwischengespeicherte Firmware an den ESP32 (zuvor /sync aufrufen)."""
     if not FIRMWARE_CACHE_PATH.exists():
         raise HTTPException(status_code=404, detail="Keine Firmware im Cache – zuerst /sync aufrufen")
 
+    # Netzwerkdienst: waehrend die Waage die Firmware laedt (und danach neu startet), wartet eine
+    # AP-Aenderung - ein AP-Neustart mitten im Update liesse es scheitern
+    _mark_ota_active(OTA_DOWNLOAD_GUARD_SECONDS)
+
     def iterfile():
-        with open(FIRMWARE_CACHE_PATH, "rb") as f:
-            while chunk := f.read(65536):
-                yield chunk
+        try:
+            with open(FIRMWARE_CACHE_PATH, "rb") as f:
+                while chunk := f.read(65536):
+                    yield chunk
+        finally:
+            _mark_ota_active(OTA_FLASH_GUARD_SECONDS)
 
     size = FIRMWARE_CACHE_PATH.stat().st_size
     headers = {"Content-Length": str(size), "Content-Disposition": "attachment; filename=firmware.bin"}

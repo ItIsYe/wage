@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Richtet die sudo-Rechte ein, die das Webinterface braucht (Update, Dienste, Netzwerk, Herunterfahren).
+# Richtet die sudo-Rechte ein, die das Webinterface braucht (Update, Dienste, WLAN-Scan, Herunterfahren).
 # Einmalig ausführen:  sudo bash pi/scripts/setup_sudoers.sh
 set -euo pipefail
 [ "$(id -u)" = "0" ] || { echo "Bitte mit sudo ausführen: sudo bash $0"; exit 1; }
 
 USER_NAME="${1:-wage}"
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 # Pfade auf diesem System ermitteln (Debian mit zusammengeführtem /usr: /usr/bin, sonst /bin)
 paths() { for n in "$@"; do command -v "$n" || true; done | sort -u | paste -sd, - | sed 's/,/, /g'; }
@@ -28,7 +27,8 @@ write_rule() {  # Datei, Inhalt; wird vor dem Aktivieren mit visudo geprüft
 
 write_rule wage-update   "$USER_NAME ALL=(ALL) NOPASSWD: $UPDATE_CMDS"
 write_rule wage-shutdown "$USER_NAME ALL=(ALL) NOPASSWD: $POWER_CMDS"
-write_rule wage-network  "$USER_NAME ALL=(ALL) NOPASSWD: $ROOT/pi/scripts/network_apply.sh, $NMCLI"
+# WLAN-Scan aus der Oberflaeche (nmcli rescan); angewendet wird das Netzwerk vom Dienst wage-pi-network
+write_rule wage-network  "$USER_NAME ALL=(ALL) NOPASSWD: $NMCLI"
 
 echo
 echo "Prüfung (als $USER_NAME, ohne Passwort):"

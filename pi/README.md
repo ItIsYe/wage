@@ -15,6 +15,7 @@ Pi fragt keine Messwerte ab
 | Service | Aufgabe |
 |---|---|
 | `wage-pi-backend` | FastAPI Backend (gunicorn, 2 Worker) |
+| `wage-pi-network` | Netzwerk: AP für die Waage, WLAN des USB-Sticks (läuft als root) |
 | `wage-pi-leds` | WS2812B LED-Streifen (324 Pixel) |
 | `wage-pi-oled` | OLED Info-Display (I2C) |
 | `wage-pi-kiosk` | Chromium Kiosk-Browser |
@@ -109,22 +110,30 @@ Swagger UI: `http://192.168.1.112:8000/docs`
 
 ## Netzwerk
 
-### AP-Modus (Standard)
-- SSID: `wage-net`
-- Pi-IP: `192.168.50.1`
-- DHCP: `192.168.50.50–192.168.50.150` (einstellbar unter **Konfiguration → 2) Netzwerk-Konfiguration**; muss im Netz der AP-IP liegen, Start ≤ Ende, AP-IP nicht im Bereich; beide Felder leer = Standard-Bereich von NetworkManager)
-- ESP32 statische IP: `192.168.50.100`
-- API-Ziel für ESP: `http://192.168.50.1:8000/api/v1/runs`
+Das Netzwerk verwaltet der Dienst `wage-pi-network` (`pi/network/`). Die Oberfläche speichert nur
+Einstellungen; erst **Jetzt anwenden** übernimmt sie. Der Dienst prüft beim Start und alle 30 s,
+ob alles so läuft wie angewendet, und korrigiert nur, was abweicht.
 
-### Client-Modus
-- Pi verbindet sich mit Haus-WLAN
-- WLAN-Scan über Webinterface möglich (auch im AP-Modus)
-- Konfiguration über **Konfiguration → 2) Netzwerk-Konfiguration**
+### Modi
+- **Nur Waage-WLAN:** AP `wage-net` auf dem eingebauten WLAN. Internet nur über LAN-Kabel.
+- **Waage-WLAN + WLAN über USB-Stick:** AP wie oben, zusätzlich verbindet sich der USB-Stick
+  mit einem WLAN aus der Liste (Reihenfolge = Priorität). Fehlt der Stick, läuft der AP trotzdem.
 
-### Umschalten
-1. Webinterface öffnen → Konfiguration
-2. Modus wählen, SSID/Passwort eingeben
-3. **Speichern** → **Jetzt anwenden**
+Einen Modus ohne AP gibt es nicht mehr: die Waage erreicht den Pi (und ihre Updates) nur über den AP.
+
+### Waage-WLAN (AP)
+- SSID `wage-net`, Pi-IP `192.168.50.1`, 2,4 GHz (der ESP32 kann nur 2,4 GHz), WPA2-PSK
+- Waage: statische IP `192.168.50.100`, API-Ziel `http://192.168.50.1:8000/api/v1/runs`
+- **DHCP automatisch:** `.150–.199`, nie über der IP der Waage (aus deren Heartbeat) oder des AP
+- **Kanal automatisch:** 1, 6 oder 11 – der freieste laut Scan (über den Stick). Gewählt wird nur,
+  wenn der AP ohnehin neu startet; der bisherige Kanal bleibt, solange kein anderer deutlich freier ist
+- Der AP wird nur neu gestartet, wenn sich an ihm etwas ändert oder er ausgefallen ist. Lädt die
+  Waage gerade eine Firmware (`/api/v1/esp-firmware/latest.bin`), wartet eine AP-Änderung, bis sie fertig ist
+- Die Profile hängen an der festen MAC der Adapter (wlan0/wlan1 tauschen je nach Boot-Reihenfolge)
+
+### Fremde WLAN-Profile
+WLAN-Profile, die nicht vom Dienst stammen (z. B. `preconfigured` vom Raspberry Pi Imager), verbinden
+sich nicht mehr automatisch, damit sie dem AP oder dem Stick nicht in die Quere kommen.
 
 ## LED-Status
 
@@ -191,7 +200,7 @@ Folgende Einträge müssen einmalig gesetzt sein:
 ```bash
 /etc/sudoers.d/wage-shutdown  → sudo shutdown, sudo reboot
 /etc/sudoers.d/wage-update    → sudo systemctl, sudo install
-/etc/sudoers.d/wage-network   → sudo network_apply.sh
+/etc/sudoers.d/wage-network   → sudo nmcli (WLAN-Scan)
 ```
 `install.sh` setzt diese automatisch.
 
@@ -203,7 +212,7 @@ Folgende Einträge müssen einmalig gesetzt sein:
 | LEDs gehen nicht an | `sqlite3 ~/wage/pi/data/wage_pi.sqlite3 "UPDATE app_state SET value='0' WHERE key='led_shutdown';"` dann `sudo systemctl restart wage-pi-leds` |
 | OLED nicht erkannt | `i2cdetect -y 1` — Adresse 0x3C prüfen |
 | Kiosk zeigt alte Version | `rm -rf /tmp/wage-kiosk && sudo systemctl restart wage-pi-kiosk` |
-| Netzwerk anwenden schlägt fehl | `sudo journalctl -u NetworkManager -f` und `cat ~/wage/pi/logs/network_apply.log` |
+| Netzwerk anwenden schlägt fehl | `journalctl -u wage-pi-network -n 50` bzw. `cat ~/wage/pi/logs/network.log`, dazu `sudo journalctl -u NetworkManager -f` |
 | Update schlägt fehl | `cat ~/wage/pi/logs/update.log` |
 
 ## Tests

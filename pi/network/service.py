@@ -1,0 +1,244 @@
+"""Netzwerkdienst wage-pi-network (laeuft als root, startet nach NetworkManager).
+
+- beim Start und alle 30 s: Abgleich mit den zuletzt angewendeten Einstellungen (Waechter)
+- auf Anforderung aus der Oberflaeche ("Jetzt anwenden"): gespeicherte Einstellungen uebernehmen
+- schreibt den Zustand fuer die Oberflaeche nach app_state (network_status)
+
+Die Oberflaeche speichert Einstellungen nur; erst "Jetzt anwenden" macht sie zum Soll-Zustand.
+So greift eine halb fertige Eingabe nicht von selbst durch.
+
+Start: cd pi && python3 -m network.service
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import signal
+import sqlite3
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import settings as settings_mod
+from .nm import Nmcli
+from .reconcile import Context, Reconciler
+from .settings import NetworkSettings, SettingsError
+
+PI_DIR = Path(__file__).resolve().parents[1]
+DB_PATH = Path(os.getenv("WAGE_PI_DATA_DIR", str(PI_DIR / "data"))) / "wage_pi.sqlite3"
+LOG_PATH = PI_DIR / "logs" / "network.log"
+TICK_SECONDS = 30
+POLL_SECONDS = 2
+MAX_EVENTS = 30
+
+K_REQUEST, K_DONE, K_APPLIED = "network_apply_request", "network_apply_done", "network_applied"
+K_STATUS, K_SERVICE_STATE = "network_status", "network_service_state"
+K_LAST_STATUS, K_LAST_AT = "last_network_apply_status", "last_network_apply_at"
+K_OTA_UNTIL = "esp_ota_active_until"
+
+log = logging.getLogger("wage-network")
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@contextlib.contextmanager
+def as_owner(path: Path):
+    """Datenbank- und Log-Zugriffe als Eigentuemer der Datei (wage) statt als root.
+
+    Sonst legte SQLite -wal/-shm-Dateien als root an, und das Backend (Benutzer wage) koennte
+    danach nicht mehr in die Datenbank schreiben.
+    """
+    if os.geteuid() != 0:
+        yield
+        return
+    try:
+        st = path.stat() if path.exists() else path.parent.stat()
+    except OSError:
+        yield
+        return
+    if st.st_uid == 0:
+        yield
+        return
+    os.setegid(st.st_gid)
+    os.seteuid(st.st_uid)
+    try:
+        yield
+    finally:
+        os.seteuid(0)
+        os.setegid(0)
+
+
+class Store:
+    def __init__(self, db_path: Path = DB_PATH):
+        self.db_path = db_path
+
+    @contextlib.contextmanager
+    def conn(self):
+        with as_owner(self.db_path):
+            c = sqlite3.connect(self.db_path, timeout=15)
+            try:
+                yield c
+                c.commit()
+            finally:
+                c.close()
+
+    def get(self, *keys: str) -> dict[str, str]:
+        with self.conn() as c:
+            return settings_mod.read_state(c, keys)
+
+    def put(self, values: dict[str, str]) -> None:
+        with self.conn() as c:
+            settings_mod.write_state(c, values)
+
+    def current_settings(self) -> NetworkSettings:
+        with self.conn() as c:
+            settings_mod.migrate(c)
+            return settings_mod.load(c)
+
+    def scale_ip(self, s: NetworkSettings) -> str | None:
+        """IP der Waage laut letztem Heartbeat, wenn sie im AP-Netz liegt."""
+        import ipaddress
+        try:
+            with self.conn() as c:
+                rows = c.execute("SELECT last_ip FROM devices WHERE last_ip IS NOT NULL ORDER BY last_seen_at DESC").fetchall()
+        except sqlite3.Error:
+            return None
+        for (ip,) in rows:
+            try:
+                if ipaddress.IPv4Address(ip) in s.ap_network:
+                    return ip
+            except ValueError:
+                continue
+        return None
+
+    def ota_active(self) -> bool:
+        until = self.get(K_OTA_UNTIL).get(K_OTA_UNTIL, "")
+        try:
+            return datetime.fromisoformat(until) > datetime.now(timezone.utc)
+        except ValueError:
+            return False
+
+
+class Service:
+    def __init__(self, store: Store, reconciler: Reconciler):
+        self.store = store
+        self.reconciler = reconciler
+        self.events: list[str] = []
+        state = store.get(K_SERVICE_STATE).get(K_SERVICE_STATE)
+        try:
+            self.state = json.loads(state) if state else {}
+        except ValueError:
+            self.state = {}
+
+    def event(self, msg: str) -> None:
+        log.info(msg)
+        self.events.append(f"{datetime.now().strftime('%d.%m. %H:%M:%S')} {msg}")
+        del self.events[:-MAX_EVENTS]
+
+    def applied_settings(self) -> NetworkSettings:
+        raw = self.store.get(K_APPLIED).get(K_APPLIED)
+        if raw:
+            try:
+                return NetworkSettings.from_dict(json.loads(raw))
+            except (ValueError, TypeError):
+                pass
+        # Erster Start nach dem Umbau: die gespeicherten Einstellungen waren schon aktiv
+        s = self.store.current_settings()
+        self.store.put({K_APPLIED: json.dumps(s.to_dict(), ensure_ascii=False)})
+        return s
+
+    def run_once(self, s: NetworkSettings, force_connect: bool = False) -> dict:
+        ctx = Context(settings=s, scale_ip=self.store.scale_ip(s), ota_active=self.store.ota_active(),
+                      force_connect=force_connect, state=self.state)
+        status = self.reconciler.run(ctx)
+        status["events"] = list(self.events)
+        status["applied_at"] = self.store.get(K_LAST_AT).get(K_LAST_AT, "")
+        self.store.put({K_STATUS: json.dumps(status, ensure_ascii=False),
+                        K_SERVICE_STATE: json.dumps(self.state, ensure_ascii=False)})
+        return status
+
+    def handle_request(self, request_id: str) -> None:
+        self.event("Neue Netzwerk-Einstellungen werden angewendet")
+        self.store.put({K_LAST_STATUS: "applying", K_LAST_AT: now_iso()})
+        try:
+            s = self.store.current_settings()
+            settings_mod.validate(s)
+        except SettingsError as e:
+            msg = f"error: {e}"
+            self.event(f"Nicht angewendet: {e}")
+            self.store.put({K_LAST_STATUS: msg, K_DONE: request_id})
+            return
+        self.store.put({K_APPLIED: json.dumps(s.to_dict(), ensure_ascii=False)})
+        status = self.run_once(s, force_connect=True)
+        problems = [x for x in (status["ap"].get("error"), status["ap"].get("pending"), status["stick"].get("error")) if x]
+        if status["ap"].get("error"):
+            result = f"error: {status['ap']['error']}"
+        elif problems:
+            result = "applied: " + " ".join(problems)
+        else:
+            parts = [f"Waage-WLAN {s.ap_ssid} auf Kanal {status['ap'].get('channel')}"]
+            if status["stick"].get("connected"):
+                parts.append(f"USB-Stick verbunden mit {status['stick']['ssid']}")
+            result = "applied: " + ", ".join(parts)
+        self.event(result.split(": ", 1)[1])
+        self.store.put({K_LAST_STATUS: result, K_LAST_AT: now_iso(), K_DONE: request_id})
+
+    def loop(self) -> None:
+        last_tick = 0.0
+        while True:
+            try:
+                req = self.store.get(K_REQUEST, K_DONE)
+                if req.get(K_REQUEST) and req.get(K_REQUEST) != req.get(K_DONE):
+                    self.handle_request(req[K_REQUEST])
+                    last_tick = time.monotonic()
+                elif time.monotonic() - last_tick >= TICK_SECONDS:
+                    self.run_once(self.applied_settings())
+                    last_tick = time.monotonic()
+            except Exception as e:  # der Waechter darf nie stehen bleiben
+                log.exception("Fehler im Netzwerkdienst: %s", e)
+                last_tick = time.monotonic()
+            time.sleep(POLL_SECONDS)
+
+
+def setup_logging() -> None:
+    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
+    with as_owner(LOG_PATH):
+        try:
+            LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            if LOG_PATH.exists() and LOG_PATH.stat().st_size > 1_000_000:
+                LOG_PATH.write_text("")
+            handlers.append(logging.FileHandler(LOG_PATH, encoding="utf-8"))
+        except OSError:
+            pass
+    logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(message)s", handlers=handlers)
+
+
+def main() -> None:
+    setup_logging()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    nm = Nmcli()
+    for _ in range(30):  # beim Booten auf NetworkManager warten
+        if nm.running():
+            break
+        time.sleep(2)
+    store = Store()
+    service = None
+
+    def event(msg: str) -> None:
+        if service:
+            service.event(msg)
+        else:
+            log.info(msg)
+
+    service = Service(store, Reconciler(nm, log=event))
+    service.event(f"Netzwerkdienst gestartet (NetworkManager {'.'.join(map(str, service.reconciler.version))})")
+    service.loop()
+
+
+if __name__ == "__main__":
+    main()

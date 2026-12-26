@@ -70,7 +70,22 @@ async def proxy_to_esp_post(path: str, request: Request):
     return await _proxy(path, request)
 
 
+def _network_apply_pending() -> bool:
+    try:
+        with db_cursor() as (_, cur):
+            rows = {r["key"]: r["value"] for r in cur.execute(
+                "SELECT key, value FROM app_state WHERE key IN ('network_apply_request', 'network_apply_done')")}
+    except Exception:
+        return False
+    return bool(rows.get("network_apply_request")) and rows.get("network_apply_request") != rows.get("network_apply_done")
+
+
 async def _proxy(path: str, request: Request):
+    # Kein Firmware-Update starten, waehrend der Netzwerkdienst Einstellungen anwendet: der AP
+    # koennte mitten im Download neu starten
+    if request.method == "POST" and path.startswith("ota/apply") and _network_apply_pending():
+        return Response(content='{"ok":false,"error":"Netzwerkänderung läuft gerade – bitte gleich noch einmal versuchen."}',
+                        status_code=409, media_type="application/json")
     esp_ip = _get_esp_ip()
     if not esp_ip:
         return _error_page("ESP-IP unbekannt — noch kein Heartbeat empfangen.", status_code=503)

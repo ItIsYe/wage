@@ -119,11 +119,62 @@ def test_led_config_validation(client):
 
 def test_network_config_validation(client):
     ok = {"network_mode": "ap", "ap_ssid": "wage-net", "ap_password": "geheim123", "ap_ip": "192.168.50.1",
-          "ap_dhcp_start": "192.168.50.50", "ap_dhcp_end": "192.168.50.150"}
+          "ap_channel": "auto"}
     r = client.post("/api/v1/config/network", json=ok)
-    assert r.status_code == 200 and "client_dhcp_enabled" not in r.json()["config"]
-    assert client.post("/api/v1/config/network", json={**ok, "ap_dhcp_start": "192.168.50.1"}).status_code == 400
-    assert client.post("/api/v1/config/network", json={**ok, "ap_dhcp_end": "10.0.0.5"}).status_code == 400
+    assert r.status_code == 200
+    cfg = r.json()["config"]
+    assert cfg["dhcp_range"] == "192.168.50.150 – 192.168.50.199" and cfg["ap_channel"] == "auto"
+    assert client.post("/api/v1/config/network", json={**ok, "ap_channel": "13"}).status_code == 400
+    assert client.post("/api/v1/config/network", json={**ok, "network_mode": "client"}).status_code == 400
+    assert client.post("/api/v1/config/network", json={**ok, "ap_ip": "8.8.8.8"}).status_code == 400
+    # Erstes WLAN der Liste ueber die bisherigen Felder
+    r = client.post("/api/v1/config/network", json={**ok, "network_mode": "ap_client", "client_ssid": "Home Wlan",
+                                                    "client_password": "pass#wort!+"})
+    nets = r.json()["config"]["wifi_networks"]
+    assert [n["ssid"] for n in nets] == ["Home Wlan"] and nets[0]["password_set"]
+    assert client.post("/api/v1/config/network", json={**ok, "client_ssid": "wage-net"}).status_code == 400
+
+
+def test_network_apply_creates_request(client, monkeypatch):
+    from backend import api_network_config as api
+    monkeypatch.setattr(api, "_service_active", lambda: True)
+    client.post("/api/v1/config/network", json={"ap_password": "geheim123"})
+    r = client.post("/api/v1/config/network/apply").json()
+    assert r["ok"] and r["status"] == "requested"
+    st = client.get("/api/v1/config/network/status").json()
+    assert st["apply_pending"] and st["request_id"] == r["request_id"]
+    # Netzwerkdienst meldet Vollzug
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO app_state(key, value) VALUES('network_apply_done', ?)", (r["request_id"],))
+    assert client.get("/api/v1/config/network/status").json()["apply_pending"] is False
+    monkeypatch.setattr(api, "_service_active", lambda: False)
+    assert client.post("/api/v1/config/network/apply").json()["ok"] is False
+
+
+def test_network_settings_migration(client):
+    from backend.config_migration import ensure_config_defaults
+    with db() as c:
+        c.execute("DELETE FROM app_state WHERE key='network_settings_version'")
+        for k, v in (("network_mode", "client"), ("client_ssid", "Smarthome"), ("client_password", "alt-passwort"),
+                     ("ap_channel", "6"), ("ap_dhcp_start", "192.168.50.50")):
+            c.execute("INSERT OR REPLACE INTO app_state(key, value) VALUES(?, ?)", (k, v))
+    ensure_config_defaults()
+    cfg = client.get("/api/v1/config/network").json()
+    assert cfg["network_mode"] == "ap_client" and cfg["ap_channel"] == "auto"
+    assert [n["ssid"] for n in cfg["wifi_networks"]] == ["Smarthome"]
+    with db() as c:
+        assert c.execute("SELECT COUNT(*) FROM app_state WHERE key IN ('client_ssid', 'ap_dhcp_start')").fetchone()[0] == 0
+
+
+def test_ota_download_marks_guard(client, tmp_path, monkeypatch):
+    from backend import api_esp_firmware as fw
+    bin_path = tmp_path / "fw.bin"
+    bin_path.write_bytes(b"x" * 10)
+    monkeypatch.setattr(fw, "FIRMWARE_CACHE_PATH", bin_path)
+    assert client.get("/api/v1/esp-firmware/latest.bin").status_code == 200
+    with db() as c:
+        until = c.execute("SELECT value FROM app_state WHERE key='esp_ota_active_until'").fetchone()[0]
+    assert datetime.fromisoformat(until) > datetime.now(timezone.utc)
 
 
 def _fake_release(fw, monkeypatch, manifest_sha, fw_bytes, version):
@@ -385,101 +436,3 @@ def test_screen_backlight_preferred_over_hdmi(tmp_path, monkeypatch):
     assert brightness.read_text() == "0\n"
     ss._screen_on_cmd()
     assert brightness.read_text() == "200\n"
-
-
-FAKE_NMCLI = r'''#!/usr/bin/env bash
-echo "$*" >> "$FAKE_STATE/calls"
-args=("$@")
-[[ "${args[0]}" == "--wait" ]] && args=("${args[@]:2}")
-if [[ "${args[0]}" == "-t" ]]; then printf 'wlan0:wifi\nwlan1:wifi\neth0:ethernet\n'; exit 0; fi
-case "${args[0]} ${args[1]}" in
-  "device wifi")
-    if [[ "${args[2]}" == "connect" ]]; then
-      if [[ "${FAKE_CONNECT_RC:-0}" == 0 ]]; then echo "Device successfully activated"; exit 0; fi
-      echo "Error: Connection activation failed: Secrets were required, but not provided"
-      exit "$FAKE_CONNECT_RC"
-    fi ;;
-  "connection modify")
-    for ((i=3; i<${#args[@]}; i++)); do
-      if [[ "${args[$i]}" == "802-11-wireless.mac-address" ]]; then
-        if [[ -n "${args[$((i+1))]}" ]]; then touch "$FAKE_STATE/mac-${args[2]}"; else rm -f "$FAKE_STATE/mac-${args[2]}"; fi
-      fi
-    done ;;
-  "connection up")
-    if [[ "${FAKE_MAC_MISMATCH:-0}" == 1 && -f "$FAKE_STATE/mac-${args[2]}" ]]; then
-      echo "Error: no suitable device found"; exit 10
-    fi ;;
-esac
-exit 0
-'''
-
-
-def _run_network_apply(tmp_path, mode="ap_client", **fake_env):
-    import os
-    import shutil
-    if shutil.which("sqlite3") is None:
-        pytest.skip("sqlite3-CLI fehlt")
-    root = tmp_path / "pi"
-    (root / "scripts").mkdir(parents=True)
-    (root / "data").mkdir()
-    shutil.copy(PI_DIR / "scripts" / "network_apply.sh", root / "scripts")
-    con = sqlite3.connect(root / "data" / "wage_pi.sqlite3")
-    con.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
-    con.executemany("INSERT INTO app_state VALUES(?,?)", {
-        "network_mode": mode, "ap_ssid": "wage-net", "ap_password": "geheim12345", "ap_ip": "192.168.50.1",
-        "client_ssid": "Home Wlan", "client_password": "pass#wort!+",
-    }.items())
-    con.commit()
-    con.close()
-    # Gefaelschtes sysfs: USB-Stick heisst wlan0, eingebautes WLAN wlan1 (wie nach einem Boot mit Stick)
-    sysfs = tmp_path / "sys"
-    for name, devpath, mac in (("wlan0", "usb1/1-1/1-1:1.0", "50:91:e3:00:00:01"),
-                               ("wlan1", "platform/mmc1", "d8:3a:dd:00:00:02")):
-        dev = tmp_path / "devices" / devpath / name
-        dev.mkdir(parents=True)
-        phy = tmp_path / "phy" / name
-        phy.mkdir(parents=True)
-        (phy / "macaddress").write_text(mac + "\n")
-        (sysfs / name).mkdir(parents=True)
-        (sysfs / name / "device").symlink_to(dev)
-        (sysfs / name / "phy80211").symlink_to(phy)
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    for tool, body in (("nmcli", FAKE_NMCLI), ("sleep", "#!/bin/sh\nexit 0\n"), ("ip", "#!/bin/sh\nexit 0\n")):
-        (bindir / tool).write_text(body)
-        (bindir / tool).chmod(0o755)
-    state = tmp_path / "state"
-    state.mkdir()
-    env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}", "FAKE_STATE": str(state),
-           "WAGE_SYSFS_NET": str(sysfs), "WAGE_DHCP_CONF_DIR": str(tmp_path / "dnsmasq"), **fake_env}
-    r = subprocess.run(["bash", str(root / "scripts" / "network_apply.sh")], env=env,
-                       capture_output=True, text=True, timeout=60)
-    return r, (state / "calls").read_text().splitlines()
-
-
-def test_network_apply_binds_profiles_to_mac(tmp_path):
-    r, calls = _run_network_apply(tmp_path)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "eingebaut=wlan1 usb=wlan0" in r.stdout
-    assert any(c.startswith("connection modify wage-net-ap connection.interface-name  802-11-wireless.mac-address d8:3a:dd:00:00:02")
-               for c in calls)
-    assert any(c.startswith("connection modify wage-net-client connection.interface-name  802-11-wireless.mac-address 50:91:e3:00:00:01")
-               for c in calls)
-    assert "AP-Modus erfolgreich aktiviert (Profil gebunden an MAC d8:3a:dd:00:00:02)" in r.stdout
-    assert "Haus-WLAN-Profil gebunden an MAC 50:91:e3:00:00:01" in r.stdout
-
-
-def test_network_apply_failed_client_leaves_no_profile(tmp_path):
-    r, calls = _run_network_apply(tmp_path, FAKE_CONNECT_RC="4")
-    assert r.returncode != 0
-    connect = next(i for i, c in enumerate(calls) if " wifi connect " in f" {c} ")
-    assert "connection delete wage-net-client" in calls[connect + 1:]
-    assert "Passwort fuer 'Home Wlan' falsch?" in r.stdout
-
-
-def test_network_apply_falls_back_to_name_binding(tmp_path):
-    r, calls = _run_network_apply(tmp_path, FAKE_MAC_MISMATCH="1")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "connection modify wage-net-ap connection.interface-name wlan1 802-11-wireless.mac-address " in calls
-    assert "connection modify wage-net-client connection.interface-name wlan0 802-11-wireless.mac-address " in calls
-    assert "AP-Modus erfolgreich aktiviert (Profil gebunden an Name wlan1)" in r.stdout

@@ -9,7 +9,7 @@ from common.runtime import get_pi_ip, seconds_since
 
 from .config import OFFLINE_THRESHOLD_SECONDS
 from .database import db_cursor
-from .api_network_config import _read_config
+from .api_network_config import _load as load_network_settings
 
 router = APIRouter(prefix="/api/v1/status", tags=["status"])
 
@@ -42,9 +42,9 @@ def _build_status() -> dict:
     online = age is not None and age <= OFFLINE_THRESHOLD_SECONDS
 
     ip = get_pi_ip()
-    net = _read_config()
-    network_mode = net.get("network_mode", "ap")
-    api_target_for_esp = f"http://{net.get('ap_ip','192.168.50.1')}:8000/api/v1/runs" if network_mode in ("ap", "ap_client") else f"http://{ip}:8000/api/v1/runs"
+    net = load_network_settings()
+    # Die Waage erreicht den Pi immer ueber dessen AP (alle Modi betreiben den AP)
+    api_target_for_esp = f"http://{net.ap_ip}:8000/api/v1/runs"
     result = {
         # Diese Antwort kommt nur zustande, wenn API und Datenbank funktionieren (die Werte wurden
         # frueher aus app_state gelesen, dort aber nie geschrieben).
@@ -64,8 +64,8 @@ def _build_status() -> dict:
         "last_event": app.get("last_event"),
         "last_device": dict(last_device) if last_device else None,
         "scale_ip": last_device["last_ip"] if last_device else None,
-        "network_mode": network_mode,
-        "ap_ssid": net.get("ap_ssid", "wage-net"),
+        "network_mode": net.mode,
+        "ap_ssid": net.ap_ssid,
         "api_target_for_esp": api_target_for_esp,
     }
     _status_cache = result
