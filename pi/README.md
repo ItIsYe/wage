@@ -184,7 +184,7 @@ Helligkeiten konfigurierbar unter **Konfiguration → 3) LED-Konfiguration**:
 - Nach Y Minuten Inaktivität (insgesamt, nicht zusätzlich zu X; Standard **10**, 0 = aus) → Pi fährt herunter (OLED zeigt Meldung). Einstellbar unter **Konfiguration → 4) Pi Hardware**
 - In den ersten Minuten nach dem Start greifen weder Power-Save noch Auto-Shutdown (Schonfrist)
 - Ein Touch auf den Bildschirm startet die Zeit neu und weckt ihn sofort (ein HDMI-Monitor braucht danach meist 1–3 s, bis er das Signal wieder anzeigt)
-- **Debug-Modus** (Schalter unter **Status**) deaktiviert den Auto-Shutdown ebenfalls; Power-Save bleibt aktiv.
+- **Debug-Modus** (Schalter unter **Status**): Bildschirm bleibt an und kein Auto-Shutdown – zum Arbeiten am Pi.
 - Unter **Status** gibt es außerdem Buttons für **Neu starten** und **Herunterfahren**
 - Nach dem Neustart setzt `hw_power_mgmt.sh` alle Flags zurück
 

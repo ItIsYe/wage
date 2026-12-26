@@ -2,7 +2,8 @@
 """
 wage-pi-screen-save: Schaltet den Pi-Bildschirm aus, wenn X Minuten weder ein Lauf
 eingegangen ist noch der Bildschirm bedient wurde. Aktiviert ihn bei neuem Lauf oder Touch wieder.
-Nach auto_shutdown_after_minutes (Standard 10, 0 = aus) faehrt der Pi herunter, ausser im Debug-Modus.
+Nach auto_shutdown_after_minutes (Standard 10, 0 = aus) faehrt der Pi herunter.
+Debug-Modus: Bildschirm bleibt an und kein Auto-Shutdown (zum Arbeiten am Pi).
 
 Abschalten: DSI-Displays ueber ihr Backlight (/sys/class/backlight). HDMI-Monitore haben keins;
 dort wird der Ausgang unter Wayland (labwc) per wlopm (DPMS) bzw. wlr-randr abgeschaltet.
@@ -125,27 +126,29 @@ def _get_config() -> dict:
         return {}
 
 
-def _is_debug_mode() -> bool:
-    """Debug-Modus: nur Auto-Shutdown deaktiviert."""
-    try:
-        cfg = _get_config()
-        return cfg.get("debug_mode", "0") == "1"
-    except Exception:
-        return False
+def _is_debug_mode(cfg: dict) -> bool:
+    """Debug-Modus: Bildschirm bleibt an, kein Auto-Shutdown."""
+    return str(cfg.get("debug_mode", "0")) == "1"
 
 
-def _is_power_save() -> bool:
-    if time.monotonic() - _start_time < STARTUP_GRACE_SECONDS:
-        return False
+def decide(cfg: dict, uptime_s: float) -> tuple[bool, bool]:
+    """(Bildschirm aus?, herunterfahren?) aus EINER Konfigurations-Abfrage.
+
+    Konnte die Datenbank nicht gelesen werden (cfg leer), passiert nichts: die Inaktivitaet ist dann
+    unbekannt. Frueher wurde der Debug-Modus getrennt abgefragt - scheiterte nur diese zweite Abfrage
+    (Datenbank kurz gesperrt), galt er als aus und der Pi fuhr trotzdem herunter.
+    """
+    if not cfg or uptime_s < STARTUP_GRACE_SECONDS or _is_debug_mode(cfg):
+        return False, False
+    idle = _inactivity_minutes(cfg)
+    if idle is None:
+        return False, False
     try:
-        cfg = _get_config()
-        minutes = int(cfg.get("power_save_after_minutes", "1"))
-        if minutes == 0:
-            return False
-        minutes_idle = _inactivity_minutes(cfg)
-        return minutes_idle is not None and minutes_idle >= minutes
-    except Exception:
-        return False
+        save_after = int(cfg.get("power_save_after_minutes", "1"))
+    except (TypeError, ValueError):
+        save_after = 1
+    shutdown_after = _shutdown_after_minutes(cfg)
+    return (save_after > 0 and idle >= save_after), (shutdown_after > 0 and idle >= shutdown_after)
 
 
 def _inactivity_minutes(cfg: dict | None = None) -> float | None:
@@ -280,11 +283,12 @@ def main():
     while True:
         try:
             cfg = _get_config()
-            should_save = _is_power_save()
+            should_save, should_shutdown = decide(cfg, time.monotonic() - _start_time)
 
             # Touch-Event: Bildschirm wecken und Timer zurücksetzen
             if _touch_wakeup:
                 _touch_wakeup = False
+                should_shutdown = False
                 if _screen_off:
                     _screen_on_cmd()
                     _screen_off = False
@@ -294,18 +298,17 @@ def main():
                 _screen_off_cmd()
                 _screen_off = True
             elif not should_save and _screen_off:
+                # auch: Debug-Modus eingeschaltet, waehrend der Bildschirm aus war
                 _screen_on_cmd()
                 _screen_off = False
 
-            # Auto-Shutdown nach X Minuten Inaktivitaet (0 = aus; im Debug-Modus nie)
-            shutdown_after = _shutdown_after_minutes(cfg)
-            if shutdown_after > 0 and time.monotonic() - _start_time >= STARTUP_GRACE_SECONDS:
-                idle = _inactivity_minutes(cfg)
-                if idle is not None and idle >= shutdown_after and not _is_debug_mode():
-                    _shutdown()
+            if should_shutdown:
+                print(f"Auto-Shutdown: {_inactivity_minutes(cfg):.0f} Minuten ohne Lauf/Bedienung "
+                      f"(Grenze {_shutdown_after_minutes(cfg)} min, Debug-Modus aus)", flush=True)
+                _shutdown()
 
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"screen-save: {e}", flush=True)
         # Wartet POLL_SECONDS; ein Touch bei dunklem Bildschirm beendet das Warten sofort
         _wake.wait(POLL_SECONDS)
         _wake.clear()

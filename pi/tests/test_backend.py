@@ -512,3 +512,21 @@ def test_screen_backlight_preferred_over_hdmi(tmp_path, monkeypatch):
     assert brightness.read_text() == "0\n"
     ss._screen_on_cmd()
     assert brightness.read_text() == "200\n"
+
+
+def test_screen_decide_debug_mode_keeps_screen_on_and_pi_running():
+    from datetime import timedelta
+    ss = _load_screen_save()
+    up = ss.STARTUP_GRACE_SECONDS + 1
+
+    def cfg(idle_min, **kw):
+        ts = (datetime.now(timezone.utc) - timedelta(minutes=idle_min)).isoformat()
+        return {"last_activity_at": ts, "power_save_after_minutes": "1", "auto_shutdown_after_minutes": "10", **kw}
+
+    assert ss.decide(cfg(2), up) == (True, False)                       # Bildschirm aus, noch kein Shutdown
+    assert ss.decide(cfg(11), up) == (True, True)                       # Auto-Shutdown
+    assert ss.decide(cfg(30, debug_mode="1"), up) == (False, False)     # Debug: Bildschirm an, kein Shutdown
+    assert ss.decide(cfg(30), 10) == (False, False)                     # Schonzeit nach dem Start
+    assert ss.decide({}, up) == (False, False)                          # Datenbank nicht lesbar -> nichts tun
+    assert ss.decide(cfg(30, auto_shutdown_after_minutes="0"), up) == (True, False)
+    assert ss.decide(cfg(30, power_save_after_minutes="0"), up) == (False, True)
