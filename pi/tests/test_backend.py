@@ -199,6 +199,34 @@ def test_wifi_test_action(client):
     assert client.post(f"{base}/wifi/test", json={"ssid": "wage-net", "password": "12345678"}).status_code == 400
 
 
+def test_apply_ap_change_needs_scale_or_confirmation(client, monkeypatch):
+    from backend import api_network_config as api
+    monkeypatch.setattr(api, "_service_active", lambda: True)
+    base = "/api/v1/config/network"
+    client.post(base, json={"ap_password": "geheim123"})
+    with db() as c:   # angewendeter Stand wie vom Netzwerkdienst geschrieben
+        c.execute("INSERT OR REPLACE INTO app_state(key, value) VALUES('network_applied', ?)",
+                  (json.dumps({"ap_ssid": "wage-net", "ap_password": "geheim123", "ap_ip": "192.168.50.1"}),))
+    client.post(base, json={"ap_password": "ganz-neu-123"})
+    r = client.post(f"{base}/apply").json()
+    assert r["ok"] is False and r["need_confirm"] and "nicht erreichbar" in r["message"]
+    r = client.post(f"{base}/apply", json={"confirm_without_scale": True}).json()
+    assert r["ok"] and r["request_id"].endswith(":confirmed")
+    # Waage online mit passender Firmware -> Umzug
+    client.post("/api/v1/runs/heartbeat", json={"device_id": "waage-01", "wifi_switch": 1, "wifi_switch_state": 0})
+    r = client.post(f"{base}/apply").json()
+    assert r["ok"] and r["transfer"] and r["request_id"].endswith(":transfer")
+    # Online, aber alte Firmware (ohne wifi_switch im Heartbeat)
+    with db() as c:
+        c.execute("DELETE FROM app_state WHERE key IN ('esp_wifi_switch', 'esp_wifi_switch_at')")
+    r = client.post(f"{base}/apply").json()
+    assert r["need_confirm"] and "Firmware" in r["message"]
+    # IP-Aenderung laesst sich nicht uebertragen
+    client.post("/api/v1/runs/heartbeat", json={"device_id": "waage-01", "wifi_switch": 1, "wifi_switch_state": 0})
+    client.post(base, json={"ap_ip": "192.168.60.1"})
+    assert "IP" in client.post(f"{base}/apply").json()["message"]
+
+
 def test_network_settings_migration(client):
     from backend.config_migration import ensure_config_defaults
     with db() as c:

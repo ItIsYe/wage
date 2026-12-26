@@ -3,12 +3,14 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Preferences.h>
+#include <mbedtls/sha256.h>
 
 #include "config.h"
 #include "display_module.h"
 #include "external_interface_module.h"
 #include "led_module.h"
 #include "ota_module.h"
+#include "wifi_switch.h"
 
 extern State state;
 extern ErrCode err;
@@ -410,6 +412,118 @@ void webConfigLoadFromPrefs(RuntimeConfig& cfg, float& oledScale){
   oledScale=cfg.oledScaleValue;
 }
 
+// --- Umzug in ein geaendertes Waage-WLAN (vom Pi angestossen, Ablauf siehe wifi_switch.h) ---------------
+
+// Pruefsumme der vorgemerkten Daten: der Pi vergleicht sie, ohne dass das Passwort zurueckgeschickt wird
+static String wifiSwitchChecksum(const char* ssid, const char* pass) {
+  String data = String(ssid) + "\n" + pass;
+  unsigned char out[32];
+  mbedtls_sha256_ret((const unsigned char*)data.c_str(), data.length(), out, 0);
+  char hex[65];
+  for (int i = 0; i < 32; ++i) snprintf(hex + 2 * i, 3, "%02x", out[i]);
+  hex[64] = '\0';
+  return String(hex);
+}
+
+static String jsonEsc(const char* in) {
+  String out;
+  for (const char* c = in; *c; ++c) {
+    if (*c == '"' || *c == '\\') { out += '\\'; out += *c; }
+    else if ((unsigned char)*c < 32) { out += ' '; }
+    else out += *c;
+  }
+  return out;
+}
+
+static void sendJsonResult(int code, bool ok, const char* msg) {
+  String j = String("{\"ok\":") + (ok ? "true" : "false") + ",\"message\":\"" + jsonEsc(msg) + "\"}";
+  server.send(code, "application/json", j);
+}
+
+// Sofort neu verbinden (mit den Daten, die die Reconnect-Logik gerade waehlt)
+static void wifiForceReconnect(uint32_t now) {
+  WiFi.disconnect(false);
+  lastReconnectAttemptMs = now - RECONNECT_INTERVAL_MS;
+}
+
+// Neue Zugangsdaten endgueltig uebernehmen; erst jetzt werden die alten ueberschrieben
+static void wifiSwitchCommit(const char* by) {
+  strncpy(activeConfig.wifiSsid, wifisw::ssid(), sizeof(activeConfig.wifiSsid) - 1);
+  activeConfig.wifiSsid[sizeof(activeConfig.wifiSsid) - 1] = '\0';
+  strncpy(activeConfig.wifiPassword, wifisw::pass(), sizeof(activeConfig.wifiPassword) - 1);
+  activeConfig.wifiPassword[sizeof(activeConfig.wifiPassword) - 1] = '\0';
+  prefs.begin("cfg", false);
+  prefs.putString("wSsid", activeConfig.wifiSsid);
+  prefs.putString("wPass", activeConfig.wifiPassword);
+  prefs.end();
+  wifisw::reset();
+  Serial.print("[NET] WLAN-Umzug uebernommen (");
+  Serial.print(by);
+  Serial.print("), SSID=");
+  Serial.println(activeConfig.wifiSsid);
+}
+
+static void wifiSwitchService(uint32_t now) {
+  if (wifiApMode || wifisw::state() == wifisw::State::None) return;
+  switch (wifisw::update(now, WiFi.status() == WL_CONNECTED, externalInterfaceLastHeartbeatOkMs())) {
+    case wifisw::Action::UseNew:
+      Serial.print("[NET] WLAN-Umzug: verbinde mit vorgemerktem WLAN ");
+      Serial.println(wifisw::ssid());
+      wifiForceReconnect(now);
+      break;
+    case wifisw::Action::Commit:
+      wifiSwitchCommit("automatisch, stabil verbunden");
+      break;
+    case wifisw::Action::Rollback:
+      Serial.println("[NET] WLAN-Umzug fehlgeschlagen - zurueck zum bisherigen WLAN");
+      wifiForceReconnect(now);
+      break;
+    case wifisw::Action::Expire:
+      Serial.println("[NET] WLAN-Umzug: Vormerkung verfallen (Pi hat nicht umgestellt)");
+      break;
+    default:
+      break;
+  }
+}
+
+static void registerWifiSwitchRoutes() {
+  server.on("/api/wifi/switch", HTTP_GET, [](){
+    String j = String("{\"feature\":") + String((unsigned)wifisw::FEATURE_VERSION)
+      + ",\"state\":" + String((unsigned)wifisw::state())
+      + ",\"idle\":" + (isConfigApplyAllowedState() ? "true" : "false")
+      + ",\"ap_mode\":" + (wifiApMode ? "true" : "false")
+      + ",\"ssid\":\"" + jsonEsc(activeConfig.wifiSsid) + "\""
+      + ",\"pending_ssid\":\"" + jsonEsc(wifisw::ssid()) + "\"}";
+    server.send(200, "application/json", j);
+  });
+  // Neue Zugangsdaten vormerken (die alten bleiben aktiv, bis der Umzug klappt)
+  server.on("/api/wifi/switch", HTTP_POST, [](){
+    if (!isConfigApplyAllowedState()) { sendJsonResult(409, false, "Waage beschaeftigt (Lauf oder Update)"); return; }
+    if (wifiApMode || WiFi.status() != WL_CONNECTED) { sendJsonResult(409, false, "Waage nicht mit dem Waage-WLAN verbunden"); return; }
+    const String ssid = server.arg("ssid");
+    const String pass = server.arg("password");
+    if (!wifisw::setPending(ssid.c_str(), pass.c_str(), millis())) { sendJsonResult(400, false, "Ungueltige Zugangsdaten"); return; }
+    Serial.print("[NET] WLAN-Umzug vorgemerkt: ");
+    Serial.println(wifisw::ssid());
+    server.send(200, "application/json",
+                String("{\"ok\":true,\"checksum\":\"") + wifiSwitchChecksum(wifisw::ssid(), wifisw::pass()) + "\"}");
+  });
+  // Freigabe durch den Pi, sobald sich die Waage ueber den neuen AP gemeldet hat
+  server.on("/api/wifi/switch/commit", HTTP_POST, [](){
+    if (!wifisw::canCommit()) { sendJsonResult(409, false, "Kein Umzug im Gange"); return; }
+    if (server.arg("checksum") != wifiSwitchChecksum(wifisw::ssid(), wifisw::pass())) {
+      sendJsonResult(400, false, "Pruefsumme passt nicht");
+      return;
+    }
+    wifiSwitchCommit("Freigabe vom Pi");
+    sendJsonResult(200, true, "uebernommen");
+  });
+  server.on("/api/wifi/switch/cancel", HTTP_POST, [](){
+    if (wifisw::cancel()) wifiForceReconnect(millis());
+    sendJsonResult(200, true, "verworfen");
+  });
+}
+
 void webConfigSetup() {
   if (!WEB_CONFIG_ENABLED) return;
 
@@ -793,6 +907,7 @@ void webConfigSetup() {
     server.send(200, "text/html", h);
   });
 
+  registerWifiSwitchRoutes();
   server.begin();
 }
 
@@ -800,6 +915,9 @@ void webService(uint32_t now){
   if (!WEB_CONFIG_ENABLED) return;
   // Während aktiver Zeitmessung: kein Web-Handling um Scale-Reads nicht zu blockieren
   if (state == State::TIMING) return;
+
+  // WLAN-Umzug (Pi hat neue Zugangsdaten vorgemerkt): Wechsel, Freigabe, Rueckfall
+  wifiSwitchService(now);
 
   // Reconnect-Logik: nur im STA-Modus, nicht im Fallback-AP
   if (!wifiApMode && activeConfig.wifiStaEnabled) {
@@ -824,8 +942,10 @@ void webService(uint32_t now){
             WiFi.config(ip, gw, sn, d1, d2);
           }
         }
-        WiFi.begin(activeConfig.wifiSsid, activeConfig.wifiPassword);
-        Serial.println("[NET] reconnect begin gesendet");
+        // Waehrend eines WLAN-Umzugs mit den vorgemerkten Daten, sonst mit den gespeicherten
+        const bool useNew = (wifisw::state() == wifisw::State::Trying);
+        WiFi.begin(useNew ? wifisw::ssid() : activeConfig.wifiSsid, useNew ? wifisw::pass() : activeConfig.wifiPassword);
+        Serial.println(useNew ? "[NET] reconnect begin gesendet (vorgemerktes WLAN)" : "[NET] reconnect begin gesendet");
       }
     } else if (lastReconnectAttemptMs != 0) {
       // Verbindung wieder da
@@ -833,6 +953,7 @@ void webService(uint32_t now){
       Serial.println(WiFi.localIP().toString());
       networkInfo = WiFi.localIP().toString();
       lastReconnectAttemptMs = 0;
+      externalInterfaceRequestHeartbeat();  // dem Pi sofort Bescheid geben (z.B. nach einem WLAN-Umzug)
     }
   }
 

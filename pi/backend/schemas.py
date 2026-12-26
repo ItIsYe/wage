@@ -36,6 +36,9 @@ class HeartbeatIn(BaseModel):
     firmware_version: str = Field(default="", max_length=64)
     boot_id: Optional[int] = None
     queue_depth: Optional[int] = Field(default=None, ge=0)
+    # Firmware kennt den Umzug in ein geaendertes Waage-WLAN (Version) und dessen Zustand (0/1/2)
+    wifi_switch: Optional[int] = None
+    wifi_switch_state: Optional[int] = None
 
 
 class ManualRunIn(BaseModel):
@@ -101,3 +104,8 @@ class WifiTestIn(BaseModel):
     security: Optional[str] = None
     hidden: Optional[bool] = None
     id: Optional[str] = None
+
+
+class NetworkApplyIn(BaseModel):
+    # Waage-WLAN aendern, obwohl die Waage nicht mitziehen kann (aus, alte Firmware, IP geaendert)
+    confirm_without_scale: bool = False

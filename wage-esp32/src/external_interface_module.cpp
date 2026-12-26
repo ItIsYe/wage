@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "config.h"
+#include "wifi_switch.h"
 
 namespace {
 struct ExternalTransportConfig {
@@ -27,6 +28,7 @@ ExternalTransportConfig transportCfg{};
 bool lastSendError = false;
 uint32_t sendErrorEventCounter = 0;
 uint32_t lastHeartbeatMs = 0;
+uint32_t lastHeartbeatOkMs = 0;   // letzte erfolgreiche Heartbeat-Antwort (fuer den WLAN-Umzug)
 uint32_t currentBootId = 0;
 static uint8_t consecutiveFailures = 0;
 static bool piOffline = false;
@@ -334,7 +336,10 @@ void externalInterfaceService(uint32_t now, bool safeToRetry, bool quietHeartbea
     String payload = String("{\"device_id\":\"") + jsonEscape(deviceId) + "\"";
     payload += String(",\"boot_id\":") + String(currentBootId);
     payload += String(",\"firmware_version\":\"") + jsonEscape(firmwareVersion) + "\"";
-    payload += String(",\"queue_depth\":") + String(queueCount) + "}";
+    payload += String(",\"queue_depth\":") + String(queueCount);
+    // Waage kennt den Umzug in ein geaendertes Waage-WLAN (Pi darf neue Zugangsdaten vormerken)
+    payload += String(",\"wifi_switch\":") + String((unsigned)wifisw::FEATURE_VERSION);
+    payload += String(",\"wifi_switch_state\":") + String((unsigned)wifisw::state()) + "}";
     HTTPClient http;
     if (http.begin(url)) {
       http.setConnectTimeout(safeToRetry ? HTTP_CONNECT_TIMEOUT_MS : HTTP_CONNECT_TIMEOUT_QUIET_MS);
@@ -345,7 +350,10 @@ void externalInterfaceService(uint32_t now, bool safeToRetry, bool quietHeartbea
       http.end();
       if (code > 0) {
         noteLinkOk();  // der Pi hat geantwortet -> erreichbar
-        if (code < 300) setSendError(false);
+        if (code < 300) {
+          setSendError(false);
+          lastHeartbeatOkMs = now ? now : 1;
+        }
       } else {
         noteLinkFailure();  // zaehlt auch im Probe-Modus fuer die Offline-Erkennung
       }
@@ -373,6 +381,8 @@ void externalInterfaceService(uint32_t now, bool safeToRetry, bool quietHeartbea
 }
 
 size_t externalInterfaceQueueDepth() { return queueCount; }
+uint32_t externalInterfaceLastHeartbeatOkMs() { return lastHeartbeatOkMs; }
+void externalInterfaceRequestHeartbeat() { lastHeartbeatMs = 0; }
 
 const char* externalInterfaceLastStatus() { return lastStatus; }
 bool externalInterfaceHasSendError() { return lastSendError; }

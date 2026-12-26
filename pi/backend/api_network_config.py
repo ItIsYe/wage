@@ -19,7 +19,8 @@ from network import settings as net
 from network.nm import terse_fields
 
 from .database import db_cursor
-from .schemas import NetworkConfigIn, WifiNetworkIn, WifiTestIn
+from .config import OFFLINE_THRESHOLD_SECONDS
+from .schemas import NetworkApplyIn, NetworkConfigIn, WifiNetworkIn, WifiTestIn
 
 router = APIRouter(prefix="/api/v1/config/network", tags=["network-config"])
 
@@ -28,7 +29,8 @@ MODE_LABELS = net.MODE_LABELS
 SERVICE = "wage-pi-network"
 STATE_KEYS = ("network_status", "network_apply_request", "network_apply_done",
               "last_network_apply_status", "last_network_apply_at",
-              "network_action_request", "network_action_done", "network_action_result")
+              "network_action_request", "network_action_done", "network_action_result",
+              "network_applied", "network_transfer", "esp_wifi_switch", "esp_wifi_switch_at")
 
 
 def _load() -> net.NetworkSettings:
@@ -348,23 +350,68 @@ def get_wifi_password_secret(net_id: str, request: Request):
     return {"ok": True, "value": _find(_load(), net_id).password}
 
 
+def _applied(st: dict[str, str]) -> net.NetworkSettings | None:
+    try:
+        return net.NetworkSettings.from_dict(json.loads(st["network_applied"])) if st.get("network_applied") else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _scale_can_follow(s: net.NetworkSettings, applied: net.NetworkSettings, st: dict[str, str]) -> tuple[bool, str]:
+    """Kann die Waage die geaenderten Zugangsdaten des Waage-WLANs selbst uebernehmen?"""
+    after = "Danach musst du die Waage über ihren Fallback-AP umstellen."
+    if s.ap_ip != applied.ap_ip:
+        return False, f"Die IP des Waage-WLANs ändert sich – die kann der Pi nicht an die Waage übertragen. {after}"
+    from common.runtime import seconds_since
+    with db_cursor() as (_, cur):
+        row = cur.execute("SELECT last_seen_at FROM devices ORDER BY last_seen_at DESC LIMIT 1").fetchone()
+    age = seconds_since(row["last_seen_at"]) if row else None
+    if age is None or age > OFFLINE_THRESHOLD_SECONDS:
+        return False, f"Die Waage ist nicht erreichbar und kann die neuen Zugangsdaten nicht übernehmen. {after}"
+    try:
+        feature = int(st.get("esp_wifi_switch") or 0)
+    except ValueError:
+        feature = 0
+    switch_age = seconds_since(st.get("esp_wifi_switch_at"))
+    if feature < 1 or switch_age is None or switch_age > OFFLINE_THRESHOLD_SECONDS:
+        return False, ("Die Firmware der Waage kann neue Zugangsdaten noch nicht übernehmen – am besten zuerst "
+                       f"die Waage aktualisieren. {after}")
+    return True, ""
+
+
 @router.post("/apply")
-def apply_network_config():
-    """Gespeicherte Einstellungen anwenden lassen (asynchron durch den Netzwerkdienst)."""
+def apply_network_config(payload: NetworkApplyIn | None = None):
+    """Gespeicherte Einstellungen anwenden lassen (asynchron durch den Netzwerkdienst).
+
+    Aendern sich Name/Passwort des Waage-WLANs, zieht die Waage mit um (":transfer"). Kann sie das nicht,
+    braucht es eine ausdrueckliche Bestaetigung (need_confirm), sonst verliert sie den Pi.
+    """
     s = _load()
     try:
         net.validate(s)
     except net.SettingsError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    request_id = _new_request_id()
+    st = _state()
+    applied = _applied(st)
+    suffix = ""
+    if applied and (s.ap_ssid, s.ap_password, s.ap_ip) != (applied.ap_ssid, applied.ap_password, applied.ap_ip):
+        can, why = _scale_can_follow(s, applied, st)
+        if can:
+            suffix = ":transfer"
+        elif payload and payload.confirm_without_scale:
+            suffix = ":confirmed"
+        else:
+            return {"ok": False, "need_confirm": True, "status": "confirm", "message": why}
+    request_id = _new_request_id(suffix)
     with db_cursor() as (conn, _):
         net.write_state(conn, {"network_apply_request": request_id})
     active = _service_active()
     if active is False:
         return {"ok": False, "status": "error: Netzwerkdienst läuft nicht", "request_id": request_id,
                 "message": "Netzwerkdienst wage-pi-network läuft nicht – Einstellungen werden beim nächsten Start angewendet."}
-    return {"ok": True, "status": "requested", "request_id": request_id,
-            "message": "Wird angewendet – die Verbindung kann kurz abbrechen."}
+    msg = ("Die Waage zieht mit ins geänderte Waage-WLAN – das dauert bis zu 3 Minuten."
+           if suffix == ":transfer" else "Wird angewendet – die Verbindung kann kurz abbrechen.")
+    return {"ok": True, "status": "requested", "request_id": request_id, "transfer": suffix == ":transfer", "message": msg}
 
 
 @router.get("/status")
@@ -384,8 +431,13 @@ def network_status():
         summary = "AP aktiv"
     else:
         summary = "AP nicht aktiv"
+    try:
+        transfer = json.loads(st.get("network_transfer") or "null")
+    except ValueError:
+        transfer = None
     return {
         "status": summary,
+        "transfer": transfer,
         "service_active": _service_active(),
         "apply_pending": bool(st.get("network_apply_request")) and st.get("network_apply_request") != st.get("network_apply_done"),
         "request_id": st.get("network_apply_request", ""),

@@ -67,6 +67,21 @@ Im AP-Modus erreichbar unter der AP-IP:
 - Externe Schnittstelle aus: bereits gepufferte Laeufe bleiben erhalten und werden nach dem Einschalten gesendet; neue Laeufe werden nicht gepuffert
 - Fehlerreset / Neu nullen: wird erst ausgefuehrt, wenn die Waage leer und ruhig ist
 
+### Umzug in ein geändertes Waage-WLAN (vom Pi angestoßen)
+Ändert sich Name oder Passwort von `wage-net`, zieht die Waage mit um (`src/wifi_switch.cpp`):
+- `POST /api/wifi/switch` (`ssid`, `password`): neue Daten nur **vormerken** (nur im Leerlauf). Antwort enthält
+  eine Prüfsumme (SHA-256 über `SSID\nPasswort`), das Passwort wird nicht zurückgeschickt. Die alten Daten bleiben aktiv.
+- Stellt der Pi seinen AP um, verliert die Waage die Verbindung und versucht es mit den vorgemerkten Daten.
+- `POST /api/wifi/switch/commit` (`checksum`): Freigabe durch den Pi, sobald sich die Waage über den neuen AP gemeldet
+  hat. Erst jetzt werden die alten Daten überschrieben. Fehlt die Freigabe, übernimmt die Waage die Daten selbst,
+  wenn sie 3 Minuten stabil verbunden ist und der Pi antwortet.
+- Klappt es nicht innerhalb von 5 Minuten, fällt die Waage von selbst auf die alten Daten zurück (der Pi stellt
+  seinen AP nach 3 Minuten zurück). Eine Vormerkung, die der Pi nicht nutzt, verfällt nach 10 Minuten.
+- `POST /api/wifi/switch/cancel` verwirft, `GET /api/wifi/switch` zeigt den Zustand. Die Vormerkung liegt nur im
+  RAM: nach einem Neustart gelten die alten Daten.
+- Der Heartbeat meldet `wifi_switch` (Version der Funktion) und `wifi_switch_state` (0 = nichts, 1 = vorgemerkt,
+  2 = versucht mit neuen Daten).
+
 ## LED-Patterns
 
 | Pattern | Bedeutung |
