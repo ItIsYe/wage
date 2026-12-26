@@ -119,11 +119,62 @@ def test_led_config_validation(client):
 
 def test_network_config_validation(client):
     ok = {"network_mode": "ap", "ap_ssid": "wage-net", "ap_password": "geheim123", "ap_ip": "192.168.50.1",
-          "ap_dhcp_start": "192.168.50.50", "ap_dhcp_end": "192.168.50.150"}
+          "ap_channel": "auto"}
     r = client.post("/api/v1/config/network", json=ok)
-    assert r.status_code == 200 and "client_dhcp_enabled" not in r.json()["config"]
-    assert client.post("/api/v1/config/network", json={**ok, "ap_dhcp_start": "192.168.50.1"}).status_code == 400
-    assert client.post("/api/v1/config/network", json={**ok, "ap_dhcp_end": "10.0.0.5"}).status_code == 400
+    assert r.status_code == 200
+    cfg = r.json()["config"]
+    assert cfg["dhcp_range"] == "192.168.50.150 – 192.168.50.199" and cfg["ap_channel"] == "auto"
+    assert client.post("/api/v1/config/network", json={**ok, "ap_channel": "13"}).status_code == 400
+    assert client.post("/api/v1/config/network", json={**ok, "network_mode": "client"}).status_code == 400
+    assert client.post("/api/v1/config/network", json={**ok, "ap_ip": "8.8.8.8"}).status_code == 400
+    # Erstes WLAN der Liste ueber die bisherigen Felder
+    r = client.post("/api/v1/config/network", json={**ok, "network_mode": "ap_client", "client_ssid": "Home Wlan",
+                                                    "client_password": "pass#wort!+"})
+    nets = r.json()["config"]["wifi_networks"]
+    assert [n["ssid"] for n in nets] == ["Home Wlan"] and nets[0]["password_set"]
+    assert client.post("/api/v1/config/network", json={**ok, "client_ssid": "wage-net"}).status_code == 400
+
+
+def test_network_apply_creates_request(client, monkeypatch):
+    from backend import api_network_config as api
+    monkeypatch.setattr(api, "_service_active", lambda: True)
+    client.post("/api/v1/config/network", json={"ap_password": "geheim123"})
+    r = client.post("/api/v1/config/network/apply").json()
+    assert r["ok"] and r["status"] == "requested"
+    st = client.get("/api/v1/config/network/status").json()
+    assert st["apply_pending"] and st["request_id"] == r["request_id"]
+    # Netzwerkdienst meldet Vollzug
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO app_state(key, value) VALUES('network_apply_done', ?)", (r["request_id"],))
+    assert client.get("/api/v1/config/network/status").json()["apply_pending"] is False
+    monkeypatch.setattr(api, "_service_active", lambda: False)
+    assert client.post("/api/v1/config/network/apply").json()["ok"] is False
+
+
+def test_network_settings_migration(client):
+    from backend.config_migration import ensure_config_defaults
+    with db() as c:
+        c.execute("DELETE FROM app_state WHERE key='network_settings_version'")
+        for k, v in (("network_mode", "client"), ("client_ssid", "Smarthome"), ("client_password", "alt-passwort"),
+                     ("ap_channel", "6"), ("ap_dhcp_start", "192.168.50.50")):
+            c.execute("INSERT OR REPLACE INTO app_state(key, value) VALUES(?, ?)", (k, v))
+    ensure_config_defaults()
+    cfg = client.get("/api/v1/config/network").json()
+    assert cfg["network_mode"] == "ap_client" and cfg["ap_channel"] == "auto"
+    assert [n["ssid"] for n in cfg["wifi_networks"]] == ["Smarthome"]
+    with db() as c:
+        assert c.execute("SELECT COUNT(*) FROM app_state WHERE key IN ('client_ssid', 'ap_dhcp_start')").fetchone()[0] == 0
+
+
+def test_ota_download_marks_guard(client, tmp_path, monkeypatch):
+    from backend import api_esp_firmware as fw
+    bin_path = tmp_path / "fw.bin"
+    bin_path.write_bytes(b"x" * 10)
+    monkeypatch.setattr(fw, "FIRMWARE_CACHE_PATH", bin_path)
+    assert client.get("/api/v1/esp-firmware/latest.bin").status_code == 200
+    with db() as c:
+        until = c.execute("SELECT value FROM app_state WHERE key='esp_ota_active_until'").fetchone()[0]
+    assert datetime.fromisoformat(until) > datetime.now(timezone.utc)
 
 
 def _fake_release(fw, monkeypatch, manifest_sha, fw_bytes, version):

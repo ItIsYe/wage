@@ -5,7 +5,7 @@
 
 <div class="section-group">
   <h2>1) Netzwerk-Status</h2>
-  <div class="warn">⚠️ Netzwerkänderungen können die Verbindung kurz trennen.</div>
+  <div class="warn">⚠️ Änderungen am Waage-WLAN trennen die Waage kurz. Änderungen am WLAN des USB-Sticks lassen das Waage-WLAN in Ruhe.</div>
   <div id="network-status-grid" class="grid"></div>
 </div>
 
@@ -15,23 +15,22 @@
   <div class="card">
     <h3>Modus</h3>
     <div class="mode-group">
-      <label class="mode-label"><input type="radio" name="network-mode" value="ap" checked> AP-Modus</label>
-      <label class="mode-label"><input type="radio" name="network-mode" value="client"> Haus-WLAN-Client</label>
-      <label class="mode-label" id="mode-ap-client-label"><input type="radio" name="network-mode" value="ap_client"> AP + Haus-WLAN (USB-Stick)</label>
+      <label class="mode-label"><input type="radio" name="network-mode" value="ap" checked> Nur Waage-WLAN</label>
+      <label class="mode-label" id="mode-ap-client-label"><input type="radio" name="network-mode" value="ap_client"> Waage-WLAN + WLAN über USB-Stick</label>
     </div>
     <div id="usb-wifi-hint" class="hint" style="margin-top:6px"></div>
   </div>
 
   <div class="card">
-    <h3>AP-Einstellungen</h3>
+    <h3>Waage-WLAN (AP)</h3>
     <div id="ap-password-hint" class="msg msg-warn" style="display:none"></div>
     <div class="grid two">
       <div class="form-group">
-        <label>AP SSID</label>
+        <label>Name (SSID)</label>
         <input id="ap-ssid" placeholder="wage-net">
       </div>
       <div class="form-group">
-        <label>AP Passwort <span class="hint" style="display:inline">(min. 8 Zeichen)</span></label>
+        <label>Passwort <span class="hint" style="display:inline">(8–63 Zeichen)</span></label>
         <div class="pw-field">
           <div><input id="ap-password" type="password" placeholder="leer lassen = behalten"></div>
           <button type="button" id="toggle-ap-password" class="btn-secondary">anzeigen</button>
@@ -39,25 +38,29 @@
         </div>
       </div>
       <div class="form-group">
-        <label>AP IP</label>
+        <label>IP des Pi</label>
         <input id="ap-ip" placeholder="192.168.50.1">
       </div>
       <div class="form-group">
-        <label>DHCP Start</label>
-        <input id="ap-dhcp-start" placeholder="192.168.50.50">
-      </div>
-      <div class="form-group">
-        <label>DHCP Ende</label>
-        <input id="ap-dhcp-end" placeholder="192.168.50.150">
+        <label>Kanal</label>
+        <select id="ap-channel">
+          <option value="auto">Automatisch (1, 6 oder 11)</option>
+          <option value="1">1</option>
+          <option value="6">6</option>
+          <option value="11">11</option>
+        </select>
       </div>
     </div>
+    <p class="hint" id="ap-auto-hint">DHCP-Bereich: automatisch. Der Kanal wird nur gewechselt, wenn das Waage-WLAN ohnehin neu startet – nie während eines Laufs oder Updates.</p>
+    <p class="hint">Wer Name oder Passwort ändert, muss die Waage danach ebenfalls umstellen.</p>
   </div>
 
   <div class="card">
-    <h3>Haus-WLAN</h3>
+    <h3>WLAN über USB-Stick</h3>
+    <p class="hint">Hier bearbeitest du das erste WLAN der Liste. Die Liste mit mehreren WLANs folgt.</p>
     <div class="grid two">
       <div class="form-group">
-        <label>WLAN SSID</label>
+        <label>WLAN-Name (SSID)</label>
         <div style="display:flex;gap:8px">
           <input id="client-ssid" placeholder="SSID eingeben oder scannen" style="flex:1">
           <button type="button" onclick="scanWifi()" id="btn-scan" class="btn-secondary">🔍 Scan</button>
@@ -68,7 +71,7 @@
         <div id="wifi-scan-msg" class="msg" style="margin-top:4px;font-size:.8rem"></div>
       </div>
       <div class="form-group">
-        <label>WLAN Passwort</label>
+        <label>WLAN-Passwort</label>
         <div class="pw-field">
           <div><input id="client-password" type="password" placeholder="leer lassen = behalten"></div>
           <button type="button" id="toggle-client-password" class="btn-secondary">anzeigen</button>
@@ -85,7 +88,7 @@
       <button onclick="refreshConfigPage()" class="btn-secondary">Status neu laden</button>
     </div>
     <div id="network-action-msg" class="msg"></div>
-    <p class="hint">Passwörter werden nur auf Knopfdruck angezeigt. Nach einem Netzwerkwechsel ist ein Neustart empfohlen.</p>
+    <p class="hint">„Speichern“ merkt die Einstellungen nur vor, erst „Jetzt anwenden“ übernimmt sie. Passwörter werden nur auf Knopfdruck angezeigt.</p>
   </div>
 </div>
 

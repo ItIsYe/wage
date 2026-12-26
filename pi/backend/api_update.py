@@ -19,7 +19,7 @@ TARGET_BRANCH = os.getenv("WAGE_REPO_BRANCH", "beta")
 UPDATE_SCOPE = "pi-only"
 GIT_TIMEOUT_SECONDS = 30
 FETCH_CACHE_SECONDS = 60  # GET /status holt höchstens einmal pro Minute von GitHub
-UPDATE_RELEVANT_DIRS = ("pi/backend", "pi/common", "pi/frontend", "pi/oled", "pi/leds", "pi/screen", "pi/scripts", "pi/systemd")
+UPDATE_RELEVANT_DIRS = ("pi/backend", "pi/common", "pi/network", "pi/frontend", "pi/oled", "pi/leds", "pi/screen", "pi/scripts", "pi/systemd")
 UPDATE_RELEVANT_FILES = ("pi/requirements.txt", "pi/README.md")
 PROTECTED_RUNTIME_PATHS = ["pi/data/", "pi/logs/"]
 PROTECTED_RUNTIME_FILES = [
@@ -27,6 +27,7 @@ PROTECTED_RUNTIME_FILES = [
     "pi/data/wage_pi.sqlite3-shm",
     "pi/data/wage_pi.sqlite3-wal",
     "pi/logs/network_apply.log",
+    "pi/logs/network.log",
 ]
 
 
@@ -74,7 +75,7 @@ def _require_internet() -> str:
     if not _has_internet():
         raise HTTPException(
             status_code=400,
-            detail="Kein Internet verfügbar. Bitte LAN-Kabel einstecken oder in den Client-Modus wechseln."
+            detail="Kein Internet verfügbar. Bitte LAN-Kabel einstecken oder für den USB-WLAN-Stick ein WLAN mit Internet eintragen."
         )
     return mode
 

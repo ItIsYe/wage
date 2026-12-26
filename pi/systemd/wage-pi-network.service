@@ -1,0 +1,18 @@
+[Unit]
+Description=WAGE Pi Netzwerk (AP fuer die Waage, WLAN-Liste fuer den USB-Stick)
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+# root: schreibt NetworkManager-Profile nach /etc/NetworkManager/system-connections.
+# Datenbank und Log greift der Dienst als deren Eigentuemer (wage) an.
+User=root
+WorkingDirectory=/home/wage/wage/pi
+ExecStart=/usr/bin/python3 -m network.service
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

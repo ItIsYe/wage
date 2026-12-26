@@ -83,7 +83,7 @@ class NetworkConfigIn(BaseModel):
     ap_ssid: Optional[str] = None
     ap_password: Optional[str] = None
     ap_ip: Optional[str] = None
-    ap_dhcp_start: Optional[str] = None
-    ap_dhcp_end: Optional[str] = None
+    ap_channel: Optional[str] = None
+    # Uebergang bis zur Oberflaeche fuer die WLAN-Liste: bearbeitet das erste WLAN der Liste
     client_ssid: Optional[str] = None
     client_password: Optional[str] = None

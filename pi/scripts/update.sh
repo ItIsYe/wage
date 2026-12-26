@@ -101,7 +101,7 @@ log "  Pakete aktuell"
 # === 4. Systemd Services installieren ===
 log "4/7 Systemd Services aktualisieren..."
 progress "Dienste werden installiert..." 60
-SERVICES=(wage-pi-backend wage-pi-leds wage-pi-oled wage-pi-kiosk wage-pi-screen-save wage-pi-hw-mgmt)
+SERVICES=(wage-pi-backend wage-pi-network wage-pi-leds wage-pi-oled wage-pi-kiosk wage-pi-screen-save wage-pi-hw-mgmt)
 for svc in "${SERVICES[@]}"; do
     SVC_FILE="$PI/systemd/${svc}.service"
     if [ -f "$SVC_FILE" ]; then
@@ -124,13 +124,11 @@ for f in /etc/systemd/system/wage-pi-*.service; do
 done
 sudo systemctl daemon-reload
 
-# === 5. NM Dispatcher ===
-log "5/7 NetworkManager Dispatcher..."
-progress "NetworkManager-Dispatcher..." 70
-if [ -f "$PI/scripts/nm_dispatcher_eth_route.sh" ]; then
-    sudo install -m 0755 "$PI/scripts/nm_dispatcher_eth_route.sh" /etc/NetworkManager/dispatcher.d/99-wage-eth-route
-    log "  NM-Dispatcher aktualisiert"
-fi
+# === 5. Netzwerk ===
+# Das Netzwerk verwaltet der Dienst wage-pi-network (network/service.py, oben installiert). Er entfernt
+# den alten NM-Dispatcher selbst und uebernimmt die bisherigen Einstellungen.
+log "5/7 Netzwerk: Dienst wage-pi-network"
+progress "Netzwerkdienst..." 70
 
 # Desktop-Symbole (Waage-Oberfläche starten, Dienste neu starten) für den Desktop-Benutzer wage
 if [ "$(id -u)" = "0" ]; then
