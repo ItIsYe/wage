@@ -315,3 +315,73 @@ def test_kiosk_and_restart_endpoints(client, monkeypatch):
     monkeypatch.setattr(sp, "Popen", lambda args, **k: started.append(args))
     assert client.post("/api/v1/system/restart-all").json()["ok"] is True
     assert started and started[0][-1].endswith("restart_services.sh")
+
+
+def _load_screen_save():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("screen_save_under_test", PI_DIR / "screen" / "screen_save.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class _Done:
+    def __init__(self, code=0, stdout=""):
+        self.returncode, self.stdout = code, stdout
+
+
+def test_screen_hdmi_uses_wlopm_with_wayland_env(tmp_path, monkeypatch):
+    ss = _load_screen_save()
+    (tmp_path / "wayland-0").touch()
+    (tmp_path / "wayland-0.lock").touch()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(ss, "BACKLIGHT", None)
+    monkeypatch.setattr(ss.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls = []
+    monkeypatch.setattr(ss.subprocess, "run",
+                        lambda cmd, **kw: calls.append((cmd, kw["env"]["WAYLAND_DISPLAY"])) or _Done())
+    ss._screen_off_cmd()
+    ss._screen_on_cmd()
+    assert calls == [(["wlopm", "--off", "*"], "wayland-0"), (["wlopm", "--on", "*"], "wayland-0")]
+
+
+def test_screen_hdmi_falls_back_to_wlr_randr(tmp_path, monkeypatch):
+    ss = _load_screen_save()
+    (tmp_path / "wayland-1").touch()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(ss, "BACKLIGHT", None)
+    monkeypatch.setattr(ss.shutil, "which", lambda name: None if name == "wlopm" else f"/usr/bin/{name}")
+    listing = 'HDMI-A-1 "DZX Z3 0000000000000 (HDMI-A-1)"\n  Make: DZX\n  Enabled: yes\n'
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return _Done(stdout=listing if cmd == ["wlr-randr"] else "")
+
+    monkeypatch.setattr(ss.subprocess, "run", fake_run)
+    assert ss._display_power(False) is True
+    assert calls == [["wlr-randr"], ["wlr-randr", "--output", "HDMI-A-1", "--off"]]
+
+
+def test_screen_without_wayland_does_nothing(tmp_path, monkeypatch):
+    ss = _load_screen_save()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))  # kein wayland-Socket
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(ss, "BACKLIGHT", None)
+    monkeypatch.setattr(ss.subprocess, "run", lambda *a, **k: pytest.fail("kein Aufruf erwartet"))
+    assert ss._display_power(False) is False
+
+
+def test_screen_backlight_preferred_over_hdmi(tmp_path, monkeypatch):
+    ss = _load_screen_save()
+    brightness = tmp_path / "brightness"
+    brightness.write_text("255\n")
+    (tmp_path / "max_brightness").write_text("200\n")
+    monkeypatch.setattr(ss, "BACKLIGHT", brightness)
+    monkeypatch.setattr(ss, "_display_power", lambda on: pytest.fail("HDMI-Weg nicht erwartet"))
+    ss._screen_off_cmd()
+    assert brightness.read_text() == "0\n"
+    ss._screen_on_cmd()
+    assert brightness.read_text() == "200\n"

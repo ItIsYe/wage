@@ -19,7 +19,7 @@ add_if_missing "gpu_mem=128"
 # Bluetooth deaktivieren (spart ~10mA)
 add_if_missing "dtoverlay=disable-bt"
 
-# HDMI Power Save (nicht genutzt da DSI-Display)
+# HDMI Power Save (wirkt nur ohne KMS-Treiber; unter Wayland schaltet screen_save.py den HDMI-Ausgang ab)
 add_if_missing "hdmi_blanking=1"
 
 # CPU-Frequenz: Performance-Modus erlauben

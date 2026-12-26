@@ -64,8 +64,8 @@ Der LED-Service läuft als `root` (Zugriff auf `/dev/mem` für rpi_ws281x).
 |---|---|
 | WS2812B Strip | GPIO 18, 4 Streifen: 80+80+82+82 = 324 Pixel |
 | OLED | I2C Bus 1, Adresse 0x3C (SSD1306 oder SH1106 – Typ unter **Konfiguration → 4) Pi Hardware** wählen) |
-| Touchscreen | DSI oder HDMI, Backlight `/sys/class/backlight/10-0045/brightness` |
-| Touch-Input | evdev `10-0038 generic ft5x06` |
+| Touchscreen | DSI (Abschalten über `/sys/class/backlight/*`) oder HDMI (Abschalten per `wlopm`/`wlr-randr` unter Wayland, Ausgang optional über `WAGE_PI_DISPLAY_OUTPUT`, z. B. `HDMI-A-1`) |
+| Touch-Input | evdev, erstes Gerät mit Absolutkoordinaten (DSI-ft5x06 oder USB-Touch des HDMI-Monitors) |
 
 ## Ordnerstruktur
 
@@ -159,7 +159,7 @@ Helligkeiten konfigurierbar unter **Konfiguration → 3) LED-Konfiguration**:
 - Nach X Minuten Inaktivität → Power-Save: Bildschirm aus, LEDs Sternenhimmel, OLED aus (konfigurierbar, Standard: 1 Minute; 0 = Power-Save aus)
 - Nach Y Minuten Inaktivität (insgesamt, nicht zusätzlich zu X; Standard **10**, 0 = aus) → Pi fährt herunter (OLED zeigt Meldung). Einstellbar unter **Konfiguration → 4) Pi Hardware**
 - In den ersten Minuten nach dem Start greifen weder Power-Save noch Auto-Shutdown (Schonfrist)
-- Ein Touch auf den Bildschirm startet die Zeit neu und weckt ihn (bis zu 10 s Verzögerung)
+- Ein Touch auf den Bildschirm startet die Zeit neu und weckt ihn sofort (ein HDMI-Monitor braucht danach meist 1–3 s, bis er das Signal wieder anzeigt)
 - **Debug-Modus** (Schalter unter **Status**) deaktiviert den Auto-Shutdown ebenfalls; Power-Save bleibt aktiv.
 - Unter **Status** gibt es außerdem Buttons für **Neu starten** und **Herunterfahren**
 - Nach dem Neustart setzt `hw_power_mgmt.sh` alle Flags zurück
