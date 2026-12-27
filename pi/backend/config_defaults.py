@@ -18,6 +18,7 @@ DEFAULTS = {
     "led_brightness_power_save": "12",
     "led_brightness_boot": "40",
     "led_brightness_error": "100",
+    "led_brightness_games": "90",
     # Höchster geschätzter LED-Strom in mA (0 = keine Begrenzung). Schützt den Pi vor Unterspannung,
     # wenn Pi und LEDs an derselben Stromquelle hängen.
     "pi_led_max_current_ma": "1200",

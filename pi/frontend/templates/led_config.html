@@ -65,6 +65,11 @@
     <input type="range" id="led-error" min="0" max="255" value="100" oninput="byId('led-error-val').textContent=this.value">
     <span id="led-error-val" class="slider-val">100</span>
   </div>
+  <div class="slider-row">
+    <label>🎮 Spiele <small>— Spiele-Modus</small></label>
+    <input type="range" id="led-games" min="0" max="255" value="90" oninput="byId('led-games-val').textContent=this.value">
+    <span id="led-games-val" class="slider-val">90</span>
+  </div>
 
   <div class="toolbar" style="margin-top:20px">
     <button onclick="saveLedConfig()">Speichern</button>

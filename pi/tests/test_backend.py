@@ -115,6 +115,12 @@ def test_led_config_validation(client):
     assert client.post("/api/v1/config/leds", json=base).status_code == 200
     assert client.post("/api/v1/config/leds", json={**base, "pi_led_strip_sizes": "0,5"}).status_code == 422
     assert client.get("/api/v1/config/leds").json()["pi_led_strip_sizes"] == "80,80"
+    # Spiele-Helligkeit: Vorgabe 90, optional (aeltere Seiten ohne das Feld behalten den Wert)
+    assert client.get("/api/v1/config/leds").json()["led_brightness_games"] == 90
+    assert client.post("/api/v1/config/leds", json={**base, "led_brightness_games": 120}).status_code == 200
+    assert client.post("/api/v1/config/leds", json=base).status_code == 200
+    assert client.get("/api/v1/config/leds").json()["led_brightness_games"] == 120
+    assert client.post("/api/v1/config/leds", json={**base, "led_brightness_games": 300}).status_code == 422
 
 
 def test_network_config_validation(client):
