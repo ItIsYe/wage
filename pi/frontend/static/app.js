@@ -1559,6 +1559,40 @@ async function restartAllServices() {
 
 loadKioskState();
 
+// === Waage neu starten ===
+
+async function restartScale() {
+  if (!confirm('Waage neu starten?\nBeim Start nullt sie neu – vorher alles von der Waage nehmen.')) return;
+  const btn = byId('btn-scale-restart');
+  if (btn) btn.disabled = true;
+  try {
+    const d = await api('/api/v1/scale/restart', { method: 'POST' });
+    flash(d.message, d.ok);
+    if (!d.ok) return;
+    const q = new URLSearchParams({ requested_at: d.requested_at });
+    if (d.boot_id !== null && d.boot_id !== undefined) q.set('boot_id', d.boot_id);
+    const waitMs = (d.wait_seconds || 90) * 1000;
+    const started = Date.now();
+    while (Date.now() - started < waitMs) {
+      await new Promise((r) => setTimeout(r, 3000));
+      try {
+        const s = await api(`/api/v1/scale/restart/status?${q}`);
+        if (s.back) {
+          flash('Waage ist neu gestartet und wieder verbunden.', true);
+          return;
+        }
+      } catch (_) {
+        // Backend kurz nicht erreichbar: weiter warten
+      }
+    }
+    flash(`Die Waage hat sich nach ${Math.round(waitMs / 1000)} s noch nicht zurückgemeldet. Falls sie nicht hochkommt: Strom aus und wieder an.`);
+  } catch (e) {
+    flash(`Fehler: ${e.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 // === Pi Herunterfahren ===
 
 async function shutdownPi() {

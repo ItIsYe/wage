@@ -66,6 +66,7 @@ Im AP-Modus erreichbar unter der AP-IP:
 - Geraete-Name aendern wirkt sofort fuer neue Laeufe und den Heartbeat (kein Neustart noetig)
 - Externe Schnittstelle aus: bereits gepufferte Laeufe bleiben erhalten und werden nach dem Einschalten gesendet; neue Laeufe werden nicht gepuffert
 - Fehlerreset / Neu nullen (Webinterface): greift immer und sofort, auch bei verrutschtem Nullpunkt (Fehler NEGATIVE). Vorher nichts auf die Waage legen - genullt wird, was gerade draufliegt
+- Neustart vom Pi (`POST /api/restart`, Knopf "Waage neu starten" auf der Status-Seite des Pi): nie mitten in einer Messung (folgt direkt danach), gesperrt waehrend Firmware-Update und WLAN-Umzug. Noch nicht uebernommene Einstellungen werden vorher gespeichert, nicht gesendete Laeufe bleiben im Flash. Beim Start nullt die Waage neu
 
 ### Umzug in ein geändertes Waage-WLAN (vom Pi angestoßen)
 Ändert sich Name oder Passwort von `wage-net`, zieht die Waage mit um (`src/wifi_switch.cpp`):

@@ -16,6 +16,8 @@ void webClearPendingConfig();
 bool webIsResetRequested();
 void webClearResetRequested();
 
+bool webIsRestartRequested();
+
 void webSetResetStatusMsg(const String& msg);
 
 bool webIsWifiApMode();
