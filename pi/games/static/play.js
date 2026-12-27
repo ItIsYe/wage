@@ -878,7 +878,7 @@ function renderTabuPhone(g, you) {
   if (g.phase === 'final') {
     const won = g.winner === null ? 'Unentschieden' : `${g.teams[g.winner].name} gewinnt`;
     renderFinalPhone('Tabu', g.ranking, you);
-    view.insertAdjacentHTML('afterbegin', `<div class="result ${g.winner === myTeam ? 'good' : 'none'}"><div class="big">${esc(won)}</div>
+    view.querySelector('.qmeta').insertAdjacentHTML('afterend', `<div class="result ${g.winner === myTeam ? 'good' : 'none'}"><div class="big">${esc(won)}</div>
       <div class="sub">${esc(g.teams[0].name)} ${g.teams[0].score} : ${g.teams[1].score} ${esc(g.teams[1].name)}</div></div>`);
     return;
   }
@@ -975,7 +975,7 @@ function renderRelayPhone(g, you) {
   if (g.phase === 'final') {
     renderFinalPhone('Team-Staffel', g.ranking, you);
     const t = g.winner === null || g.winner === undefined ? 'Unentschieden' : `${g.teams[g.winner].name} gewinnt`;
-    view.insertAdjacentHTML('afterbegin', `<div class="result ${g.winner === g.my_team ? 'good' : 'none'}"><div class="big">${esc(t)}</div>
+    view.querySelector('.qmeta').insertAdjacentHTML('afterend', `<div class="result ${g.winner === g.my_team ? 'good' : 'none'}"><div class="big">${esc(t)}</div>
       <div class="sub">${g.teams.map((x) => `${esc(x.name)} Ø ${esc(x.avg || '–')}`).join(' · ')}</div></div>`);
     return;
   }
