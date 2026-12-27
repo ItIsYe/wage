@@ -1005,6 +1005,7 @@ void webService(uint32_t now){
         networkInfo = WiFi.localIP().toString();
         showNetworkStatus("WLAN", networkInfo, false);  // im Betrieb nicht blockieren
         lastReconnectAttemptMs = 0;
+        externalInterfaceRequestHeartbeat();  // dem Pi sofort Bescheid geben, nicht erst nach 30 s
       } else if ((now - apRetryStartMs) >= AP_RETRY_WAIT_MS) {
         apRetryInProgress = false;
         Serial.println("[NET] Fallback-AP: STA fehlgeschlagen, bleibe im AP");

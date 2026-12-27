@@ -181,6 +181,17 @@ def test_wifi_list_endpoints(client):
     client.post(f"{base}/wifi/{b}/connect")
     assert client.post(f"{base}/wifi/disconnect").json()["request_id"].endswith(":wifi")
     assert client.get(base).json()["wifi_selected"] == ""
+    # Laeuft noch ein "Jetzt anwenden" (z.B. Umzug der Waage), darf die WLAN-Auswahl es nicht ueberschreiben
+    with db() as c:
+        c.execute("UPDATE app_state SET value='r-full:transfer' WHERE key='network_apply_request'")
+        c.commit()
+    assert client.post(f"{base}/wifi/{b}/connect").status_code == 409
+    assert client.put(f"{base}/wifi/{b}", json={"ssid": "Smarthome2"}).status_code == 200   # nur speichern geht
+    with db() as c:
+        c.execute("INSERT INTO app_state(key, value) VALUES('network_apply_done', 'r-full:transfer') "
+                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        c.commit()
+    assert client.post(f"{base}/wifi/{b}/connect").json()["request_id"].endswith(":wifi")
 
 
 def test_wifi_test_action(client):

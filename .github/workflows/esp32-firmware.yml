@@ -16,6 +16,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Releases anlegen und alte aufraeumen
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,3 +96,21 @@ jobs:
             Zeigt immer auf den neuesten Firmware-Build von `beta`.
             Aktuelle Version: ${{ steps.ver.outputs.version }}
             Commit: ${{ github.sha }}
+
+      # Nur die neuesten Firmware-Releases behalten. "esp32-latest" (daraus holt sich der Pi die Firmware)
+      # bleibt immer, geloescht werden nur esp32-beta-* samt Tag. Fehler hier lassen den Build nicht scheitern.
+      - name: Alte Firmware-Releases aufraeumen
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: "20"
+        run: |
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select(.tag_name | startswith("esp32-beta-")) | [(.published_at // .created_at), (.id|tostring), .tag_name] | @tsv' \
+            | sort -r | tail -n +$((KEEP + 1)) \
+            | while IFS=$'\t' read -r published id tag; do
+                echo "Loesche ${tag} (${published})"
+                gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${id}"
+                gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" || echo "Tag ${tag} schon weg"
+              done
