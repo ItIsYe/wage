@@ -396,3 +396,64 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .bz-btn.go { background: #16a34a; }
 .bz-btn.done { background: var(--card2); color: var(--text); }
 .bz-btn.bad { background: #7f1d1d; }
+
+/* --- Bluff-Quiz ------------------------------------------------------------------------------ */
+.bl-q { font-size: 1.7rem; font-weight: 900; line-height: 1.25; max-width: 900px; }
+.bl-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; max-width: 900px; }
+.bl-opt { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; text-align: left; font-size: 1.1rem; font-weight: 700; }
+.bl-l { background: var(--accent); color: #fff; border-radius: 8px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-weight: 900; }
+.bl-opts.rev { grid-template-columns: 1fr; gap: 5px; }
+.bl-opts.rev .bl-opt { padding: 5px 10px; font-size: 1rem; }
+.bl-opt .bl-t { flex: 1; display: flex; flex-direction: column; }
+.bl-opt .bl-t small { color: var(--muted); font-weight: 400; font-size: .78rem; }
+.bl-opt .bl-v { color: var(--accent2); font-size: .85rem; font-weight: 600; max-width: 45%; text-align: right; }
+.bl-opt.truth { border-color: rgba(34, 197, 94, .7); background: rgba(34, 197, 94, .15); }
+.bl-opt.truth .bl-l { background: var(--ok); }
+
+/* --- Undercover ------------------------------------------------------------------------------ */
+.uc-order { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 900px; }
+.uc-order li { background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px 6px 6px; font-weight: 700; display: flex; align-items: center; gap: 8px; font-size: 1.1rem; }
+.uc-order li.off { opacity: .45; }
+.uc-n { background: var(--accent); color: #fff; border-radius: 50%; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; font-size: .85rem; }
+.uc-role { font-size: 2.6rem; font-weight: 900; padding: 6px 22px; border-radius: 16px; }
+.uc-role.undercover { background: rgba(239, 68, 68, .2); color: #fca5a5; }
+.uc-role.civil { background: rgba(34, 197, 94, .18); color: #86efac; }
+.uc-win { font-size: 1.8rem; font-weight: 900; color: #fde68a; }
+.uc-word { width: 100%; margin-top: 12px; padding: 22px 10px; border-radius: 16px; background: var(--card2); border: 2px dashed var(--border); color: var(--text); }
+.uc-word .show { display: none; font-size: 2rem; font-weight: 900; }
+.uc-word .hide { color: var(--muted); }
+.uc-word.shown { border-style: solid; border-color: var(--accent); }
+.uc-word.shown .show { display: inline; }
+.uc-word.shown .hide { display: none; }
+
+/* --- Tabu ------------------------------------------------------------------------------------ */
+.tb-scores { display: flex; gap: 8px; }
+.tbs { padding: 4px 12px; border-radius: 999px; background: var(--card2); font-weight: 700; border: 2px solid transparent; }
+.tbs b { margin-left: 6px; font-size: 1.15rem; }
+.tbs.on.t0, .tb-who.t0 { border-color: #3b82f6; }
+.tbs.on.t1, .tb-who.t1 { border-color: #f97316; }
+.tb-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; width: 640px; }
+.tb-team { background: var(--card); border-radius: 14px; padding: 12px 16px; border-top: 6px solid; text-align: left; font-size: 1.15rem; }
+.tb-team div { padding: 4px 0; }
+.tb-team.t0 { border-color: #3b82f6; }
+.tb-team.t1 { border-color: #f97316; }
+.tb-team h2 { margin: 0 0 6px; font-size: 1.2rem; }
+.tb-who { font-size: 1.1rem; font-weight: 800; padding: 4px 16px; border-radius: 999px; border: 3px solid; }
+.tb-stat { display: flex; gap: 22px; font-size: 1.4rem; font-weight: 800; }
+.tb-logs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; max-width: 900px; max-height: 170px; overflow: hidden; }
+.tb-log { padding: 4px 10px; border-radius: 999px; background: var(--card2); font-size: .95rem; }
+.tb-log.right { color: #86efac; }
+.tb-log.tabu { color: #fca5a5; }
+.tb-log.skip { color: var(--muted); }
+/* Handy */
+.vote-list.one { grid-template-columns: 1fr; }
+.vote-list.one button { text-align: left; }
+.tabu-card { background: #fff; color: #111827; border-radius: 16px; padding: 14px; margin-top: 12px; text-align: center; }
+.tabu-card .tw { font-size: 1.9rem; font-weight: 900; padding-bottom: 8px; border-bottom: 3px solid #ef4444; }
+.tabu-card ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.tabu-card li { padding: 4px 0; font-size: 1.15rem; font-weight: 700; color: #b91c1c; border: 0; justify-content: center; }
+.tabu-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.tabu-btns button { padding: 18px 8px; font-size: 1.2rem; }
+.tabu-btns button.ok { background: var(--ok); }
+.tb-mine.t0 { color: #93c5fd; font-weight: 800; }
+.tb-mine.t1 { color: #fdba74; font-weight: 800; }

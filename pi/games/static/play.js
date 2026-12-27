@@ -743,6 +743,191 @@ function renderTimeBetPhone(g, you) {
     <ul>${r.rows.map((x) => `<li class="${x.id === g.me ? 'me' : ''}"><span style="flex:1">${x.place}. ${esc(x.name)}</span><b>${esc(x.bet_text)}</b></li>`).join('')}</ul>`;
 }
 
+// --- Bluff-Quiz -------------------------------------------------------------------------------------
+const LETTERS = 'ABCDEFGHIJKL';
+
+function bluffLie(ev) {
+  ev.preventDefault();
+  const input = $('bl-input');
+  const v = input.value.trim();
+  if (!v) return;
+  sendGame({ lie: v });
+  $('q-wait').textContent = `Gespeichert: „${v}“ – du kannst sie noch ändern.`;
+  input.blur();
+}
+
+function bluffPick(i) {
+  sendGame({ pick: i });
+  document.querySelectorAll('.vote-list button').forEach((b) => b.classList.toggle('picked', Number(b.dataset.i) === i));
+  $('q-wait').textContent = 'Gewählt – du kannst noch umentscheiden.';
+}
+
+function renderBluffPhone(g, you) {
+  const view = $('view-game');
+  if (g.phase === 'final') { renderFinalPhone('Bluff-Quiz', g.ranking, you); return; }
+  const running = g.phase === 'write' || g.phase === 'vote';
+  const head = `<div class="qmeta"><span>🤥 Frage ${g.index}/${g.total}</span>${running ? '<span id="p-timer"></span>' : ''}</div>
+    <div class="qsmall">${esc(g.question)}</div>`;
+  if (running) {
+    deadline = Date.now() + (g.remaining_ms || 0);
+    durationMs = g.duration_ms || 1;
+  }
+  const key = `bluff:${g.phase}:${g.index}`;
+  if (g.phase === 'write') {
+    if (key === viewKey && $('bl-input')) { tickTimer(); return; }
+    viewKey = key;
+    view.innerHTML = `${head}<div class="ptbar"><div id="p-tbar"></div></div>
+      <div class="status" style="text-align:left">Erfinde eine Antwort, auf die die anderen reinfallen.</div>
+      <form class="est-row" onsubmit="bluffLie(event)"><input id="bl-input" maxlength="40" autocomplete="off" placeholder="Deine Lüge"
+        value="${esc(g.my_lie || '')}"><button>OK</button></form>
+      <div class="status" id="q-wait">${g.my_lie ? `Gespeichert: „${esc(g.my_lie)}“ – du kannst sie noch ändern.` : ''}</div>`;
+    tickTimer();
+    return;
+  }
+  if (g.phase === 'vote') {
+    if (key === viewKey && $('q-wait')) { tickTimer(); return; }
+    viewKey = key;
+    const list = g.options.map((o, i) => {
+      const own = (g.mine || []).includes(i);
+      return `<button class="secondary ${g.my_pick === i ? 'picked' : ''}" data-i="${i}" ${own ? 'disabled' : ''}
+        onclick="bluffPick(${i})"><b>${LETTERS[i]}</b> ${esc(o)}${own ? ' <small>(deine)</small>' : ''}</button>`;
+    }).join('');
+    view.innerHTML = `${head}<div class="ptbar"><div id="p-tbar"></div></div><div class="status" style="text-align:left">Welche Antwort ist die echte?</div>
+      <div class="vote-list one">${list}</div><div class="status" id="q-wait">${g.my_pick !== null && g.my_pick !== undefined ? 'Gewählt – du kannst noch umentscheiden.' : ''}</div>`;
+    tickTimer();
+    return;
+  }
+  viewKey = key;
+  const big = g.my_pick === null || g.my_pick === undefined ? 'Nicht gewählt' : (g.my_right ? 'Richtig!' : 'Reingefallen!');
+  view.innerHTML = `${head}<div class="result ${g.my_right ? 'good' : 'bad'}"><div class="big">${big}</div>
+    <div class="sub">Richtig war: <b>${esc(g.truth)}</b></div>${g.my_points ? `<div class="sub">+${fmt(g.my_points)} Punkte</div>` : ''}</div>`;
+}
+
+// --- Undercover --------------------------------------------------------------------------------------
+let ucShow = false;
+const UC_ROLE = { civil: 'Bürger', undercover: 'Undercover' };
+
+function ucToggle() { ucShow = !ucShow; const el = $('uc-word'); if (el) el.classList.toggle('shown', ucShow); }
+
+function ucVote(id) {
+  sendGame({ vote: id });
+  document.querySelectorAll('.vote-list button').forEach((b) => b.classList.toggle('picked', b.dataset.id === id));
+  $('q-wait').textContent = 'Stimme gespeichert – du kannst sie noch ändern.';
+}
+
+function renderUndercoverPhone(g, you) {
+  const view = $('view-game');
+  if (g.phase === 'final') {
+    ucShow = false;
+    const won = g.my_role && g.my_role === g.winner;
+    const me = (g.ranking || []).find((r) => r.name === you.name) || {};
+    view.innerHTML = `<div class="qmeta"><span>🕵️ Undercover vorbei</span></div>
+      <div class="result ${won ? 'good' : (g.my_role ? 'bad' : 'none')}"><div class="big">${g.winner === 'civil' ? 'Bürger gewinnen' : 'Undercover gewinnen'}</div>
+      ${g.my_role ? `<div class="sub">Du warst ${UC_ROLE[g.my_role]}${me.points ? ` · +${fmt(me.points)}` : ''}</div>` : ''}
+      <div class="sub">Bürger: <b>${esc(g.words.civil)}</b> · Undercover: <b>${esc(g.words.undercover)}</b></div>
+      <div class="sub">Undercover: ${esc(g.undercover.join(', '))}</div></div>
+      <div class="status">Gleich geht es am Bildschirm weiter.</div>`;
+    return;
+  }
+  const head = `<div class="qmeta"><span>🕵️ Undercover · Runde ${g.round}</span>${g.phase === 'vote' ? '<span id="p-timer"></span>' : ''}</div>`;
+  if (!g.playing) { view.innerHTML = `${head}<div class="turn-line">Du schaust zu.</div>`; return; }
+  const word = `<button id="uc-word" class="uc-word ${ucShow ? 'shown' : ''}" onclick="ucToggle()"><span class="hide">Antippen: dein geheimes Wort</span>
+    <span class="show">${esc(g.word)}</span></button>`;
+  const outLine = g.alive ? '' : '<div class="result bad"><div class="big">Du bist raus</div><div class="sub">Nicht verraten, was du weißt!</div></div>';
+  if (g.phase === 'hints') {
+    viewKey = `uc:h:${g.round}`;
+    const pos = g.order.findIndex((p) => p.id === g.me);
+    view.innerHTML = `${head}${word}${outLine}
+      ${g.alive ? `<div class="turn-line">Sag reihum ein Hinweiswort${pos >= 0 ? ` – du bist <b>${pos + 1}.</b>` : ''}</div>` : ''}
+      <div class="status">Pass auf: wer passt nicht zu deinem Wort?</div>`;
+    return;
+  }
+  if (g.phase === 'vote') {
+    deadline = Date.now() + (g.remaining_ms || 0);
+    durationMs = g.duration_ms || 1;
+    const key = `uc:v:${g.round}`;
+    if (key === viewKey && $('q-wait')) { tickTimer(); return; }
+    viewKey = key;
+    const list = g.alive ? g.order.filter((p) => p.id !== g.me).map((p) => `<button class="secondary ${g.my_vote === p.id ? 'picked' : ''}" data-id="${esc(p.id)}"
+      onclick="ucVote('${esc(p.id)}')">${esc(p.name)}</button>`).join('') : '';
+    view.innerHTML = `${head}${word}${outLine}<div class="ptbar"><div id="p-tbar"></div></div>
+      ${g.alive ? '<div class="qsmall">Wer ist Undercover?</div>' : ''}<div class="vote-list">${list}</div>
+      <div class="status" id="q-wait">${g.my_vote ? 'Stimme gespeichert – du kannst sie noch ändern.' : ''}</div>`;
+    tickTimer();
+    return;
+  }
+  viewKey = `uc:r:${g.round}`;
+  const l = g.last || {};
+  const line = l.out ? `<b>${esc(l.out.name)}</b> ist raus – war <b>${UC_ROLE[l.out.role]}</b>` : 'Niemand fliegt raus';
+  view.innerHTML = `${head}${word}<div class="turn-line">${line}</div>
+    ${g.winner ? `<div class="result good"><div class="big">${g.winner === 'civil' ? 'Die Bürger gewinnen!' : 'Die Undercover gewinnen!'}</div></div>` : ''}`;
+}
+
+// --- Tabu ---------------------------------------------------------------------------------------------
+const TEAM_COLORS = ['t0', 't1'];
+let tabuWord = '';
+
+function tabuCard(c) {
+  return `<div class="tabu-card"><div class="tw">${esc(c.w)}</div><ul>${c.t.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
+}
+
+function renderTabuPhone(g, you) {
+  const view = $('view-game');
+  const myTeam = g.my_team;
+  const teamName = myTeam === null || myTeam === undefined ? '' : g.teams[myTeam].name;
+  if (g.phase === 'final') {
+    const won = g.winner === null ? 'Unentschieden' : `${g.teams[g.winner].name} gewinnt`;
+    renderFinalPhone('Tabu', g.ranking, you);
+    view.insertAdjacentHTML('afterbegin', `<div class="result ${g.winner === myTeam ? 'good' : 'none'}"><div class="big">${esc(won)}</div>
+      <div class="sub">${esc(g.teams[0].name)} ${g.teams[0].score} : ${g.teams[1].score} ${esc(g.teams[1].name)}</div></div>`);
+    return;
+  }
+  const scores = g.teams.map((t, i) => `${esc(t.name)} <b>${t.score}</b>`).join(' · ');
+  const head = `<div class="qmeta"><span class="tb-mine ${TEAM_COLORS[myTeam] || ''}">${teamName ? esc(teamName) : 'Zuschauer'}</span>${g.phase === 'play' ? '<span id="p-timer"></span>' : `<span>${scores}</span>`}</div>`;
+  if (g.phase === 'teams') {
+    const mine = myTeam === null || myTeam === undefined ? [] : g.teams[myTeam].members;
+    view.innerHTML = `${head}<div class="turn-line">Du bist in <b>${esc(teamName || '–')}</b></div>
+      <ul>${mine.map((m) => `<li class="${m.id === g.me ? 'me' : ''}">${esc(m.name)}</li>`).join('')}</ul>
+      <div class="status">Die Spielleitung kann die Teams noch neu mischen.</div>`;
+    return;
+  }
+  if (g.phase === 'ready') {
+    if (g.explainer === g.me) {
+      vibrateOnce(`tabu:${g.turn}`);
+      view.innerHTML = `${head}<div class="result good"><div class="big">Du erklärst!</div><div class="sub">Dein Team rät laut. Verbotene Wörter sind tabu.</div></div>
+        <button class="wide" onclick="sendGame({go:true})">Start</button>`;
+    } else {
+      const same = myTeam === g.team;
+      view.innerHTML = `${head}<div class="turn-line"><b>${esc(g.explainer_name)}</b> erklärt für ${esc(g.teams[g.team].name)}</div>
+        <div class="status">${same ? 'Gleich laut mitraten!' : (myTeam === null || myTeam === undefined ? '' : 'Pass auf, ob ein verbotenes Wort fällt!')}</div>`;
+    }
+    return;
+  }
+  if (g.phase === 'play') {
+    deadline = Date.now() + (g.remaining_ms || 0);
+    durationMs = g.duration_ms || 1;
+    let body;
+    if (g.role === 'explainer') {
+      body = `${tabuCard(g.card)}<div class="tabu-btns"><button class="secondary" onclick="sendGame({card:'skip'})">⏭ Weiter</button>
+        <button class="ok" onclick="sendGame({card:'right'})">✓ Erraten</button></div>`;
+    } else if (g.role === 'watcher') {
+      tabuWord = g.card.w;
+      body = `${tabuCard(g.card)}<button class="wide danger" onclick="sendGame({ card: 'tabu', w: tabuWord })">🚨 Tabu!</button>
+        <div class="status">Drücken, wenn ${esc(g.explainer_name)} ein verbotenes Wort sagt.</div>`;
+    } else if (g.role === 'guesser') {
+      body = `<div class="result good"><div class="big">Rate laut!</div><div class="sub">${esc(g.explainer_name)} erklärt dir die Begriffe.</div></div>`;
+    } else {
+      body = '<div class="turn-line">Du schaust zu.</div>';
+    }
+    view.innerHTML = `${head}<div class="ptbar"><div id="p-tbar"></div></div>${body}`;
+    tickTimer();
+    return;
+  }
+  const r = (g.log || []).filter((x) => x.result === 'right').length;
+  view.innerHTML = `${head}<div class="turn-line">Zug vorbei: <b>${esc(g.explainer_name)}</b> – ${r} erraten</div>
+    <div class="status">${scores}</div>`;
+}
+
 function tickTimer() {
   const bar = $('p-tbar');
   const t = $('p-timer');
@@ -767,6 +952,9 @@ function render(s) {
     else if (s.game_id === 'wwe') renderWwePhone(s.game, s.you);
     else if (s.game_id === 'buzzer') renderBuzzerPhone(s.game, s.you);
     else if (s.game_id === 'timebet') renderTimeBetPhone(s.game, s.you);
+    else if (s.game_id === 'bluff') renderBluffPhone(s.game, s.you);
+    else if (s.game_id === 'undercover') renderUndercoverPhone(s.game, s.you);
+    else if (s.game_id === 'tabu') renderTabuPhone(s.game, s.you);
     status(`Raum ${s.room.code} · ${s.you.name}`);
     return;
   }
@@ -790,6 +978,7 @@ function connect() {
     else if (msg.type === 'game_event') {
       // Laufzeitmessung (Buzzer): sofort zurueck, sonst Live-Ereignis des Spiels (Montagsmaler)
       if (msg.event && msg.event.kind === 'ping') sendGame({ pong: msg.event.t });
+      else if (msg.event && msg.event.kind === 'notice') { const w = $('q-wait'); if (w) w.textContent = msg.event.text; else status(msg.event.text); }
       else phoneDrawEvent(msg.event);
     }
     else if (msg.type === 'invalid') { save(null); showJoin(msg.message === 'Bitte (neu) beitreten.' ? '' : msg.message); }

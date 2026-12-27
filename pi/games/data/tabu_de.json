@@ -1,0 +1,1004 @@
+{
+ "cards": [
+  {
+   "w": "Fahrrad",
+   "t": [
+    "Rad",
+    "Pedal",
+    "Lenker",
+    "Klingel",
+    "fahren"
+   ]
+  },
+  {
+   "w": "Kühlschrank",
+   "t": [
+    "kalt",
+    "Küche",
+    "Lebensmittel",
+    "Tür",
+    "kühlen"
+   ]
+  },
+  {
+   "w": "Zahnbürste",
+   "t": [
+    "Zähne",
+    "putzen",
+    "Zahnpasta",
+    "Mund",
+    "morgens"
+   ]
+  },
+  {
+   "w": "Regenbogen",
+   "t": [
+    "Farben",
+    "Regen",
+    "Sonne",
+    "Himmel",
+    "bunt"
+   ]
+  },
+  {
+   "w": "Feuerwehr",
+   "t": [
+    "Feuer",
+    "löschen",
+    "Auto",
+    "rot",
+    "Wasser"
+   ]
+  },
+  {
+   "w": "Geburtstag",
+   "t": [
+    "Kuchen",
+    "Kerzen",
+    "Geschenk",
+    "Party",
+    "Jahr"
+   ]
+  },
+  {
+   "w": "Weihnachtsmann",
+   "t": [
+    "Bart",
+    "rot",
+    "Geschenke",
+    "Rentier",
+    "Dezember"
+   ]
+  },
+  {
+   "w": "Schneemann",
+   "t": [
+    "Schnee",
+    "Karotte",
+    "Winter",
+    "Nase",
+    "bauen"
+   ]
+  },
+  {
+   "w": "Leuchtturm",
+   "t": [
+    "Licht",
+    "Meer",
+    "Schiff",
+    "Küste",
+    "hoch"
+   ]
+  },
+  {
+   "w": "Pizza",
+   "t": [
+    "Italien",
+    "Käse",
+    "Tomate",
+    "Teig",
+    "Ofen"
+   ]
+  },
+  {
+   "w": "Zahnarzt",
+   "t": [
+    "Zähne",
+    "Bohrer",
+    "Praxis",
+    "Loch",
+    "Stuhl"
+   ]
+  },
+  {
+   "w": "Achterbahn",
+   "t": [
+    "Freizeitpark",
+    "Looping",
+    "schnell",
+    "fahren",
+    "Wagen"
+   ]
+  },
+  {
+   "w": "Bibliothek",
+   "t": [
+    "Bücher",
+    "lesen",
+    "leihen",
+    "leise",
+    "Regal"
+   ]
+  },
+  {
+   "w": "Kaktus",
+   "t": [
+    "Stacheln",
+    "Wüste",
+    "Pflanze",
+    "grün",
+    "gießen"
+   ]
+  },
+  {
+   "w": "Pirat",
+   "t": [
+    "Schiff",
+    "Augenklappe",
+    "Schatz",
+    "Papagei",
+    "Meer"
+   ]
+  },
+  {
+   "w": "Fernbedienung",
+   "t": [
+    "Fernseher",
+    "Knopf",
+    "Sofa",
+    "Programm",
+    "umschalten"
+   ]
+  },
+  {
+   "w": "Tankstelle",
+   "t": [
+    "Benzin",
+    "Auto",
+    "Diesel",
+    "tanken",
+    "Zapfsäule"
+   ]
+  },
+  {
+   "w": "Hochzeit",
+   "t": [
+    "Braut",
+    "Ring",
+    "heiraten",
+    "Kleid",
+    "Kirche"
+   ]
+  },
+  {
+   "w": "Vulkan",
+   "t": [
+    "Lava",
+    "Ausbruch",
+    "Berg",
+    "heiß",
+    "Asche"
+   ]
+  },
+  {
+   "w": "Kopfhörer",
+   "t": [
+    "Musik",
+    "Ohren",
+    "hören",
+    "Kabel",
+    "Lautstärke"
+   ]
+  },
+  {
+   "w": "Zauberer",
+   "t": [
+    "Hut",
+    "Hase",
+    "Trick",
+    "Zauberstab",
+    "Magie"
+   ]
+  },
+  {
+   "w": "Wecker",
+   "t": [
+    "Uhr",
+    "aufstehen",
+    "klingeln",
+    "morgens",
+    "Zeit"
+   ]
+  },
+  {
+   "w": "Sonnenbrille",
+   "t": [
+    "Sonne",
+    "Augen",
+    "dunkel",
+    "Sommer",
+    "tragen"
+   ]
+  },
+  {
+   "w": "Igel",
+   "t": [
+    "Stacheln",
+    "Tier",
+    "Winterschlaf",
+    "Garten",
+    "klein"
+   ]
+  },
+  {
+   "w": "Bäckerei",
+   "t": [
+    "Brot",
+    "Brötchen",
+    "backen",
+    "Kuchen",
+    "kaufen"
+   ]
+  },
+  {
+   "w": "Rakete",
+   "t": [
+    "Weltall",
+    "fliegen",
+    "Mond",
+    "starten",
+    "Astronaut"
+   ]
+  },
+  {
+   "w": "Schaukel",
+   "t": [
+    "Spielplatz",
+    "hin",
+    "her",
+    "Kinder",
+    "sitzen"
+   ]
+  },
+  {
+   "w": "Briefträger",
+   "t": [
+    "Post",
+    "Briefe",
+    "bringen",
+    "Zustellung",
+    "Paket"
+   ]
+  },
+  {
+   "w": "Popcorn",
+   "t": [
+    "Kino",
+    "Mais",
+    "salzig",
+    "süß",
+    "platzen"
+   ]
+  },
+  {
+   "w": "Kompass",
+   "t": [
+    "Norden",
+    "Nadel",
+    "Richtung",
+    "Süden",
+    "Karte"
+   ]
+  },
+  {
+   "w": "Krokodil",
+   "t": [
+    "Zähne",
+    "Reptil",
+    "Fluss",
+    "grün",
+    "Maul"
+   ]
+  },
+  {
+   "w": "Staubsauger",
+   "t": [
+    "saugen",
+    "Staub",
+    "putzen",
+    "Boden",
+    "laut"
+   ]
+  },
+  {
+   "w": "Ritter",
+   "t": [
+    "Rüstung",
+    "Pferd",
+    "Schwert",
+    "Burg",
+    "Mittelalter"
+   ]
+  },
+  {
+   "w": "Gewitter",
+   "t": [
+    "Blitz",
+    "Donner",
+    "Regen",
+    "Wolken",
+    "Sturm"
+   ]
+  },
+  {
+   "w": "Taschenlampe",
+   "t": [
+    "Licht",
+    "dunkel",
+    "Batterie",
+    "leuchten",
+    "Nacht"
+   ]
+  },
+  {
+   "w": "Schwimmbad",
+   "t": [
+    "Wasser",
+    "schwimmen",
+    "Becken",
+    "Badehose",
+    "Sprungbrett"
+   ]
+  },
+  {
+   "w": "Marienkäfer",
+   "t": [
+    "Punkte",
+    "rot",
+    "Käfer",
+    "Glück",
+    "schwarz"
+   ]
+  },
+  {
+   "w": "Kalender",
+   "t": [
+    "Datum",
+    "Tag",
+    "Monat",
+    "Jahr",
+    "Termin"
+   ]
+  },
+  {
+   "w": "Pinguin",
+   "t": [
+    "Eis",
+    "Vogel",
+    "Antarktis",
+    "schwarz",
+    "weiß"
+   ]
+  },
+  {
+   "w": "Zelt",
+   "t": [
+    "Camping",
+    "schlafen",
+    "draußen",
+    "aufbauen",
+    "Heringe"
+   ]
+  },
+  {
+   "w": "Schokolade",
+   "t": [
+    "süß",
+    "Kakao",
+    "braun",
+    "Tafel",
+    "naschen"
+   ]
+  },
+  {
+   "w": "Hubschrauber",
+   "t": [
+    "fliegen",
+    "Rotor",
+    "Pilot",
+    "landen",
+    "Flugzeug"
+   ]
+  },
+  {
+   "w": "Bowling",
+   "t": [
+    "Kugel",
+    "Pins",
+    "Bahn",
+    "Strike",
+    "werfen"
+   ]
+  },
+  {
+   "w": "Gartenzwerg",
+   "t": [
+    "Garten",
+    "Mütze",
+    "rot",
+    "klein",
+    "Figur"
+   ]
+  },
+  {
+   "w": "Waschmaschine",
+   "t": [
+    "Wäsche",
+    "waschen",
+    "Kleidung",
+    "Trommel",
+    "schleudern"
+   ]
+  },
+  {
+   "w": "Schachbrett",
+   "t": [
+    "Schach",
+    "Felder",
+    "schwarz",
+    "weiß",
+    "König"
+   ]
+  },
+  {
+   "w": "Zirkus",
+   "t": [
+    "Clown",
+    "Zelt",
+    "Manege",
+    "Akrobat",
+    "Tiere"
+   ]
+  },
+  {
+   "w": "Kuckucksuhr",
+   "t": [
+    "Vogel",
+    "Uhr",
+    "Schwarzwald",
+    "rufen",
+    "Stunde"
+   ]
+  },
+  {
+   "w": "Fußballtor",
+   "t": [
+    "Netz",
+    "Ball",
+    "Torwart",
+    "schießen",
+    "Pfosten"
+   ]
+  },
+  {
+   "w": "Brille",
+   "t": [
+    "Augen",
+    "sehen",
+    "Gläser",
+    "Optiker",
+    "Nase"
+   ]
+  },
+  {
+   "w": "Eichhörnchen",
+   "t": [
+    "Nüsse",
+    "Baum",
+    "Schwanz",
+    "buschig",
+    "rot"
+   ]
+  },
+  {
+   "w": "Mikrowelle",
+   "t": [
+    "warm",
+    "Essen",
+    "Küche",
+    "aufwärmen",
+    "Strahlen"
+   ]
+  },
+  {
+   "w": "Skateboard",
+   "t": [
+    "Rollen",
+    "Brett",
+    "fahren",
+    "Trick",
+    "Rampe"
+   ]
+  },
+  {
+   "w": "Wüste",
+   "t": [
+    "Sand",
+    "heiß",
+    "Kamel",
+    "trocken",
+    "Sahara"
+   ]
+  },
+  {
+   "w": "Gespenst",
+   "t": [
+    "Geist",
+    "weiß",
+    "Laken",
+    "spuken",
+    "Schloss"
+   ]
+  },
+  {
+   "w": "Postkarte",
+   "t": [
+    "Urlaub",
+    "Grüße",
+    "Briefmarke",
+    "schreiben",
+    "Bild"
+   ]
+  },
+  {
+   "w": "Kaffeemaschine",
+   "t": [
+    "Kaffee",
+    "Bohnen",
+    "Tasse",
+    "morgens",
+    "kochen"
+   ]
+  },
+  {
+   "w": "Klavier",
+   "t": [
+    "Tasten",
+    "Instrument",
+    "spielen",
+    "schwarz",
+    "weiß"
+   ]
+  },
+  {
+   "w": "Dinosaurier",
+   "t": [
+    "ausgestorben",
+    "groß",
+    "Echse",
+    "Fossil",
+    "Urzeit"
+   ]
+  },
+  {
+   "w": "Einkaufswagen",
+   "t": [
+    "Supermarkt",
+    "schieben",
+    "Münze",
+    "Räder",
+    "einkaufen"
+   ]
+  },
+  {
+   "w": "Spinne",
+   "t": [
+    "Netz",
+    "acht",
+    "Beine",
+    "Insekt",
+    "krabbeln"
+   ]
+  },
+  {
+   "w": "Ampel",
+   "t": [
+    "rot",
+    "grün",
+    "gelb",
+    "Straße",
+    "Verkehr"
+   ]
+  },
+  {
+   "w": "Seifenblase",
+   "t": [
+    "Seife",
+    "pusten",
+    "platzen",
+    "rund",
+    "schillern"
+   ]
+  },
+  {
+   "w": "Wikinger",
+   "t": [
+    "Helm",
+    "Hörner",
+    "Schiff",
+    "Norden",
+    "Krieger"
+   ]
+  },
+  {
+   "w": "Trampolin",
+   "t": [
+    "springen",
+    "hüpfen",
+    "Garten",
+    "Netz",
+    "hoch"
+   ]
+  },
+  {
+   "w": "Zebrastreifen",
+   "t": [
+    "Straße",
+    "gehen",
+    "Streifen",
+    "weiß",
+    "Fußgänger"
+   ]
+  },
+  {
+   "w": "Hängematte",
+   "t": [
+    "liegen",
+    "schaukeln",
+    "Baum",
+    "Netz",
+    "entspannen"
+   ]
+  },
+  {
+   "w": "Eisdiele",
+   "t": [
+    "Eis",
+    "Kugel",
+    "Waffel",
+    "Sommer",
+    "Sorte"
+   ]
+  },
+  {
+   "w": "Teleskop",
+   "t": [
+    "Sterne",
+    "Himmel",
+    "Linse",
+    "beobachten",
+    "weit"
+   ]
+  },
+  {
+   "w": "Tintenfisch",
+   "t": [
+    "Arme",
+    "Meer",
+    "Tinte",
+    "acht",
+    "Krake"
+   ]
+  },
+  {
+   "w": "Lagerfeuer",
+   "t": [
+    "Feuer",
+    "Holz",
+    "Stockbrot",
+    "warm",
+    "Abend"
+   ]
+  },
+  {
+   "w": "Rasenmäher",
+   "t": [
+    "Rasen",
+    "mähen",
+    "Gras",
+    "Garten",
+    "laut"
+   ]
+  },
+  {
+   "w": "Fallschirm",
+   "t": [
+    "springen",
+    "Flugzeug",
+    "Luft",
+    "landen",
+    "öffnen"
+   ]
+  },
+  {
+   "w": "Känguru",
+   "t": [
+    "Beutel",
+    "Australien",
+    "springen",
+    "Tier",
+    "Baby"
+   ]
+  },
+  {
+   "w": "Stau",
+   "t": [
+    "Autobahn",
+    "Autos",
+    "warten",
+    "stehen",
+    "Verkehr"
+   ]
+  },
+  {
+   "w": "Tischtennis",
+   "t": [
+    "Platte",
+    "Schläger",
+    "Ball",
+    "Netz",
+    "Ping-Pong"
+   ]
+  },
+  {
+   "w": "Muschel",
+   "t": [
+    "Meer",
+    "Strand",
+    "Schale",
+    "Perle",
+    "Sand"
+   ]
+  },
+  {
+   "w": "Sonnenuntergang",
+   "t": [
+    "Sonne",
+    "Abend",
+    "rot",
+    "Horizont",
+    "untergehen"
+   ]
+  },
+  {
+   "w": "Wolkenkratzer",
+   "t": [
+    "hoch",
+    "Gebäude",
+    "Stadt",
+    "Hochhaus",
+    "Stockwerk"
+   ]
+  },
+  {
+   "w": "Kuscheltier",
+   "t": [
+    "Teddy",
+    "weich",
+    "Kind",
+    "Stoff",
+    "kuscheln"
+   ]
+  },
+  {
+   "w": "Gummibärchen",
+   "t": [
+    "süß",
+    "Bär",
+    "bunt",
+    "Haribo",
+    "kauen"
+   ]
+  },
+  {
+   "w": "Hamster",
+   "t": [
+    "Nager",
+    "Käfig",
+    "Rad",
+    "Backen",
+    "Haustier"
+   ]
+  },
+  {
+   "w": "Flaschenpost",
+   "t": [
+    "Flasche",
+    "Meer",
+    "Nachricht",
+    "Brief",
+    "treiben"
+   ]
+  },
+  {
+   "w": "Taschenrechner",
+   "t": [
+    "rechnen",
+    "Zahlen",
+    "Mathe",
+    "Tasten",
+    "Plus"
+   ]
+  },
+  {
+   "w": "Zahnfee",
+   "t": [
+    "Zahn",
+    "Kissen",
+    "Münze",
+    "Kind",
+    "Nacht"
+   ]
+  },
+  {
+   "w": "Fasching",
+   "t": [
+    "Kostüm",
+    "verkleiden",
+    "Karneval",
+    "feiern",
+    "Februar"
+   ]
+  },
+  {
+   "w": "Bratwurst",
+   "t": [
+    "Grill",
+    "Wurst",
+    "Senf",
+    "Brötchen",
+    "Fleisch"
+   ]
+  },
+  {
+   "w": "Pyramide",
+   "t": [
+    "Ägypten",
+    "Pharao",
+    "Spitze",
+    "Stein",
+    "Grab"
+   ]
+  },
+  {
+   "w": "Schneeballschlacht",
+   "t": [
+    "Schnee",
+    "werfen",
+    "Winter",
+    "Kugel",
+    "Spaß"
+   ]
+  },
+  {
+   "w": "Waage",
+   "t": [
+    "wiegen",
+    "Gewicht",
+    "Kilo",
+    "stehen",
+    "Zahl"
+   ]
+  },
+  {
+   "w": "Zeitmaschine",
+   "t": [
+    "Zeit",
+    "reisen",
+    "Zukunft",
+    "Vergangenheit",
+    "Film"
+   ]
+  },
+  {
+   "w": "Löwenzahn",
+   "t": [
+    "Blume",
+    "gelb",
+    "pusten",
+    "Wiese",
+    "Pusteblume"
+   ]
+  },
+  {
+   "w": "Handtuch",
+   "t": [
+    "abtrocknen",
+    "Bad",
+    "Dusche",
+    "nass",
+    "Frottee"
+   ]
+  },
+  {
+   "w": "Weltmeister",
+   "t": [
+    "Fußball",
+    "Titel",
+    "gewinnen",
+    "Pokal",
+    "Turnier"
+   ]
+  },
+  {
+   "w": "Glühbirne",
+   "t": [
+    "Licht",
+    "Lampe",
+    "Strom",
+    "hell",
+    "Edison"
+   ]
+  },
+  {
+   "w": "Rentier",
+   "t": [
+    "Weihnachtsmann",
+    "Geweih",
+    "Schlitten",
+    "Rudolph",
+    "Norden"
+   ]
+  },
+  {
+   "w": "Murmel",
+   "t": [
+    "Glas",
+    "Kugel",
+    "rollen",
+    "spielen",
+    "klein"
+   ]
+  },
+  {
+   "w": "Detektiv",
+   "t": [
+    "Fall",
+    "Sherlock",
+    "Lupe",
+    "Verbrecher",
+    "ermitteln"
+   ]
+  },
+  {
+   "w": "Butterbrot",
+   "t": [
+    "Brot",
+    "Butter",
+    "Schule",
+    "Pause",
+    "schmieren"
+   ]
+  },
+  {
+   "w": "Trompete",
+   "t": [
+    "Instrument",
+    "blasen",
+    "Blech",
+    "laut",
+    "Musik"
+   ]
+  }
+ ]
+}

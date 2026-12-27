@@ -5,8 +5,8 @@ Endzeit. Zeiten sind Unix-Zeit (time.time()), weil der LED-Dienst ein eigener Pr
 """
 from __future__ import annotations
 
-COUNTDOWN_PHASES = {"question", "write", "draw", "play", "choose", "place", "bet"}
-FLASH_PHASES = {"reveal", "round_over", "round_end", "between", "result"}
+COUNTDOWN_PHASES = {"question", "write", "draw", "play", "choose", "place", "bet", "vote"}
+FLASH_PHASES = {"reveal", "round_over", "round_end", "between", "result", "summary"}
 
 
 def light_for(game_id: str, view: dict | None, now: float) -> dict:
