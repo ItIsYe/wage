@@ -31,8 +31,9 @@ class ModeIn(BaseModel):
 
 
 class GamesWifiIn(BaseModel):
-    ssid: str
-    password: str
+    ssid: str | None = None
+    password: str | None = None
+    band: str | None = None      # "5" oder "2.4"
 
 
 def _snapshot() -> dict:
@@ -50,6 +51,7 @@ def _snapshot() -> dict:
         "since": since["value"] if since else "",
         "games_port": mode_mod.GAMES_PORT,
         "games_wifi": {"ssid": wifi["ssid"], "password": wifi["password"], "ip": wifi["ip"],
+                       "band": wifi["band"], "bands": mode_mod.BANDS,
                        "qr_text": mode_mod.wifi_qr_text(wifi["ssid"], wifi["password"])},
         # Zustand laut Netzwerkdienst: active, band, channel, clients, fallback, error
         "games_network": games_net,
@@ -82,11 +84,23 @@ def set_mode(payload: ModeIn):
 
 @router.post("/games-wifi")
 def set_games_wifi(payload: GamesWifiIn):
-    ssid, password = payload.ssid.strip(), payload.password
+    """Name/Passwort und/oder Band des Spiele-WLANs. Laeuft der Spiele-Modus, stellt der
+    Netzwerkdienst sofort um (die Handys muessen sich dann neu verbinden)."""
+    if payload.band is not None and payload.band not in mode_mod.BANDS:
+        raise HTTPException(status_code=400, detail="Band: 5 oder 2.4.")
     with db_cursor() as (conn, cur):
-        row = cur.execute("SELECT value FROM app_state WHERE key='ap_ssid'").fetchone()
-        err = mode_mod.validate_games_wifi(ssid, password, row["value"] if row else "wage-net")
-        if err:
-            raise HTTPException(status_code=400, detail=err)
-        mode_mod._write(conn, {mode_mod.K_GAMES_SSID: ssid, mode_mod.K_GAMES_PASSWORD: password})
+        current = mode_mod.games_wifi(conn)
+        values: dict[str, str] = {}
+        if payload.ssid is not None or payload.password is not None:
+            ssid = (payload.ssid if payload.ssid is not None else current["ssid"]).strip()
+            password = payload.password if payload.password is not None else current["password"]
+            row = cur.execute("SELECT value FROM app_state WHERE key='ap_ssid'").fetchone()
+            err = mode_mod.validate_games_wifi(ssid, password, row["value"] if row else "wage-net")
+            if err:
+                raise HTTPException(status_code=400, detail=err)
+            values.update({mode_mod.K_GAMES_SSID: ssid, mode_mod.K_GAMES_PASSWORD: password})
+        if payload.band is not None:
+            values[mode_mod.K_GAMES_BAND] = payload.band
+        if values:
+            mode_mod._write(conn, values)
     return _snapshot()

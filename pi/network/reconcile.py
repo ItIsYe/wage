@@ -315,8 +315,8 @@ class Reconciler:
         session = g.get("session")
         status = {"wanted": True, "active": False, "ssid": g["ssid"], "ip": g["ip"], "adapter": stick.name,
                   "fallback": False, "error": None, "clients": 0}
-        caps = None
-        if ctx.state.get("games_band") == f"{session}:bg":
+        # Gewuenscht 2,4 GHz, oder 5 GHz hat in diesem Spiele-Modus schon nicht geklappt: gleich 2,4 GHz
+        if g.get("band") == "2.4" or ctx.state.get("games_band") == f"{session}:bg":
             plan = [("bg", None)]
         else:
             caps = self.nm.phy_caps(stick.name)
@@ -327,10 +327,12 @@ class Reconciler:
 
         path = self.paths.conn_dir / GAMES_FILE
         current = _read(path)
-        for band, ch in attempts:
-            profile = games_ap_profile(g["ssid"], g["password"], g["ip"], stick, band, ch)
-            if current == profile.text and self._games_active(stick):
-                return self._games_clients(status, stick, band, ch)
+        # Laeuft schon mit dem gewuenschten (ersten) Plan? Nur der zaehlt: sonst bliebe nach dem
+        # Zurueckschalten auf 5 GHz das alte 2,4-GHz-Netz stehen
+        band, ch = attempts[0]
+        profile = games_ap_profile(g["ssid"], g["password"], g["ip"], stick, band, ch)
+        if current == profile.text and self._games_active(stick):
+            return self._games_clients(status, stick, band, ch)
         # Laeuft nicht oder mit anderen Daten (z.B. neues Passwort): (neu) aufsetzen
         last_error = ""
         for i, (band, ch) in enumerate(attempts):

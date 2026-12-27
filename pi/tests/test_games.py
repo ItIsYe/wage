@@ -68,6 +68,10 @@ def test_mode_api_and_guards(client, monkeypatch):
     assert client.post("/api/v1/mode/games-wifi", json={"ssid": "wage-net", "password": "12345678"}).status_code == 400
     r = client.post("/api/v1/mode/games-wifi", json={"ssid": "Party", "password": "partypass"}).json()
     assert r["games_wifi"]["ssid"] == "Party" and r["games_wifi"]["qr_text"] == "WIFI:T:WPA;S:Party;P:partypass;;"
+    assert r["games_wifi"]["band"] == "5"                                   # Standard 5 GHz
+    r = client.post("/api/v1/mode/games-wifi", json={"band": "2.4"}).json()
+    assert r["games_wifi"]["band"] == "2.4" and r["games_wifi"]["ssid"] == "Party"   # Rest bleibt
+    assert client.post("/api/v1/mode/games-wifi", json={"band": "6"}).status_code == 400
     client.post("/api/v1/mode", json={"mode": "scale"})
     assert client.post(f"{base}/wifi/{n}/connect").status_code == 200
     assert client.get("/games").status_code == 200

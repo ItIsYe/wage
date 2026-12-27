@@ -32,6 +32,13 @@
       <input id="games-password" maxlength="63" autocomplete="off">
     </div>
   </div>
+  <div style="margin-top:12px">
+    <label>Band</label>
+    <div class="mode-group">
+      <label class="mode-label"><input type="radio" name="games-band" value="5" onchange="saveGamesBand(this.value)"> 5 GHz (empfohlen – stört die Waage nicht)</label>
+      <label class="mode-label"><input type="radio" name="games-band" value="2.4" onchange="saveGamesBand(this.value)"> 2,4 GHz (für ältere Handys)</label>
+    </div>
+  </div>
   <button onclick="saveGamesWifi()" class="btn-secondary" style="margin-top:10px">Speichern</button>
   <div id="games-wifi-msg" class="msg"></div>
 </div>
