@@ -733,3 +733,123 @@ def test_draw_strokes_reach_screen_live(games):
         while ev["kind"] != "stroke":
             ev = _recv(host, "game_event")["event"]
         assert ev == {"kind": "stroke", "id": 7, "p": [1, 2, 3, 4], "start": True, "c": 1, "w": 0}
+
+
+# --- LEDs und OLED im Spiele-Modus ------------------------------------------------------------
+def test_light_for_phases():
+    from games.lights import light_for, same
+    assert light_for("", None, 100) == {"effect": "lobby"}
+    cd = light_for("quiz", {"phase": "question", "remaining_ms": 12000, "duration_ms": 20000}, 100)
+    assert cd == {"effect": "countdown", "end": 112.0, "duration": 20.0}
+    assert same(cd, light_for("quiz", {"phase": "question", "remaining_ms": 11800, "duration_ms": 20000}, 100))
+    assert not same(cd, light_for("quiz", {"phase": "question", "remaining_ms": 20000, "duration_ms": 20000}, 100))
+    a = light_for("quiz", {"phase": "reveal", "index": 1}, 100)
+    b = light_for("quiz", {"phase": "reveal", "index": 2}, 100)
+    assert a["effect"] == "flash" and not same(a, b)
+    assert light_for("wheel", {"phase": "spin", "spin_ms": 5000}, 100) == {"effect": "spin", "until": 105.0}
+    assert light_for("scale_duel", {"phase": "turn"}, 100) == {"effect": "scale"}
+    assert light_for("slf", {"phase": "review"}, 100) == {"effect": "game"}
+    assert light_for("ships", {"phase": "final"}, 100) == {"effect": "party"}
+
+
+def test_led_game_frames():
+    from leds.game_lights import GameLightState, current_light, frame, strip_frame
+    n = 40
+    for light in ({"effect": "lobby"}, {"effect": "game"}, {"effect": "scale"}, {"effect": "party"},
+                  {"effect": "spin", "until": 200}, {"effect": "unbekannt"}, None):
+        px = frame(light, n, 100.0)
+        assert len(px) == n and all(len(p) == 3 and all(0 <= c <= 255 for c in p) for p in px)
+    # Countdown: Balken wird kuerzer, Farbe gruen -> rot
+    full = frame({"effect": "countdown", "end": 120, "duration": 20}, n, 100.0)
+    half = frame({"effect": "countdown", "end": 110, "duration": 20}, n, 100.0)
+    lit = lambda px: sum(1 for p in px if max(p) > 40)
+    assert lit(full) == n and lit(half) == n // 2
+    assert full[0][1] > full[0][0]                       # gruen
+    late = frame({"effect": "countdown", "end": 100.5, "duration": 20}, n, 100.0)
+    assert late[0][0] > late[0][1]                       # rot
+    # jeder Streifen bekommt seinen eigenen Balken
+    per = strip_frame({"effect": "countdown", "end": 110, "duration": 20}, [10, 10], 100.0)
+    assert lit(per[:10]) == 5 and lit(per[10:]) == 5
+    # Blitz: einmal pro neuem Schluessel, dann ruhig
+    st = GameLightState()
+    fl = {"effect": "flash", "key": "reveal:1", "at": 1}
+    assert st.frame(fl, [n], 100.0)[0] == (255, 255, 255)
+    assert max(st.frame(fl, [n], 102.0)[0]) < 255
+    assert st.frame({**fl, "key": "reveal:2"}, [n], 103.0)[0] == (255, 255, 255)
+    # Zustand aus app_state: nur im Spiele-Modus, alte Runde zaehlt nicht
+    from datetime import datetime, timezone
+    boot = mode_mod.current_boot_id()
+    now = time.time()
+    since = datetime.fromtimestamp(now - 30, timezone.utc).isoformat()
+    vals = {"pi_mode": "games", "pi_mode_boot": boot, "pi_mode_since": since,
+            "games_light": json.dumps({"effect": "party", "at": now - 5})}
+    assert current_light({**vals, "pi_mode": "scale"}, now) is None
+    assert current_light(vals, now)["effect"] == "party"
+    assert current_light({**vals, "games_light": json.dumps({"effect": "party", "at": now - 300})}, now) == {"effect": "lobby"}
+    assert current_light({**vals, "games_light": "kaputt"}, now) == {"effect": "lobby"}
+
+
+def test_oled_games_screen():
+    pytest.importorskip("PIL")
+    from PIL import Image, ImageDraw, ImageFont
+    from oled import games_screen as gs
+    join = {"code": "ABCD", "url": "http://192.168.60.1:8001/?code=ABCD", "url_short": "192.168.60.1:8001",
+            "ssid": "Wage-Spiele", "password": "12345678", "wifi_active": True,
+            "wifi_qr": "WIFI:T:WPA;S:Wage-Spiele;P:12345678;;"}
+    assert gs.pages(join) == ["wifi", "url", "text"]
+    assert gs.pages({**join, "wifi_active": False}) == ["url", "text"]
+    assert gs.pages({}) == ["wait"]
+    seen = []
+    def make_qr(text):
+        seen.append(text)
+        return Image.new("1", (58, 58), 255)
+    for t in (0, 4, 8):
+        img = gs.render(Image, ImageDraw, ImageFont, (128, 64), join, t, make_qr)
+        assert img.size == (128, 64) and img.getbbox() is not None
+    assert seen == [join["wifi_qr"], join["url"]]
+    assert gs.render(Image, ImageDraw, ImageFont, (128, 64), {}, 0, make_qr).getbbox() is not None
+    # Daten aus app_state
+    from datetime import datetime, timezone
+    boot = mode_mod.current_boot_id()
+    since = datetime.fromtimestamp(time.time() - 30, timezone.utc).isoformat()
+    vals = {"pi_mode": "games", "pi_mode_boot": boot, "pi_mode_since": since,
+            "games_join": json.dumps({**join, "at": time.time() - 3})}
+    assert gs.current_join(vals)["code"] == "ABCD"
+    assert gs.current_join({**vals, "pi_mode": "scale"}) is None
+    assert gs.current_join({**vals, "games_join": json.dumps({**join, "at": time.time() - 600})}) == {}
+
+
+def test_service_publishes_light_and_join(games):
+    gc, service = games
+    from backend.database import get_connection
+
+    def state(key):
+        conn = get_connection()
+        try:
+            row = conn.execute("SELECT value FROM app_state WHERE key=?", (key,)).fetchone()
+        finally:
+            conn.close()
+        return json.loads(row["value"]) if row else None
+
+    code = service.hub.room.code
+    for _ in range(100):
+        if (state("games_join") or {}).get("code") == code and (state("games_light") or {}).get("effect"):
+            break
+        time.sleep(0.02)
+    j = state("games_join")
+    assert j["code"] == code and j["url"].endswith(f"?code={code}") and j["ssid"] and j["password"]
+    assert state("games_light")["effect"] == "lobby"
+    t1 = gc.post("/api/join", json={"code": code, "name": "Anna"}).json()["token"]
+    with gc.websocket_connect("/ws/host") as host, gc.websocket_connect(f"/ws/play?token={t1}") as p1:
+        _recv(p1, "state")
+        st = _recv(host, "state")
+        while not any(p["connected"] for p in st["room"]["players"]):
+            st = _recv(host, "state")
+        host.send_text(json.dumps({"action": "start_game", "game": "quiz", "options": {}}))
+        _wait_phase(host, "question")
+        for _ in range(100):
+            if state("games_light")["effect"] == "countdown":
+                break
+            time.sleep(0.02)
+        light = state("games_light")
+        assert light["effect"] == "countdown" and light["end"] > time.time() and light["duration"] > 0

@@ -1,0 +1,166 @@
+"""LED-Effekte im Spiele-Modus: frame() liefert die Farben aller Pixel fuer einen Zeitpunkt.
+
+Reine Rechnung ohne Hardware (testbar); led_service.py setzt die Pixel. Lichtzustaende kommen vom Spieldienst
+(app_state "games_light", siehe games/lights.py):
+  lobby      lila-tuerkiser Verlauf, der langsam wandert
+  game       ruhiges lila Atmen (z.B. waehrend der Auswertung)
+  countdown  Balken ueber alle Streifen, der mit der Zeit kuerzer wird: gruen -> gelb -> rot, am Ende blinkend
+  flash      kurzer weisser Blitz bei Aufloesung/Ergebnis, danach wie "game"
+  spin       schnelles Lauflicht, solange das Gluecksrad dreht
+  scale      tuerkises Pulsieren: jemand muss an die Waage
+  party      bunte Funken zum Endstand
+"""
+from __future__ import annotations
+
+import math
+
+FLASH_SECONDS = 1.2
+HURRY_SECONDS = 5.0
+
+
+def _scale(c: tuple, f: float) -> tuple:
+    f = max(0.0, min(1.0, f))
+    return (int(c[0] * f), int(c[1] * f), int(c[2] * f))
+
+
+def _mix(a: tuple, b: tuple, t: float) -> tuple:
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def _hash(i: int, k: int) -> float:
+    x = (i * 374761393 + k * 668265263) & 0xFFFFFFFF
+    x = (x ^ (x >> 13)) * 1274126177 & 0xFFFFFFFF
+    return (x & 0xFFFF) / 0xFFFF
+
+
+PURPLE, CYAN, WHITE = (140, 0, 255), (0, 190, 255), (255, 255, 255)
+
+
+def _lobby(n: int, now: float) -> list[tuple]:
+    out = []
+    for i in range(n):
+        t = (math.sin((i / max(n, 1)) * 2 * math.pi * 2 - now * 0.8) + 1) / 2
+        out.append(_scale(_mix(PURPLE, CYAN, t), 0.7))
+    return out
+
+
+def _breathe(n: int, now: float, color: tuple, speed: float = 1.2, low: float = 0.25) -> list[tuple]:
+    f = low + (1 - low) * (math.sin(now * speed) + 1) / 2
+    return [_scale(color, f)] * n
+
+
+def _countdown(n: int, now: float, light: dict) -> list[tuple]:
+    duration = max(0.1, float(light.get("duration", 1)))
+    left = max(0.0, float(light.get("end", now)) - now)
+    frac = min(1.0, left / duration)
+    if frac > 0.5:
+        color = _mix((255, 200, 0), (0, 220, 60), (frac - 0.5) * 2)
+    else:
+        color = _mix((255, 0, 0), (255, 200, 0), frac * 2)
+    if 0 < left <= HURRY_SECONDS and int(now * 4) % 2:
+        color = _scale(color, 0.35)                       # die letzten Sekunden blinken
+    lit = int(round(frac * n))
+    dim = _scale(color, 0.06)
+    return [color if i < lit else dim for i in range(n)]
+
+
+SPIN_HEADS = 4
+SPIN_DECEL = 15.0      # Lauflicht bremst wie ein Gluecksrad: Tempo ~ Restzeit, bei 5 s Drehzeit anfangs 150 Pixel/s
+SPIN_TAIL = 24
+SPIN_COLORS = ((255, 40, 40), (255, 200, 0), (0, 220, 80), (40, 120, 255))
+
+
+def _spin(n: int, now: float, until: float) -> list[tuple]:
+    n = max(n, 1)
+    left = max(0.0, until - now)
+    head0 = -SPIN_DECEL * left * left
+    out = [(0, 0, 0)] * n
+    for h in range(SPIN_HEADS):
+        head = int(head0 + h * n / SPIN_HEADS) % n
+        color = SPIN_COLORS[h % len(SPIN_COLORS)]
+        for d in range(min(SPIN_TAIL, n)):
+            i = (head - d) % n
+            c = _scale(color, 1 - d / SPIN_TAIL)
+            if sum(c) > sum(out[i]):
+                out[i] = c
+    return out
+
+
+def _party(n: int, now: float) -> list[tuple]:
+    k = int(now * 10)
+    out = []
+    for i in range(n):
+        r = _hash(i, k)
+        if r > 0.86:
+            h = _hash(i, k + 7)
+            out.append((int(255 * h), int(255 * (1 - h)), int(255 * _hash(i, k + 13))))
+        else:
+            out.append((0, 0, 0))
+    return out
+
+
+def frame(light: dict | None, n: int, now: float, flash_started: float | None = None) -> list[tuple]:
+    effect = (light or {}).get("effect", "lobby")
+    if effect == "countdown":
+        return _countdown(n, now, light)
+    if effect == "spin" and now < float(light.get("until", 0)):
+        return _spin(n, now, float(light["until"]))
+    if effect in ("scale", "spin"):
+        return _breathe(n, now, CYAN, speed=3.0, low=0.15)
+    if effect == "party":
+        return _party(n, now)
+    if effect == "flash" and flash_started is not None and now - flash_started < FLASH_SECONDS:
+        return [_scale(WHITE, 1 - (now - flash_started) / FLASH_SECONDS)] * n
+    if effect in ("flash", "game"):
+        return _breathe(n, now, PURPLE)
+    if effect == "off":
+        return [(0, 0, 0)] * n
+    return _lobby(n, now)
+
+
+def strip_frame(light: dict | None, sizes: list[int], now: float, flash_started: float | None = None) -> list[tuple]:
+    """Wie frame(), aber der Countdown-Balken laeuft auf jedem Streifen fuer sich (alle gleich lang)."""
+    if (light or {}).get("effect") == "countdown" and len(sizes) > 1:
+        out: list[tuple] = []
+        for size in sizes:
+            out.extend(_countdown(size, now, light))
+        return out
+    return frame(light, sum(sizes), now, flash_started)
+
+
+def current_light(values: dict, now: float) -> dict | None:
+    """Lichtzustand aus app_state-Werten; None ausserhalb des Spiele-Modus.
+
+    Ein Zustand aus einer frueheren Spiele-Runde (vor pi_mode_since) zaehlt nicht: dann Lobby-Licht."""
+    import json
+
+    from common.mode import K_MODE_SINCE, MODE_GAMES, effective_mode
+    from common.runtime import seconds_since
+
+    if effective_mode(values) != MODE_GAMES:
+        return None
+    try:
+        light = json.loads(values.get("games_light") or "{}")
+    except ValueError:
+        light = {}
+    if not isinstance(light, dict) or not light.get("effect"):
+        return {"effect": "lobby"}
+    age = seconds_since(values.get(K_MODE_SINCE))
+    if age is not None and float(light.get("at", 0)) < now - age - 2:
+        return {"effect": "lobby"}
+    return light
+
+
+class GameLightState:
+    """Merkt sich, wann ein Blitz begonnen hat (jeder neue "flash"-Schluessel blitzt einmal)."""
+
+    def __init__(self):
+        self.flash_key = None
+        self.flash_started = None
+
+    def frame(self, light: dict, sizes: list[int], now: float) -> list[tuple]:
+        if light.get("effect") == "flash":
+            key = (light.get("key"), light.get("at"))
+            if key != self.flash_key:
+                self.flash_key, self.flash_started = key, now
+        return strip_frame(light, sizes, now, self.flash_started)

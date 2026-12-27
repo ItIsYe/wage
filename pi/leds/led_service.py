@@ -38,7 +38,8 @@ def _get_hw_config() -> dict:
         with sqlite3.connect(DB) as c:
             rows = c.execute(
                 "SELECT key, value FROM app_state WHERE key IN "
-                "('pi_led_count','pi_led_brightness','pi_led_strip_count','pi_led_strip_pixels','pi_led_strip_sizes','power_save_after_minutes','last_run_received_at','last_activity_at','led_brightness_rainbow','led_brightness_pulse_offline','led_brightness_wave','led_brightness_power_save','led_brightness_boot','led_brightness_error','pi_led_max_current_ma')"
+                "('pi_led_count','pi_led_brightness','pi_led_strip_count','pi_led_strip_pixels','pi_led_strip_sizes','power_save_after_minutes','last_run_received_at','last_activity_at','led_brightness_rainbow','led_brightness_pulse_offline','led_brightness_wave','led_brightness_power_save','led_brightness_boot','led_brightness_error','led_brightness_games','pi_led_max_current_ma',"
+                "'pi_mode','pi_mode_boot','pi_mode_since','games_light')"
             ).fetchall()
         _hw_config_cache = {r[0]: r[1] for r in rows}
     except Exception:
@@ -89,9 +90,20 @@ _service_start = time.time()
 STARTUP_GRACE_SECONDS = 120
 
 
+def _games_light() -> dict | None:
+    """Lichtzustand im Spiele-Modus (vom Spieldienst), sonst None."""
+    try:
+        from game_lights import current_light
+        return current_light(_get_hw_config(), time.time())
+    except Exception:
+        return None
+
+
 def _is_power_save() -> bool:
     if time.time() - _service_start < STARTUP_GRACE_SECONDS:
         return False
+    if _games_light() is not None:
+        return False  # Spiele-Modus: LEDs bleiben an (wie der Bildschirm)
     try:
         hw = _get_hw_config()
         minutes = int(hw.get("power_save_after_minutes", "1"))
@@ -310,6 +322,8 @@ if __name__ == "__main__":
     twinkle_state = None
     rainbow_state = RainbowState()
     pulse_offline_state = PulseState(lambda b: (b, b, 0))     # reines Gelb
+    from game_lights import GameLightState
+    game_light_state = GameLightState()
     db_errors = 0
 
     install_stop_handler()
@@ -375,7 +389,8 @@ if __name__ == "__main__":
                     current_status = "running:blue" if not s["last_seen"] else ("running:green" if online else "running:yellow")
 
                     new_run_id = s["last_run_id"]
-                    if last_run_id is not None and new_run_id and new_run_id != last_run_id:
+                    # Im Spiele-Modus zeigt das Spiel selbst das Ergebnis an (keine blockierende Welle)
+                    if last_run_id is not None and new_run_id and new_run_id != last_run_id and _games_light() is None:
                         blink_until = now + 5.0
                         if strip and Color:
                             green_wave(strip, Color, _get_strip_config())
@@ -400,6 +415,7 @@ if __name__ == "__main__":
                 try:
                     total = strip.numPixels()
                     power_save = _is_power_save()
+                    status_shown = None
                     if power_save and now >= blink_until:
                         if twinkle_state is None or twinkle_state.n != total:
                             from twinkle import TwinkleState
@@ -412,13 +428,22 @@ if __name__ == "__main__":
                     elif status == "error:red":
                         apply_brightness(strip, _get_led_brightness())
                         fill(strip, Color(_get_led_brightness_for("led_brightness_error", 100), 0, 0))
+                    elif (game_light := _games_light()) is not None:
+                        apply_brightness(strip, _get_led_brightness_for("led_brightness_games", 90))
+                        sizes = _get_strip_config()
+                        for i, (r, g, b) in enumerate(game_light_state.frame(game_light, sizes, time.time())[:total]):
+                            strip.setPixelColor(i, Color(r, g, b))
+                        strip.show()
+                        status_shown = f"games:{game_light.get('effect', 'lobby')}"
                     elif not online:
                         apply_brightness(strip, _get_led_brightness())
                         pulse_tick(strip, Color, pulse_offline_state, total, _get_led_brightness_for("led_brightness_pulse_offline", 60))
                     else:
                         apply_brightness(strip, _get_led_brightness_for("led_brightness_rainbow", 80))
                         rainbow_tick(strip, Color, rainbow_state, total)
-                    if not power_save or now < blink_until:
+                    if status_shown:
+                        set_state("led_status", status_shown)
+                    elif not power_save or now < blink_until:
                         set_state("led_status", status)
                 except Exception as exc:
                     set_state("led_status", f"degraded:{type(exc).__name__}")

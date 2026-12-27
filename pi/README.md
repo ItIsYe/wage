@@ -202,6 +202,15 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
     Gesamtwertung), zeigt die Zeit und ob es eine neue Bestzeit ist. Keine Spielpunkte.
   - **Waagen-Duell**: zwei Spieler messen nacheinander, der Schnellere bekommt 500 Punkte (gleich schnell je 200).
     Wer nicht kommt, kann übersprungen werden.
+- **LEDs im Spiele-Modus** (Helligkeit „Spiele“ unter **Konfiguration → 3) LED-Konfiguration**): Lobby lila-türkiser
+  Verlauf; läuft die Zeit (Frage, Zug, Malen, Schreiben), zeigt jeder Streifen einen Balken, der kürzer wird
+  (grün → gelb → rot, die letzten 5 s blinkend); kurzer weißer Blitz bei Auflösung/Rundenende; Glücksrad =
+  bremsendes Lauflicht; türkises Pulsieren = jemand muss an die Waage; bunte Funken zum Endstand. Die grüne Welle
+  nach einem Lauf entfällt im Spiele-Modus (das Spiel zeigt das Ergebnis). Sternenhimmel/Power-Save gibt es dann nicht.
+- **OLED im Spiele-Modus**: wechselt alle 4 s zwischen QR-Code Spiele-WLAN (mit Name und Passwort), QR-Code
+  Spielseite mit Raumcode und einer Textseite mit großem Raumcode und Adresse. Bleibt an, solange der Modus läuft.
+- Der Spieldienst schreibt dafür `games_light` und `games_join` in `app_state`; LED- und OLED-Dienst lesen sie
+  (`pi/games/lights.py`, `pi/leds/game_lights.py`, `pi/oled/games_screen.py`).
 
 ## LED-Status
 
@@ -214,9 +223,10 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
 | Sternenhimmel (bunt, 25–45 % der Pixel, sanftes Fading) | Power-Save Modus |
 | Rot | Fehler (API/DB) |
 | Rot blinkend | Schwerer Fehler |
+| Lila/türkis, Balken, Lauflicht, Funken | Spiele-Modus (siehe [Spiele](#spiele-minispiele)) |
 
 Helligkeiten konfigurierbar unter **Konfiguration → 3) LED-Konfiguration**:
-- **Regenbogen, Grüne Welle, Boot:** legen die Helligkeit des Streifens (0–255) für das jeweilige Muster direkt fest.
+- **Regenbogen, Grüne Welle, Boot, Spiele:** legen die Helligkeit des Streifens (0–255) für das jeweilige Muster direkt fest.
 - **Gelb pulsend, Sternenhimmel, Fehler:** Farbwert des Musters, wirkt zusätzlich zur globalen Helligkeit (**Konfiguration → 4) Pi Hardware**).
 
 ## Pi-Desktop und Dienste

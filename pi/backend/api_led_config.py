@@ -22,6 +22,7 @@ LED_DEFAULTS = {
     "led_brightness_power_save": "12",
     "led_brightness_boot": "40",
     "led_brightness_error": "100",
+    "led_brightness_games": "90",
     "pi_led_max_current_ma": "1200",
 }
 LED_KEYS = list(LED_DEFAULTS)
@@ -37,6 +38,7 @@ class LedConfig(BaseModel):
     led_brightness_power_save: int = Field(ge=0, le=255)
     led_brightness_boot: int = Field(ge=0, le=255)
     led_brightness_error: int = Field(ge=0, le=255)
+    led_brightness_games: Optional[int] = Field(default=None, ge=0, le=255)   # Spiele-Modus
     # Optional, damit ältere Seiten ohne dieses Feld weiter speichern können
     pi_led_max_current_ma: Optional[int] = Field(default=None, ge=0, le=10000)
 

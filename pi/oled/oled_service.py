@@ -18,7 +18,8 @@ def _get_hw_config() -> dict:
     try:
         with sqlite3.connect(DB) as c:
             rows = c.execute(
-                "SELECT key, value FROM app_state WHERE key IN ('pi_oled_rotation','pi_oled_driver','power_save_after_minutes','last_run_received_at','last_activity_at')"
+                "SELECT key, value FROM app_state WHERE key IN ('pi_oled_rotation','pi_oled_driver','power_save_after_minutes','last_run_received_at','last_activity_at',"
+                "'pi_mode','pi_mode_boot','pi_mode_since','games_join')"
             ).fetchall()
             return {r[0]: r[1] for r in rows}
     except Exception:
@@ -29,11 +30,22 @@ _service_start = time.time()
 STARTUP_GRACE_SECONDS = 120
 
 
+def _games_join(hw: dict) -> dict | None:
+    """Beitrittsdaten im Spiele-Modus, sonst None."""
+    try:
+        from games_screen import current_join
+        return current_join(hw)
+    except Exception:
+        return None
+
+
 def _is_power_save() -> bool:
     if time.time() - _service_start < STARTUP_GRACE_SECONDS:
         return False
     try:
         hw = _get_hw_config()
+        if _games_join(hw) is not None:
+            return False  # Spiele-Modus: Raumcode bleibt sichtbar (wie der Bildschirm)
         minutes = int(hw.get("power_save_after_minutes", "1"))
         if minutes == 0:
             return False
@@ -149,7 +161,8 @@ def show_stop_screen(dev, Image, ImageDraw) -> None:
 if __name__ == "__main__":
     set_status("starting")
     dev = None
-    Image = ImageDraw = qrcode = None
+    Image = ImageDraw = ImageFont = qrcode = None
+    games_qr: dict = {}
     driver = "unknown"
     qr_cache_url = None
     qr_cache_img = None
@@ -162,7 +175,7 @@ if __name__ == "__main__":
             if dev is None and now - last_try >= REINIT_SECONDS:
                 last_try = now
                 try:
-                    from PIL import Image, ImageDraw
+                    from PIL import Image, ImageDraw, ImageFont
                     from luma.core.interface.serial import i2c
                     from luma.oled.device import sh1106, ssd1306
                     try:
@@ -195,6 +208,27 @@ if __name__ == "__main__":
                     continue
                 else:
                     dev.show()
+
+                join = _games_join(_get_hw_config())
+                if join is not None:
+                    # Spiele-Modus: Raumcode, WLAN und QR-Codes statt Waagen-Status
+                    def make_qr(text: str):
+                        if qrcode is None or min(dev.size) < 64 or not text:
+                            return None
+                        if text not in games_qr:
+                            if len(games_qr) > 8:
+                                games_qr.clear()
+                            q = qrcode.QRCode(border=1, box_size=2)
+                            q.add_data(text)
+                            q.make(fit=True)
+                            games_qr[text] = q.make_image(fill_color="black", back_color="white").convert("1")
+                        return games_qr[text]
+
+                    from games_screen import render as render_games
+                    dev.display(render_games(Image, ImageDraw, ImageFont, dev.size, join, now, make_qr))
+                    set_status(f"games:{driver}")
+                    time.sleep(1)
+                    continue
 
                 s = get_runtime_status()
                 img = Image.new("1", dev.size)

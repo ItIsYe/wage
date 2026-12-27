@@ -30,6 +30,7 @@ from backend.database import get_connection, utc_now_iso
 
 from . import catalog
 from .engine import Game
+from .lights import light_for, same as same_light
 from .rooms import JoinError, Room
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -107,6 +108,16 @@ def join_info(code: str) -> dict:
     }
 
 
+def write_state(values: dict[str, str]) -> None:
+    conn = get_connection()
+    try:
+        with conn:
+            conn.executemany("INSERT INTO app_state(key, value) VALUES(?, ?) "
+                             "ON CONFLICT(key) DO UPDATE SET value=excluded.value", list(values.items()))
+    finally:
+        conn.close()
+
+
 def scale_ap_network() -> ipaddress.IPv4Network | None:
     ap_ip = _db_values(("ap_ip",)).get("ap_ip") or "192.168.50.1"
     try:
@@ -137,6 +148,7 @@ class Hub:
         self.lock = asyncio.Lock()
         self.mode = mode_mod.MODE_SCALE
         self.join: dict = {}
+        self.light: dict | None = None      # zuletzt fuer die LEDs veroeffentlicht
 
     # Versand
     async def _send(self, ws: WebSocket, msg: dict) -> None:
@@ -233,17 +245,50 @@ class Hub:
             await self._send(ws, self.host_state())
         for pid, ws in list(self.sockets.items()):
             await self._send(ws, self.player_state(pid))
+        await self.publish_light()
+
+    async def publish_light(self) -> None:
+        """Lichtzustand fuer die LED-Streifen (nur bei Aenderung in die Datenbank)."""
+        if self.mode != mode_mod.MODE_GAMES:
+            return
+        now = time.time()
+        view = self.game.host_view(time.monotonic()) if self.game else None
+        light = light_for(self.game_id if self.game else "", view, now)
+        if same_light(self.light, light):
+            return
+        light["at"] = round(now, 2)
+        self.light = light
+        try:
+            await asyncio.to_thread(write_state, {"games_light": json.dumps(light)})
+        except Exception as e:
+            print(f"games light: {e}", flush=True)
+
+    async def publish_join(self) -> None:
+        """Raumcode und Beitrittsdaten fuer das OLED."""
+        if not self.room:
+            return
+        j = self.join or {}
+        w = j.get("wifi") or {}
+        data = {"code": self.room.code, "url": j.get("url", ""), "url_short": j.get("url_short", ""),
+                "ssid": w.get("ssid", ""), "password": w.get("password", ""), "wifi_active": bool(w.get("active")),
+                "wifi_qr": w.get("qr_text", ""), "at": round(time.time(), 2)}
+        try:
+            await asyncio.to_thread(write_state, {"games_join": json.dumps(data, ensure_ascii=False)})
+        except Exception as e:
+            print(f"games join: {e}", flush=True)
 
     # Raum
     async def open_room(self) -> None:
         async with self.lock:
             old = self.room
             self.room = Room()
+            self.light = None               # neue Runde: Licht neu veroeffentlichen
             if self.game:
                 await asyncio.to_thread(self.game.finish)
             self.game, self.game_id = None, ""
             sockets, self.sockets = self.sockets, {}
             self.join = await asyncio.to_thread(join_info, self.room.code)
+        await self.publish_join()
         if old:
             for ws in sockets.values():
                 await self._send(ws, {"type": "closed", "message": "Neue Runde – bitte mit dem neuen Code beitreten."})
@@ -291,6 +336,7 @@ class Hub:
                     info = await asyncio.to_thread(join_info, self.room.code)
                     if info != self.join:
                         self.join = info
+                        await self.publish_join()
                         await self.broadcast()
                 if self.room and self.room.connected_count() and time.monotonic() - last_activity >= ACTIVITY_SECONDS:
                     last_activity = time.monotonic()
