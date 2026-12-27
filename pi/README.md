@@ -183,6 +183,17 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
 - **4 gewinnt / Tic-Tac-Toe**: zwei Spieler am Handy (vor dem Start auswählen, sonst zufällig), alle anderen
   schauen am Bildschirm zu. 1 Runde oder Best of 3, wer anfängt wechselt. 30 s pro Zug, danach Zufallszug.
   Punkte: Rundensieg 500, Unentschieden je 200, Sieger des Duells +500.
+- **Stadt-Land-Fluss**: Buchstabe auf dem Bildschirm, alle schreiben am Handy (Kategorien klassisch oder Party,
+  3/5/8 Runden, 60/90/120 s). Wer alles ausgefüllt hat, ruft „Stopp“ → noch 10 s für alle. Danach prüft die
+  Spielleitung am Bildschirm je Kategorie (antippen = gültig/ungültig; falscher Anfangsbuchstabe ist automatisch
+  ungültig). Punkte: einzige gültige Antwort 20, einmalige 10, doppelte 5.
+- **Montagsmaler**: Einer wählt aus 3 Wörtern und malt am Handy, das Bild erscheint live auf dem Bildschirm, die
+  anderen raten am Handy (Groß/Klein, Umlaute und ein Tippfehler werden verziehen; „knapp daneben“ sieht nur der
+  Ratende). Buchstaben-Hinweise bei halber und Dreiviertel-Zeit. Punkte: Rater 100 + bis zu 300 fürs Tempo,
+  Maler 50 je richtigem Rater. Wortliste: `pi/games/data/montagsmaler_de.json`.
+- **Schiffe versenken**: Duell zu zweit (8×8 schnell oder 10×10 klassisch). Flotte am Handy zufällig aufstellen
+  („Neu würfeln“, dann „Bereit“), Treffer = nochmal schießen, 30 s pro Schuss. Der Bildschirm zeigt nur Schüsse und
+  versenkte Schiffe, erst am Ende die ganze Flotte. Sieger 1000 Punkte.
 - **Kombi-Spiele mit der Waage** (Pi ist Waage und Spielleiter): Vor dem ersten Kombi-Spiel wählt jeder am Handy
   seine Person der Waage oder legt sich neu an – gilt für den ganzen Abend. Das Spiel stellt die Person an der
   Waage ein und wartet auf ihren nächsten Lauf (Status „ok“); der Lauf landet ganz normal in Läufen und

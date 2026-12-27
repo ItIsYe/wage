@@ -557,3 +557,179 @@ def test_wheel_through_service_with_real_runs(games, client, monkeypatch):
         while st["game_id"]:
             st = _recv(host, "state")
     assert client.get("/api/v1/persons").json()["active_person_id"] == before
+
+
+# --- Stadt-Land-Fluss ---------------------------------------------------------------------------
+def test_slf_scoring_stop_and_review():
+    import random
+    from games.slf import STOP_SECONDS, StadtLandFluss, starts_with
+    assert starts_with("Ägypten", "A") and starts_with(" oslo", "O") and not starts_with("", "A")
+    r, (a, b, c) = _quiz_room()
+    g = StadtLandFluss(r, {"rounds": 3, "seconds": 60, "categories": "classic"}, now=0.0, rng=random.Random(1))
+    g.letter = "B"                                          # fuer den Test festlegen
+    assert g.phase == "write" and len(g.categories) == 6
+    assert g.on_player(a.id, {"answers": ["Berlin", "Belgien", "", "", "", ""]}, 1)
+    assert not g.on_player(a.id, {"answers": ["Berlin", "Belgien", "", "", "", ""]}, 2)   # nichts Neues
+    assert not g.on_player(a.id, {"stop": True}, 3)          # noch nicht alles ausgefuellt
+    g.on_player(a.id, {"answers": ["Berlin", "Belgien", "Bode", "Bert", "Bär", "Bäcker"]}, 4)
+    g.on_player(b.id, {"answers": ["berlin", "Bulgarien", "Mosel", "Bernd", "", "Busfahrer"]}, 4)
+    g.on_player(c.id, {"answers": ["Bonn", "", "", "", "Biene", ""]}, 4)
+    assert g.on_player(a.id, {"stop": True}, 10)
+    assert g.deadline == 10 + STOP_SECONDS and g.host_view(10)["stopped_by"] == "P0"
+    assert not g.tick(10 + STOP_SECONDS)                     # kurze Gnadenfrist fuer letzte Eingaben
+    assert g.tick(10 + STOP_SECONDS + 1.5) and g.phase == "review"
+    e = {x["name"]: x for x in g.host_view(21)["entries"]}       # Kategorie "Stadt"
+    assert e["P0"]["double"] and e["P1"]["double"] and not e["P2"]["double"]
+    # Spielleitung: Bonn ist ungueltig (z.B. Tippfehler), Mosel war automatisch ungueltig (M)
+    assert g.on_host({"cmd": "toggle", "player": c.id}, 21) and not g.host_view(21)["entries"][2]["valid"]
+    for _ in range(6):
+        g.on_host({"cmd": "next"}, 22)
+    assert g.phase == "round_end"
+    # Stadt: P0/P1 doppelt 5, Bonn ungueltig. Land: Belgien/Bulgarien je 10. Fluss: nur Bode 20.
+    # Name: Bert/Bernd je 10. Tier: Baer/Biene je 10. Beruf: Baecker/Busfahrer je 10.
+    assert g.round_points == {a.id: 5 + 10 + 20 + 10 + 10 + 10, b.id: 5 + 10 + 10 + 10, c.id: 10}
+    assert g.on_host({"cmd": "next"}, 23) and g.phase == "write" and g.round == 2
+
+
+def test_slf_final_after_rounds():
+    import random
+    from games.slf import StadtLandFluss
+    r, (a, _, _) = _quiz_room()
+    g = StadtLandFluss(r, {"rounds": 3}, now=0.0, rng=random.Random(2))
+    for rnd in range(3):
+        g.on_player(a.id, {"answers": [g.letter + "x"] * 6}, 1)
+        g.on_host({"cmd": "next"}, 2)                        # Schreiben vorzeitig beenden
+        for _ in range(6):
+            g.on_host({"cmd": "next"}, 3)
+        if rnd < 2:
+            g.on_host({"cmd": "next"}, 4)
+    assert g.phase == "final" and g.points()[a.id] == 3 * 6 * 20
+    assert len(set(g.letters)) == 3
+
+
+# --- Montagsmaler -------------------------------------------------------------------------------
+def test_draw_judge_and_round():
+    import random
+    from games.draw import DRAWER_PER_GUESS, Montagsmaler, judge
+    assert judge("giraffe", "Giraffe") == "right" and judge("Girafe", "Giraffe") == "right"
+    assert judge("Giraf", "Giraffe") == "close" and judge("Hund", "Giraffe") == "wrong"
+    assert judge("Baer", "Bär") == "right" and judge("Ei", "Ei") == "right" and judge("Eis", "Ei") == "wrong"
+    r, (a, b, c) = _quiz_room()
+    g = Montagsmaler(r, {"seconds": 60, "turns": 1}, now=0.0, words=["Giraffe", "Haus", "Baum", "Auto", "Hund", "Ei"],
+                     rng=random.Random(3))
+    assert g.phase == "choose" and g.drawer == a.id and len(g.order) == 3
+    pv = g.player_view(a.id, 0)
+    assert len(pv["choices"]) == 3 and "choices" not in g.player_view(b.id, 0)
+    word = pv["choices"][0]
+    assert g.on_player(a.id, {"choose": 0}, 1) and g.phase == "draw" and g.word == word
+    assert g.pop_events() == [{"kind": "clear"}]
+    assert "word" in g.player_view(a.id, 2) and "word" not in g.player_view(b.id, 2)
+    assert set(g.host_view(2)["hint"].replace(" ", "")) == {"_"}
+    # Striche: neue Linie, Fortsetzung, ungueltig
+    assert not g.on_player(a.id, {"stroke": {"id": 1, "c": 2, "w": 1, "p": [10, 10, 20, 20]}}, 3)
+    g.on_player(a.id, {"stroke": {"id": 1, "p": [30, 30]}}, 3)
+    g.on_player(a.id, {"stroke": {"id": 2, "p": [5]}}, 3)
+    ev = g.pop_events()
+    assert [e["start"] for e in ev] == [True, False] and ev[0]["c"] == 2
+    assert g.strokes == [{"id": 1, "c": 2, "w": 1, "p": [10, 10, 20, 20, 30, 30]}]
+    # Raten: falsch (fuer alle sichtbar), knapp (nur fuer den Ratenden), richtig
+    g.on_player(b.id, {"guess": "Katze"}, 4)
+    g.on_player(b.id, {"guess": word[:-1] + ("x" if word[-1] != "x" else "y") + "zz"}, 4)
+    assert g.on_player(b.id, {"guess": word.upper()}, 4)
+    ev = g.pop_events()
+    assert ev[0] == {"kind": "feed", "name": "P1", "text": "Katze"} and ev[-1]["right"]
+    assert not g.on_player(b.id, {"guess": word}, 5)                 # nur einmal
+    assert g.player_view(b.id, 5)["my_points"] > 300
+    assert not g.on_player(a.id, {"guess": word}, 5)                 # Maler raet nicht
+    assert g.on_player(c.id, {"guess": word}, 30)
+    assert g.tick(30.1) and g.phase == "reveal"                     # alle haben geraten
+    assert g.total[a.id] == 2 * DRAWER_PER_GUESS and g.host_view(31)["word"] == word
+    assert g.on_host({"cmd": "next"}, 32) and g.phase == "choose" and g.drawer == b.id
+
+
+def test_draw_skips_absent_drawer_and_timeouts():
+    import random
+    from games.draw import CHOOSE_SECONDS, Montagsmaler
+    r, (a, b, c) = _quiz_room()
+    g = Montagsmaler(r, {"seconds": 60}, now=0.0, words=["Haus", "Baum", "Auto", "Hund", "Ei", "Ball", "Hut", "Uhr", "Zug"],
+                     rng=random.Random(4))
+    assert g.tick(CHOOSE_SECONDS) and g.phase == "draw"              # Wort automatisch
+    b.connected = False
+    assert g.tick(CHOOSE_SECONDS + 61) and g.phase == "reveal"       # Zeit um
+    assert g.tick(CHOOSE_SECONDS + 61 + 8) and g.drawer == c.id      # b ist weg -> c malt
+
+
+# --- Schiffe versenken --------------------------------------------------------------------------
+def test_ships_fleet_rules_and_game():
+    import random
+    from games.ships import Battleship, random_fleet
+    rng = random.Random(5)
+    for n, sizes in ((8, [4, 3, 3, 2, 2]), (10, [5, 4, 3, 3, 2])):
+        fleet = random_fleet(n, sizes, rng)
+        assert sorted(len(s) for s in fleet) == sorted(sizes)
+        cells = [c for s in fleet for c in s]
+        assert len(cells) == len(set(cells))
+        for i, s1 in enumerate(fleet):                              # beruehren sich nicht
+            for s2 in fleet[i + 1:]:
+                for x in s1:
+                    for y in s2:
+                        assert max(abs(x // n - y // n), abs(x % n - y % n)) > 1
+    r, (a, b, c) = _quiz_room()
+    g = Battleship(r, {"players": [a.id, b.id], "size": 8}, now=0.0, rng=random.Random(6))
+    assert g.phase == "place" and g.n == 8
+    before = g.fleets[0]
+    assert g.on_player(a.id, {"shuffle": True}, 1) and g.fleets[0] != before
+    assert not g.on_player(c.id, {"ready": True}, 1)                 # Zuschauer
+    g.on_player(a.id, {"ready": True}, 2)
+    assert not g.on_player(a.id, {"shuffle": True}, 2)               # bereit = fest
+    g.on_player(b.id, {"ready": True}, 3)
+    assert g.phase == "play"
+    assert "my_fleet" not in g.player_view(c.id, 3) and g.player_view(a.id, 3)["my_fleet"] == g.fleets[0]
+    assert "fleets" not in g.host_view(3)                             # Aufstellung bleibt geheim
+    shooter = g.turn
+    other_cells = {x for s in g.fleets[1 - shooter] for x in s}
+    miss = next(x for x in range(64) if x not in other_cells)
+    hit = next(iter(other_cells))
+    pid = g.duelists[shooter]
+    assert g.on_player(pid, {"shot": hit}, 4) and g.turn == shooter   # Treffer: nochmal
+    assert not g.on_player(pid, {"shot": hit}, 4)                     # schon beschossen
+    assert g.on_player(pid, {"shot": miss}, 5) and g.turn == 1 - shooter
+    # Gegner versenkt alles -> gewinnt
+    pid2 = g.duelists[1 - shooter]
+    for x in sorted({y for s in g.fleets[shooter] for y in s}):
+        g.on_player(pid2, {"shot": x}, 6)
+    assert g.phase == "final" and g.winner == 1 - shooter and g.points() == {pid2: 1000}
+    assert "fleets" in g.host_view(7)                                 # am Ende aufgedeckt
+
+
+def test_ships_timeouts():
+    import random
+    from games.ships import PLACE_SECONDS, TURN_SECONDS, Battleship
+    r, (a, b, _) = _quiz_room()
+    g = Battleship(r, {"players": [a.id, b.id]}, now=0.0, rng=random.Random(7))
+    assert g.tick(PLACE_SECONDS) and g.phase == "play"
+    t = PLACE_SECONDS
+    assert g.tick(t + TURN_SECONDS + 0.1) and g.auto_shot and len(g.shots[0]) + len(g.shots[1]) == 1
+
+
+def test_draw_strokes_reach_screen_live(games):
+    gc, service = games
+    code = service.hub.room.code
+    t1 = gc.post("/api/join", json={"code": code, "name": "Anna"}).json()["token"]
+    t2 = gc.post("/api/join", json={"code": code, "name": "Ben"}).json()["token"]
+    with gc.websocket_connect("/ws/host") as host, gc.websocket_connect(f"/ws/play?token={t1}") as p1, \
+            gc.websocket_connect(f"/ws/play?token={t2}") as p2:
+        _recv(p1, "state"), _recv(p2, "state")
+        st = _recv(host, "state")
+        while sum(p["connected"] for p in st["room"]["players"]) < 2:
+            st = _recv(host, "state")
+        host.send_text(json.dumps({"action": "start_game", "game": "draw", "options": {"seconds": 60}}))
+        st = _wait_phase(host, "choose")
+        drawer = p1 if st["game"]["drawer_name"] == "Anna" else p2
+        drawer.send_text(json.dumps({"action": "game", "choose": 1}))
+        _wait_phase(host, "draw")
+        drawer.send_text(json.dumps({"action": "game", "stroke": {"id": 7, "c": 1, "w": 0, "p": [1, 2, 3, 4]}}))
+        ev = _recv(host, "game_event")["event"]
+        while ev["kind"] != "stroke":
+            ev = _recv(host, "game_event")["event"]
+        assert ev == {"kind": "stroke", "id": 7, "p": [1, 2, 3, 4], "start": True, "c": 1, "w": 0}

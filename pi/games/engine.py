@@ -21,6 +21,15 @@ class Game:
         self.room = room
         self.options = options or {}
         self.finished = False
+        self._events: list[dict] = []
+
+    # --- kleine Live-Ereignisse (z.B. Striche beim Malen) ohne den ganzen Stand zu verschicken ----
+    def emit(self, event: dict) -> None:
+        self._events.append(event)
+
+    def pop_events(self) -> list[dict]:
+        events, self._events = self._events, []
+        return events
 
     # --- Ereignisse: True = Ansicht hat sich geaendert (Spieldienst verschickt den neuen Stand) ----
     def on_player(self, player_id: str, msg: dict, now: float) -> bool:

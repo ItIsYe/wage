@@ -162,21 +162,26 @@ function quizTop(g) {
     </div>`;
 }
 
+function renderFinal(ranking, subtitle) {
+  const r = ranking || [];
+  const podium = [1, 0, 2].map((i) => (r[i] ? `
+    <div class="podium p${i + 1}"><div class="pname">${esc(r[i].name)}</div><div class="ppts">${fmt(r[i].points)}</div>
+    <div class="pstep">${r[i].place}</div></div>` : '<div class="podium empty"></div>')).join('');
+  const rest = r.slice(3).map((x) => `<li><span>${x.place}. ${esc(x.name)}</span><b>${fmt(x.points)}</b></li>`).join('');
+  $('game-view').innerHTML = `
+    <div class="host-top"><h1>🏆 Endstand</h1><div class="spacer"></div><span class="muted">${esc(subtitle || '')}</span></div>
+    <div class="final"><div class="podiums">${podium}</div>${rest ? `<ol class="rest">${rest}</ol>` : ''}</div>
+    <div class="host-bottom"><div class="spacer"></div>
+      <button onclick="send({action:'end_game'})">Zurück zur Lobby</button></div>`;
+}
+
+function endButton(label) {
+  return `<button class="secondary" onclick="if(confirm('${label} beenden? Die bisherigen Punkte zählen.')) send({action:'end_game'})">${label} beenden</button>`;
+}
+
 function renderQuiz(g) {
   const view = $('game-view');
-  if (g.phase === 'final') {
-    const r = g.ranking || [];
-    const podium = [1, 0, 2].map((i) => (r[i] ? `
-      <div class="podium p${i + 1}"><div class="pname">${esc(r[i].name)}</div><div class="ppts">${fmt(r[i].points)}</div>
-      <div class="pstep">${r[i].place}</div></div>` : '<div class="podium empty"></div>')).join('');
-    const rest = r.slice(3).map((x) => `<li><span>${x.place}. ${esc(x.name)}</span><b>${fmt(x.points)}</b></li>`).join('');
-    view.innerHTML = `
-      <div class="host-top"><h1>🏆 Endstand</h1><div class="spacer"></div><span class="muted">${g.total} Fragen</span></div>
-      <div class="final"><div class="podiums">${podium}</div>${rest ? `<ol class="rest">${rest}</ol>` : ''}</div>
-      <div class="host-bottom"><div class="spacer"></div>
-        <button onclick="send({action:'end_game'})">Zurück zur Lobby</button></div>`;
-    return;
-  }
+  if (g.phase === 'final') { renderFinal(g.ranking, `${g.total} Fragen`); return; }
   deadline = Date.now() + (g.remaining_ms || 0);
   durationMs = g.duration_ms || 1;
   revealDeadline = g.phase === 'reveal' ? Date.now() + (g.reveal_ms || 0) : 0;
@@ -467,6 +472,208 @@ function tickWait() {
 }
 setInterval(tickWait, 500);
 
+// --- Stadt-Land-Fluss ------------------------------------------------------------------------------
+let slfKey = '';
+
+function renderSlf(g) {
+  if (g.phase === 'final') { slfKey = ''; renderFinal(g.ranking, `${g.rounds} Runden`); return; }
+  const top = `<div class="host-top"><h1>🌍 Stadt-Land-Fluss</h1><span class="muted">Runde ${g.round}/${g.rounds} · ${esc(g.set_label)}</span>
+    <div class="spacer"></div>${g.phase === 'write' ? '<div class="timer" id="timer">–</div>' : ''}</div>`;
+  if (g.phase === 'write') {
+    deadline = Date.now() + (g.remaining_ms || 0);
+    durationMs = g.duration_ms || 1;
+    const prog = (g.progress || []).map((p) => `<li><span class="dot ${p.connected ? '' : 'off'}"></span><span class="pn">${esc(p.name)}</span>
+      <span class="pbar"><i style="width:${(p.filled / g.categories.length) * 100}%"></i></span><b>${p.filled}/${g.categories.length}</b></li>`).join('');
+    $('game-view').innerHTML = `${top}<div class="tbar"><div id="tbar-fill"></div></div>
+      <div class="slf-write">
+        <div class="slf-letter">${esc(g.letter)}</div>
+        <div class="slf-side">
+          <div class="slf-cats">${g.categories.map((c) => `<span>${esc(c)}</span>`).join('')}</div>
+          ${g.stopped_by ? `<div class="slf-stop">✋ ${esc(g.stopped_by)} hat Stopp gerufen!</div>` : '<div class="muted">📱 Alle schreiben am Handy – wer fertig ist, ruft Stopp.</div>'}
+          <ul class="slf-prog">${prog}</ul>
+        </div>
+      </div>
+      <div class="host-bottom">${endButton('Spiel')}<div class="spacer"></div>
+        <button class="secondary" onclick="send({action:'game',cmd:'next'})">Runde beenden</button></div>`;
+    tickTimer();
+    return;
+  }
+  if (g.phase === 'review') {
+    const tiles = g.entries.map((e) => `<button class="slf-entry ${e.valid ? '' : 'bad'} ${e.answer ? '' : 'empty'}"
+        onclick="send({action:'game',cmd:'toggle',player:'${esc(e.player)}'})" ${e.answer ? '' : 'disabled'}>
+        <small>${esc(e.name)}</small><b>${esc(e.answer || '—')}</b>${e.double ? '<i>doppelt</i>' : ''}</button>`).join('');
+    const last = g.review_index + 1 >= g.categories.length;
+    $('game-view').innerHTML = `${top}<div></div>
+      <div class="slf-review">
+        <div class="slf-rhead"><span class="slf-mini">${esc(g.letter)}</span><b>${esc(g.category)}</b>
+          <span class="muted">${g.review_index + 1}/${g.categories.length} · antippen = gültig/ungültig</span></div>
+        <div class="slf-entries">${tiles || '<div class="muted">Keine Antworten</div>'}</div>
+      </div>
+      <div class="host-bottom">${endButton('Spiel')}<div class="spacer"></div>
+        <button onclick="send({action:'game',cmd:'next'})">${last ? 'Auswerten' : 'Nächste Kategorie'}</button></div>`;
+    return;
+  }
+  // Rundenstand
+  const rows = g.ranking.map((r) => `<li><span>${r.place}. ${esc(r.name)}</span><span class="plus">+${fmt(r.round)}</span><b>${fmt(r.points)}</b></li>`).join('');
+  $('game-view').innerHTML = `${top}<div></div>
+    <div class="slf-standing"><h2>Stand nach Runde ${g.round}</h2><ul>${rows}</ul></div>
+    <div class="host-bottom">${endButton('Spiel')}<div class="spacer"></div>
+      <button onclick="send({action:'game',cmd:'next'})">Nächste Runde</button></div>`;
+}
+
+// --- Montagsmaler -----------------------------------------------------------------------------------
+const PALETTE = ['#111827', '#ef4444', '#2563eb', '#16a34a', '#facc15', '#f97316', '#9333ea', '#ffffff'];
+const WIDTHS = [4, 10, 28];          // in 1/1000 der Bildbreite
+let drawStrokes = [];
+let drawKey = '';
+let feedLines = [];
+
+function canvasPaint(cv, strokes) {
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  strokes.forEach((st) => paintStroke(cv, st, 0));
+}
+
+function paintStroke(cv, st, from) {
+  const ctx = cv.getContext('2d');
+  const sx = cv.width / 1000;
+  const sy = cv.height / 1000;
+  ctx.strokeStyle = PALETTE[st.c] || '#111827';
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.lineWidth = (WIDTHS[st.w] || 10) * sx;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const p = st.p;
+  if (p.length === 2 && from === 0) {
+    ctx.beginPath(); ctx.arc(p[0] * sx, p[1] * sy, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill();
+    return;
+  }
+  const start = Math.max(0, from - 2);
+  ctx.beginPath();
+  ctx.moveTo(p[start] * sx, p[start + 1] * sy);
+  for (let i = start + 2; i < p.length; i += 2) ctx.lineTo(p[i] * sx, p[i + 1] * sy);
+  ctx.stroke();
+}
+
+function drawEvent(e) {
+  const cv = $('draw-canvas');
+  if (e.kind === 'clear') { drawStrokes = []; if (cv) canvasPaint(cv, drawStrokes); return; }
+  if (e.kind === 'undo') { drawStrokes.pop(); if (cv) canvasPaint(cv, drawStrokes); return; }
+  if (e.kind === 'stroke') {
+    let st = drawStrokes[drawStrokes.length - 1];
+    let from = 0;
+    if (e.start || !st || st.id !== e.id) {
+      st = { id: e.id, c: e.c || 0, w: e.w === undefined ? 1 : e.w, p: [] };
+      drawStrokes.push(st);
+    } else {
+      from = st.p.length;
+    }
+    st.p.push(...e.p);
+    if (cv) paintStroke(cv, st, from);
+    return;
+  }
+  if (e.kind === 'feed') {
+    feedLines.push(e.right ? `<li class="right">✓ ${esc(e.name)} hat es!</li>` : `<li><b>${esc(e.name)}:</b> ${esc(e.text)}</li>`);
+    feedLines = feedLines.slice(-9);
+    const f = $('draw-feed');
+    if (f) f.innerHTML = feedLines.join('');
+  }
+}
+
+function renderDraw(g) {
+  if (g.phase === 'final') { drawKey = ''; renderFinal(g.ranking, 'Montagsmaler'); return; }
+  const key = `${g.turn}:${g.phase}`;
+  if (g.strokes) drawStrokes = g.strokes.map((st) => ({ ...st, p: [...st.p] }));
+  if (key !== drawKey && g.phase === 'choose') feedLines = [];
+  drawKey = key;
+  deadline = Date.now() + (g.remaining_ms || 0);
+  durationMs = g.duration_ms || 1;
+  revealDeadline = g.phase === 'reveal' ? Date.now() + (g.reveal_ms || 0) : 0;
+  const top = `<div class="host-top"><h1>🎨 Montagsmaler</h1><span class="muted">Bild ${g.turn}/${g.turns} · ${esc(g.drawer_name)} malt</span>
+    <div class="spacer"></div>${g.phase !== 'reveal' ? '<div class="timer" id="timer">–</div>' : ''}</div>`;
+  if (g.phase === 'choose') {
+    $('game-view').innerHTML = `${top}<div class="tbar"><div id="tbar-fill"></div></div>
+      <div class="center-msg"><div class="big-line">✏️ ${esc(g.drawer_name)} sucht sich ein Wort aus …</div>
+      <div class="muted">Gleich wird gemalt – ratet am Handy!</div></div>
+      <div class="host-bottom">${endButton('Spiel')}<div class="spacer"></div></div>`;
+    tickTimer();
+    return;
+  }
+  let side;
+  if (g.phase === 'draw') {
+    side = `<div class="hint">${esc(g.hint)}</div>
+      <div class="muted">${g.guessed.length}/${g.guessers} haben es</div>
+      <ul class="draw-feed" id="draw-feed">${feedLines.join('')}</ul>`;
+  } else {
+    const rows = (g.round || []).map((x) => `<li><span>${esc(x.name)}</span><b class="plus">+${fmt(x.points)}</b></li>`).join('');
+    side = `<div class="muted">Das Wort war</div><div class="word-reveal">${esc(g.word)}</div>
+      <ul class="draw-feed">${rows || '<li class="muted">Keiner hat es erraten</li>'}
+      ${g.drawer_points ? `<li><span>${esc(g.drawer_name)} (Maler)</span><b class="plus">+${fmt(g.drawer_points)}</b></li>` : ''}</ul>`;
+  }
+  const next = g.phase === 'reveal'
+    ? '<button id="next-btn" onclick="send({action:\'game\',cmd:\'next\'})">Weiter</button>'
+    : '<button class="secondary" onclick="send({action:\'game\',cmd:\'next\'})">Auflösen</button>';
+  $('game-view').innerHTML = `${top}<div class="tbar"><div id="tbar-fill"></div></div>
+    <div class="draw-main"><canvas id="draw-canvas" width="640" height="480"></canvas><div class="draw-side">${side}</div></div>
+    <div class="host-bottom">${endButton('Spiel')}<div class="spacer"></div>${next}</div>`;
+  canvasPaint($('draw-canvas'), drawStrokes);
+  tickTimer();
+}
+
+// --- Schiffe versenken ---------------------------------------------------------------------------------
+function shipGrid(n, board, fleetCells, cls) {
+  const sunk = new Set((board.sunk || []).flat());
+  const ships = new Set(fleetCells || []);
+  let cells = '';
+  for (let i = 0; i < n * n; i += 1) {
+    const shot = board.shots[String(i)];
+    let c = 'sea';
+    if (ships.has(i)) c += ' ship';
+    if (sunk.has(i)) c += ' sunk';
+    if (shot === true) c += ' hit';
+    else if (shot === false) c += ' miss';
+    cells += `<div class="${c}"></div>`;
+  }
+  return `<div class="sgrid ${cls || ''}" style="--n:${n}">${cells}</div>`;
+}
+
+function renderShips(g) {
+  const names = Object.fromEntries(g.players.map((p) => [p.id, p.name]));
+  deadline = Date.now() + (g.remaining_ms || 0);
+  durationMs = g.duration_ms || 1;
+  const top = `<div class="host-top"><h1>🚢 Schiffe versenken</h1><span class="muted">${esc(g.size_label)}</span>
+    <div class="spacer"></div>${g.phase !== 'final' ? '<div class="timer" id="timer">–</div>' : ''}</div>`;
+  if (g.phase === 'place') {
+    const cards = g.players.map((p) => `<div class="sd-card ${p.ready ? 'won' : ''}"><div class="dname">${esc(p.name)}</div>
+      <div class="${p.ready ? '' : 'pulse at-scale'}">${p.ready ? '✓ bereit' : 'stellt die Flotte auf …'}</div></div>`).join('<div class="sd-vs">VS</div>');
+    $('game-view').innerHTML = `${top}<div class="tbar"><div id="tbar-fill"></div></div>
+      <div class="sd-main"><div class="sd-cards">${cards}</div><div class="muted">Die Flotte wird am Handy aufgestellt – auf dem Bildschirm bleibt sie geheim.</div></div>
+      <div class="host-bottom">${endButton('Spiel')}<div class="spacer"></div>
+        <button class="secondary" onclick="send({action:'game',cmd:'next'})">Los geht's</button></div>`;
+    tickTimer();
+    return;
+  }
+  let banner = '';
+  if (g.phase === 'final') banner = `🏆 ${esc(names[g.winner] || '')} hat alle Schiffe versenkt!`;
+  else if (g.last) {
+    const who = esc(g.players[g.last.by].name);
+    banner = g.last.sunk ? `💥 ${who}: Versenkt! (${g.last.sunk}er)` : g.last.hit ? `🔥 ${who}: Treffer – nochmal!` : `🌊 ${who}: Wasser`;
+    if (g.auto_shot) banner += ' <small>(Zufallsschuss)</small>';
+  }
+  const boards = g.players.map((p, i) => {
+    const fleet = g.fleets ? g.fleets[1 - i].flat() : null;     // am Ende: Flotte des Gegners aufdecken
+    return `<div class="sboard ${g.turn === p.id ? 'active' : ''}">
+      <div class="sbhead"><b>${esc(p.name)}</b> schießt <span class="muted">· noch ${g.boards[i].left} Schiff${g.boards[i].left === 1 ? '' : 'e'}</span></div>
+      ${shipGrid(g.n, g.boards[i], fleet, '')}</div>`;
+  }).join('');
+  $('game-view').innerHTML = `${top}<div class="tbar"><div id="tbar-fill"></div></div>
+    <div class="ships-main"><div class="ships-boards">${boards}</div><div class="duel-banner">${banner}</div></div>
+    <div class="host-bottom">${g.phase === 'final' ? '' : endButton('Spiel')}<div class="spacer"></div>
+      ${g.phase === 'final' ? '<button onclick="send({action:\'end_game\'})">Zurück zur Lobby</button>' : ''}</div>`;
+  tickTimer();
+}
+
 // --- Zustand ------------------------------------------------------------------------------------
 function render(s) {
   lastState = s;
@@ -483,8 +690,12 @@ function render(s) {
     else if (DUEL[s.game_id]) renderDuel(s.game, s.game_id);
     else if (s.game_id === 'wheel') renderWheel(s.game);
     else if (s.game_id === 'scale_duel') renderScaleDuel(s.game);
+    else if (s.game_id === 'slf') renderSlf(s.game);
+    else if (s.game_id === 'draw') renderDraw(s.game);
+    else if (s.game_id === 'ships') renderShips(s.game);
   } else {
     wheelKey = '';
+    drawKey = '';
     renderLobby(s);
   }
 }
@@ -496,6 +707,7 @@ function connect() {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
     if (msg.type === 'state') render(msg);
+    else if (msg.type === 'game_event') drawEvent(msg.event);
     else if (msg.type === 'mode' && msg.mode !== 'games') location.href = UI_URL;
     else if (msg.type === 'notice') notice(msg.message);
     else if (msg.type === 'denied') overlay(msg.message);

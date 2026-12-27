@@ -195,16 +195,33 @@ class Hub:
                 return
             now = time.monotonic()
             changed = game.on_host(msg, now) if player_id is None else game.on_player(player_id, msg, now)
+            events = game.pop_events()
+        await self.send_events(events)
         if changed:
             await self.broadcast()
+
+    async def send_events(self, events: list[dict]) -> None:
+        """Live-Ereignisse eines Spiels an Bildschirm und alle Handys (Feld "to": nur an diese Spieler-IDs)."""
+        for e in events:
+            to = e.pop("to", None)
+            msg = {"type": "game_event", "event": e}
+            if to is None:
+                for ws in list(self.hosts):
+                    await self._send(ws, msg)
+            for pid, ws in list(self.sockets.items()):
+                if to is None or pid in to:
+                    await self._send(ws, msg)
 
     async def ticker(self) -> None:
         while True:
             try:
                 changed = False
+                events: list[dict] = []
                 async with self.lock:
                     if self.game:
                         changed = self.game.tick(time.monotonic())
+                        events = self.game.pop_events()
+                await self.send_events(events)
                 if changed:
                     await self.broadcast()
             except Exception as e:  # ein fehlerhaftes Spiel darf den Dienst nicht anhalten
