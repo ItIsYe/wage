@@ -175,6 +175,8 @@ Helligkeiten konfigurierbar unter **Konfiguration → 3) LED-Konfiguration**:
 - **Zurück zur Oberfläche:** Symbol **Waage-Oberfläche** auf dem Desktop (oder im Startmenü).
 - **Dienste neu starten:** Symbol **wage-Dienste neu starten** auf dem Desktop oder Status → *Dienste neu starten*
   (LEDs, OLED, Bildschirmschoner, Backend; der Pi bleibt an). Gleiches Skript: `pi/scripts/restart_services.sh`.
+- **Erreichbar unter:** Status → *Oberfläche erreichbar unter* listet die Adresse je Netz (LAN, WLAN über den
+  USB-Stick, Waage-WLAN). Der QR-Code auf dem OLED zeigt die erste (LAN vor Haus-WLAN vor Waage-WLAN).
 - **Waage neu starten:** Status → *Waage neu starten*. Die Waage nullt beim Start neu (vorher nichts auflegen);
   die Seite wartet, bis sie sich mit neuer Boot-ID zurückmeldet. Ist die Waage nicht erreichbar, hilft nur Strom aus/an.
 - Die Symbole legt `pi/scripts/install_desktop_shortcuts.sh` an (läuft bei Installation und jedem Update).

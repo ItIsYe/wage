@@ -110,12 +110,21 @@ async function loadDashboard() {
   }
 }
 
+function renderPiAddresses(addrs, fallbackUrl) {
+  const el = byId("pi-addresses");
+  if (!el) return;
+  const list = Array.isArray(addrs) && addrs.length ? addrs : (fallbackUrl ? [{ label: "IP", url: fallbackUrl }] : []);
+  el.innerHTML = list.length
+    ? list.map((a, i) => `<div class="addr-row"><span class="addr-label">${esc(a.label)}${i === 0 ? ' <span class="addr-qr">QR</span>' : ""}</span><a href="${esc(a.url)}">${esc(a.url)}</a></div>`).join("")
+    : "<small>Keine Netzwerkadresse gefunden.</small>";
+}
+
 async function loadStatus() {
   const root = byId("status-grid");
   if (!root) return;
   try {
     const s = await api("/api/v1/status");
-    byId("qr-url").textContent = s.pi_url || "-";
+    renderPiAddresses(s.pi_addresses, s.pi_url);
     root.innerHTML = `
       <div class="card ${statusTone(s.scale_online)}"><h3>Waagenstatus</h3><div class="kpi">${s.scale_online ? "Online" : "Offline"}</div><div>Kontakt: ${esc(fmtTs(s.last_contact_to_scale))}</div></div>
       <div class="card ${statusTone(s.api_status)}"><h3>API/DB</h3><div class="kpi">${esc(s.api_status)} / ${esc(s.database_status)}</div></div>
