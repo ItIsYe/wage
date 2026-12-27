@@ -10,6 +10,7 @@ Reine Rechnung ohne Hardware (testbar); led_service.py setzt die Pixel. Lichtzus
   scale      tuerkises Pulsieren: jemand muss an die Waage
   party      bunte Funken zum Endstand
   buzzer     Reaktions-Buzzer: rot pulsierend ("Achtung"), zum Startsignal schlagartig gruen
+  night      Werwolf-Nacht: tiefblaues, langsames Atmen
   bomb       Heisse Kartoffel: orange-rotes Pulsieren, das immer schneller wird
   boom       Knall: rotes Aufblitzen, das abklingt
 """
@@ -132,6 +133,8 @@ def _boom(n: int, now: float, started: float | None) -> list[tuple]:
 
 def frame(light: dict | None, n: int, now: float, flash_started: float | None = None) -> list[tuple]:
     effect = (light or {}).get("effect", "lobby")
+    if effect == "night":
+        return _breathe(n, now, (10, 30, 160), speed=0.6, low=0.12)
     if effect == "bomb":
         return _bomb(n, now, float(light.get("start", now)), float(light.get("end", now + 30)))
     if effect == "boom":
