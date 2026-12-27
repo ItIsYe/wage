@@ -457,3 +457,19 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .tabu-btns button.ok { background: var(--ok); }
 .tb-mine.t0 { color: #93c5fd; font-weight: 800; }
 .tb-mine.t1 { color: #fdba74; font-weight: 800; }
+
+/* --- Heisse Kartoffel ------------------------------------------------------------------------ */
+.pt-task { font-size: 1.6rem; font-weight: 800; background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 6px 22px; }
+.pt-task b { color: #fde68a; font-size: 1.15em; }
+.pt-task.small { font-size: 1.1rem; margin-top: 10px; text-align: center; border-radius: 14px; }
+.pt-bomb { font-size: 5rem; line-height: 1; animation: shake .35s ease-in-out infinite; }
+.pt-boom { font-size: 5rem; line-height: 1; }
+@keyframes shake { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg) scale(1.06); } }
+.pt-hot { margin-top: 14px; padding: 18px 8px; text-align: center; font-size: 1.7rem; font-weight: 900; border-radius: 16px;
+  background: linear-gradient(135deg, #f97316, #dc2626); animation: pulse 0.9s ease-in-out infinite; }
+
+/* --- Team-Staffel ---------------------------------------------------------------------------- */
+.tb-teams.wide { width: 760px; }
+.tb-team.on { box-shadow: 0 0 0 2px rgba(255, 255, 255, .25); }
+.rl-row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 1.05rem; }
+.rl-avg { float: right; color: #fde68a; font-size: 1rem; }

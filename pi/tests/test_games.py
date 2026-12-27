@@ -1189,3 +1189,97 @@ def test_tabu_teams_turns_and_scoring():
             g.on_host({"cmd": "next"}, 72)
     f = g.host_view(80)
     assert f["winner"] == team and g.points()[ex] == TEAM_POINTS and g.points()[other] == 0
+
+
+# --- Partyspiele 3: Heisse Kartoffel, Team-Staffel ---------------------------------------------------
+def test_potato_words_pass_reject_and_boom():
+    import random
+    from games.potato import READY_SECONDS, SURVIVE_POINTS, WORD_POINTS, HotPotato
+    r, (a, b, c) = _quiz_room()
+    g = HotPotato(r, {"rounds": 3, "fuse": "short"}, now=0.0, rng=random.Random(9))
+    assert g.phase == "ready" and g.holder in r.players and g.category and g.letter
+    assert g.wake_at() is None
+    assert g.tick(READY_SECONDS) and g.phase == "play" and 20 <= g.boom_at - READY_SECONDS <= 40
+    assert g.wake_at() == g.boom_at
+    assert "fuse_left_ms" in g.host_view(5) and "fuse_left_ms" not in g.player_view(a.id, 5)
+    h = g.holder
+    other = next(p.id for p in (a, b, c) if p.id != h)
+    L = g.letter
+    assert not g.on_player(other, {"word": f"{L}xyz"}, 5)           # nur wer die Bombe hat
+    assert not g.on_player(h, {"word": "Qqq" if L != "Q" else "Zzz"}, 5)
+    assert g.pop_events()[0]["text"].startswith("Muss mit")
+    assert g.on_player(h, {"word": f"{L}aum"}, 6) and g.holder != h
+    h2 = g.holder
+    assert not g.on_player(h2, {"word": f"{L.lower()}AUM"}, 7)     # schon genannt (Gross/Klein egal)
+    assert g.pop_events()[0]["text"].startswith("Schon")
+    assert g.on_player(h2, {"word": f"{L}onne"}, 7)
+    assert g.on_host({"cmd": "reject"}, 8) and g.holder == h2 and len(g.words) == 1
+    assert g.on_player(h2, {"word": f"{L}ilie"}, 9)
+    loser = g.holder
+    assert g.tick(g.boom_at) and g.phase == "boom" and g.loser == loser
+    pts = g.points()
+    assert pts.get(loser, 0) == (WORD_POINTS if loser in (h, h2) else 0)
+    assert pts[h] >= WORD_POINTS
+    for pid in (a.id, b.id, c.id):
+        if pid != loser:
+            assert pts[pid] >= SURVIVE_POINTS
+    g.on_host({"cmd": "next"}, 60)
+    assert g.phase == "ready" and g.round == 2 and (g.category, g.letter) in g.used_pairs
+    for _ in range(2):
+        g.on_host({"cmd": "go"}, 61)
+        g.tick(g.boom_at)
+        g.on_host({"cmd": "next"}, 200)
+    f = g.host_view(200)
+    assert f["phase"] == "final" and f["most_boom_n"] >= 1
+
+
+def test_relay_teams_runs_and_average():
+    import random
+    from games.scale_games import RELAY_FASTEST, RELAY_WIN, Relay
+    r, ps = _room4(4)
+    store = FakeScale()
+    _scale_people(store, r)
+    g = Relay(r, {"runs": 1}, now=0.0, store=store, rng=random.Random(10))
+    assert g.phase == "link"
+    for i, p in enumerate(ps[:3]):
+        g.on_player(p.id, {"link": 10 + i}, 0)
+    assert g.phase == "link"
+    assert g.on_host({"cmd": "start"}, 1) and g.phase == "teams"     # ohne den vierten los
+    assert sorted(len(t) for t in g.teams) == [1, 2] and ps[3].id not in sum(g.teams, [])
+    g.on_host({"cmd": "shuffle"}, 1)
+    assert g.on_host({"cmd": "go"}, 2) and g.phase == "turn" and len(g.order) == 3
+    first_team, first = g.order[0]
+    assert g.host_view(2)["at_scale"] == first and store.active == r.players[first].person_id
+    times = {}
+    for k, ms in enumerate((5000, 6000, 4000)):
+        team, pid = g.order[g.index]
+        if k == 1:
+            assert g.on_host({"cmd": "skip"}, 10 + k)                  # einer kommt nicht
+            continue
+        store.add_run(ms)
+        assert g.tick(10 + k) and g.phase == "between"
+        times[pid] = (team, ms)
+        g.on_host({"cmd": "next"}, 11 + k)                          # nach dem letzten Lauf: Endstand
+    assert g.phase == "final" and g.finished
+    avg = g.averages()
+    team_times = {0: [], 1: []}
+    for team, ms in times.values():
+        team_times[team].append(ms)
+    for t in (0, 1):
+        expect = int(round(sum(team_times[t]) / len(team_times[t]))) if team_times[t] else None
+        assert avg[t] == expect
+    fastest = min(times, key=lambda pid: times[pid][1])
+    pts = g.points()
+    assert pts[fastest] >= RELAY_FASTEST
+    if g.winner is not None:
+        assert all(pts[pid] >= RELAY_WIN for pid in g.teams[g.winner])
+
+
+def test_led_bomb_speeds_up():
+    from leds.game_lights import frame
+    light = {"effect": "bomb", "start": 0, "end": 30}
+    early = [frame(light, 1, t / 50)[0][0] for t in range(100)]           # erste 2 s
+    late = [frame(light, 1, 28 + t / 50)[0][0] for t in range(100)]       # letzte 2 s
+    swings = lambda xs: sum(1 for i in range(1, len(xs) - 1) if xs[i] > xs[i - 1] and xs[i] >= xs[i + 1])
+    assert swings(late) > swings(early)
+    assert frame({"effect": "boom"}, 3, 10, flash_started=10)[0][0] > 200

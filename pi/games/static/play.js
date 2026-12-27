@@ -928,6 +928,75 @@ function renderTabuPhone(g, you) {
     <div class="status">${scores}</div>`;
 }
 
+// --- Heisse Kartoffel -----------------------------------------------------------------------------------
+function potatoWord(ev) {
+  ev.preventDefault();
+  const input = $('pt-input');
+  const v = input.value.trim();
+  if (!v) return;
+  sendGame({ word: v });
+  $('q-wait').textContent = 'Wird geprüft …';
+}
+
+function renderPotatoPhone(g, you) {
+  const view = $('view-game');
+  if (g.phase === 'final') { renderFinalPhone('Heiße Kartoffel', g.ranking, you); return; }
+  const head = `<div class="qmeta"><span>💣 Runde ${g.round}/${g.rounds}</span><span>${g.count} Wörter</span></div>
+    <div class="pt-task small">${esc(g.category)} mit <b>${esc(g.letter)}</b></div>`;
+  const mine = g.holder === g.me;
+  if (g.phase === 'play' && mine) {
+    const key = `pt:${g.round}:${g.count}`;
+    if (key === viewKey && $('pt-input')) return;
+    viewKey = key;
+    vibrateOnce(key);
+    view.innerHTML = `${head}<div class="pt-hot">💣 Du hast die Bombe!</div>
+      <form class="est-row" onsubmit="potatoWord(event)"><input id="pt-input" maxlength="30" autocomplete="off" autocapitalize="words"
+        placeholder="${esc(g.letter)} …"><button>Weg damit</button></form><div class="status" id="q-wait"></div>`;
+    $('pt-input').focus();
+    return;
+  }
+  viewKey = `pt:${g.phase}:${g.round}:${g.holder}`;
+  const last = (g.words || []).slice(-3).reverse().map((w) => `<li><span style="flex:1">${esc(w.word)}</span><small>${esc(w.name)}</small></li>`).join('');
+  let body;
+  if (g.phase === 'ready') body = `<div class="turn-line">Gleich geht's los – die Bombe startet bei <b>${esc(g.holder_name)}</b></div>`;
+  else if (g.phase === 'play') body = `<div class="turn-line"><b>${esc(g.holder_name)}</b> hat die Bombe …</div>`;
+  else {
+    const boom = g.loser === g.me;
+    body = `<div class="result ${boom ? 'bad' : 'good'}"><div class="big">${boom ? '💥 Bumm – erwischt!' : `💥 ${esc(g.loser_name)} hat's erwischt`}</div>
+      ${g.my_points ? `<div class="sub">+${g.my_points} Punkte</div>` : ''}</div>`;
+  }
+  view.innerHTML = `${head}${body}${last ? `<ul>${last}</ul>` : ''}`;
+}
+
+// --- Team-Staffel ---------------------------------------------------------------------------------------
+function renderRelayPhone(g, you) {
+  const view = $('view-game');
+  if (g.phase === 'link') { renderLinkPhone(g, 'Team-Staffel'); return; }
+  if (g.phase === 'final') {
+    renderFinalPhone('Team-Staffel', g.ranking, you);
+    const t = g.winner === null || g.winner === undefined ? 'Unentschieden' : `${g.teams[g.winner].name} gewinnt`;
+    view.insertAdjacentHTML('afterbegin', `<div class="result ${g.winner === g.my_team ? 'good' : 'none'}"><div class="big">${esc(t)}</div>
+      <div class="sub">${g.teams.map((x) => `${esc(x.name)} Ø ${esc(x.avg || '–')}`).join(' · ')}</div></div>`);
+    return;
+  }
+  const team = g.my_team === null || g.my_team === undefined ? null : g.teams[g.my_team];
+  const head = `<div class="qmeta"><span class="tb-mine t${g.my_team}">${team ? esc(team.name) : 'Zuschauer'}</span><span>${g.phase === 'teams' ? 'Teams' : `Lauf ${g.run}/${g.runs}`}</span></div>`;
+  let body;
+  if (g.phase === 'teams') {
+    body = `<div class="turn-line">Du bist in <b>${team ? esc(team.name) : '–'}</b></div>
+      <ul>${team ? team.members.map((m) => `<li class="${m.id === g.me ? 'me' : ''}">${esc(m.name)}</li>`).join('') : ''}</ul>`;
+  } else if (g.phase === 'turn' && g.runner === g.me) {
+    vibrateOnce(`relay:${g.run}`);
+    body = '<div class="result good"><div class="big">🏃 Du bist dran!</div><div class="sub">Ab an die Waage.</div></div>';
+  } else if (g.phase === 'turn') {
+    body = `<div class="turn-line"><b>${esc(g.runner_name)}</b> (${esc(g.teams[g.team].name)}) ist an der Waage</div>`;
+  } else {
+    body = `<div class="result none"><div class="sub">${esc(g.runner_name)}</div><div class="big">${esc(g.last || '–')}</div></div>`;
+  }
+  const avgs = g.teams.map((x) => `<li><span style="flex:1">${esc(x.name)}</span><b>${x.avg ? `Ø ${esc(x.avg)}` : '–'}</b></li>`).join('');
+  view.innerHTML = `${head}${body}${g.phase === 'teams' ? '' : `<ul>${avgs}</ul>`}`;
+}
+
 function tickTimer() {
   const bar = $('p-tbar');
   const t = $('p-timer');
@@ -955,6 +1024,8 @@ function render(s) {
     else if (s.game_id === 'bluff') renderBluffPhone(s.game, s.you);
     else if (s.game_id === 'undercover') renderUndercoverPhone(s.game, s.you);
     else if (s.game_id === 'tabu') renderTabuPhone(s.game, s.you);
+    else if (s.game_id === 'potato') renderPotatoPhone(s.game, s.you);
+    else if (s.game_id === 'relay') renderRelayPhone(s.game, s.you);
     status(`Raum ${s.room.code} · ${s.you.name}`);
     return;
   }

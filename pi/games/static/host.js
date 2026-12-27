@@ -346,7 +346,7 @@ function renderDuel(g, gameId) {
 
 // --- Kombi-Spiele mit der Waage (Gluecksrad, Waagen-Duell) ---------------------------------------
 const SCALE = { wheel: { icon: '🎡', title: 'Glücksrad' }, scale_duel: { icon: '⚖️', title: 'Waagen-Duell' },
-  timebet: { icon: '⏱️', title: 'Zeit-Wette' } };
+  timebet: { icon: '⏱️', title: 'Zeit-Wette' }, relay: { icon: '🏃', title: 'Team-Staffel' } };
 const WHEEL_COLORS = ['#ef4444', '#3b82f6', '#eab308', '#22c55e', '#a855f7', '#f97316', '#06b6d4', '#ec4899', '#84cc16', '#6366f1'];
 let wheelRot = 0;
 let wheelSpinId = -1;
@@ -367,7 +367,7 @@ function renderLink(g, gameId) {
   const tiles = g.players.map((p) => `<div class="link-tile ${p.person ? 'ok' : ''}">
       <b>${esc(p.name)}</b><span>${p.person ? `⚖️ ${esc(p.person)}` : '<i class="pulse">wählt noch …</i>'}</span></div>`).join('');
   const linked = g.players.filter((p) => p.person).length;
-  const loose = gameId === 'wheel' || gameId === 'timebet';    // auch ohne alle Zuordnungen startbar
+  const loose = gameId === 'wheel' || gameId === 'timebet' || gameId === 'relay';   // auch ohne alle Zuordnungen startbar
   const canStart = loose ? linked > 0 : g.ready;
   $('game-view').innerHTML = `${scaleTop(gameId, 'Wer ist wer an der Waage?')}
     <div></div>
@@ -957,6 +957,81 @@ function renderTabu(g) {
   tickTimer();
 }
 
+// --- Heisse Kartoffel ----------------------------------------------------------------------------------
+function renderPotato(g) {
+  if (g.phase === 'final') {
+    renderFinal(g.ranking, g.most_boom && g.most_boom.length
+      ? `Am häufigsten explodiert: ${g.most_boom.join(', ')} (${g.most_boom_n}×)` : `${g.rounds} Runden`);
+    return;
+  }
+  const top = `<div class="host-top"><h1>💣 Heiße Kartoffel</h1><span class="muted">Runde ${g.round}/${g.rounds}</span><div class="spacer"></div></div>`;
+  const task = `<div class="pt-task">${esc(g.category)} mit <b>${esc(g.letter)}</b></div>`;
+  const words = (g.words || []).slice().reverse().map((w, i) => `<span class="tb-log ${i === 0 ? 'right' : ''}">${esc(w.word)} <small>${esc(w.name)}</small></span>`).join('');
+  let main;
+  let right = '';
+  if (g.phase === 'ready') {
+    revealDeadline = 0;
+    main = `<div class="wwe-main">${task}<div class="big-line">Die Bombe startet bei ${esc(g.holder_name)} …</div>
+      <div class="muted">📱 Wer die Bombe hat, tippt ein passendes Wort – dann wandert sie weiter. Die Runde passt auf, ob es zur Kategorie passt.</div></div>`;
+    right = '<button onclick="send({action:\'game\',cmd:\'go\'})">Zünden</button>';
+  } else if (g.phase === 'play') {
+    main = `<div class="wwe-main">${task}<div class="pt-bomb">💣</div><div class="big-line">${esc(g.holder_name)} hat die Bombe!</div>
+      <div class="tb-logs">${words || '<span class="muted">Noch kein Wort</span>'}</div></div>`;
+    right = (g.words || []).length ? '<button class="secondary" onclick="send({action:\'game\',cmd:\'reject\'})">Letztes Wort ungültig</button>' : '';
+  } else {
+    revealDeadline = Date.now() + (g.next_ms || 0);
+    main = `<div class="wwe-main">${task}<div class="pt-boom">💥</div><div class="big-line">${esc(g.loser_name)} hatte die Bombe!</div>
+      <div class="muted">${g.count} Wörter in dieser Runde · alle anderen +100</div><div class="tb-logs">${words}</div></div>`;
+    right = `<button id="next-btn" onclick="send({action:'game',cmd:'next'})">${g.round < g.rounds ? 'Nächste Runde' : 'Endstand'}</button>`;
+  }
+  $('game-view').innerHTML = `${top}<div></div>${main}
+    <div class="host-bottom">${endButton('Spiel')}<div class="spacer"></div>${right}</div>`;
+  tickTimer();
+}
+
+// --- Team-Staffel --------------------------------------------------------------------------------------
+function relayTeams(g, compact) {
+  return `<div class="tb-teams wide">${g.teams.map((t, i) => {
+    const rows = compact
+      ? t.times.map((x) => `<div class="rl-row"><span>${esc(x.name)}</span><b>${x.time ? esc(x.time) : '–'}</b></div>`).join('')
+      : t.members.map((m) => `<div>${esc(m.name)}</div>`).join('');
+    return `<div class="tb-team t${i} ${g.team === i ? 'on' : ''}"><h2>${esc(t.name)}${t.avg ? `<span class="rl-avg">Ø ${esc(t.avg)}</span>` : ''}</h2>${rows || '<div class="muted">noch keine Zeit</div>'}</div>`;
+  }).join('')}</div>`;
+}
+
+function renderRelay(g) {
+  if (g.phase === 'link') { renderLink(g, 'relay'); return; }
+  if (g.phase === 'final') {
+    const t = g.winner === null || g.winner === undefined ? 'Unentschieden' : `${g.teams[g.winner].name} gewinnt (Ø ${g.teams[g.winner].avg})`;
+    renderFinal(g.ranking, `${t}${g.fastest_name ? ` · Schnellste Zeit: ${g.fastest_name}` : ''}`);
+    return;
+  }
+  const top = scaleTop('relay', g.phase === 'teams' ? 'Teams' : `Lauf ${g.run}/${g.runs}`);
+  let main;
+  let right = '';
+  if (g.phase === 'teams') {
+    revealDeadline = 0;
+    main = `<div class="wwe-main">${relayTeams(g, false)}<div class="muted">Zufällig aufgeteilt – „Neu mischen“, bis es passt. Es zählt die Durchschnittszeit.</div></div>`;
+    right = `<button class="secondary" onclick="send({action:'game',cmd:'shuffle'})">Neu mischen</button>
+      <button onclick="send({action:'game',cmd:'go'})">Los</button>`;
+  } else if (g.phase === 'turn') {
+    revealDeadline = 0;
+    scaleSince = Date.now() - (g.waiting_s || 0) * 1000;
+    main = `<div class="wwe-main"><div class="tb-who t${g.team}">${esc(g.teams[g.team].name)}</div>
+      <div class="big-line">👉 ${esc(g.runner_name)} an die Waage!</div><div class="muted">Warte auf den Lauf … <span id="wait-s"></span></div>${onlinePill(g)}
+      ${relayTeams(g, true)}</div>`;
+    right = '<button class="secondary" onclick="if(confirm(\'Überspringen? Wer nicht misst, zählt nicht.\')) send({action:\'game\',cmd:\'skip\'})">Überspringen</button>';
+  } else {
+    revealDeadline = Date.now() + (g.next_ms || 0);
+    main = `<div class="wwe-main"><div class="muted">${esc(g.runner_name)}</div><div class="result-time">${esc(g.last || '–')}</div>${relayTeams(g, true)}</div>`;
+    right = '<button id="next-btn" onclick="send({action:\'game\',cmd:\'next\'})">Weiter</button>';
+  }
+  $('game-view').innerHTML = `${top}<div></div>${main}
+    <div class="host-bottom">${g.phase === 'teams' ? '<button class="secondary" onclick="send({action:\'end_game\'})">Abbrechen</button>' : endButton('Spiel')}<div class="spacer"></div>${right}</div>`;
+  tickWait();
+  tickTimer();
+}
+
 // --- Zustand ------------------------------------------------------------------------------------
 function render(s) {
   lastState = s;
@@ -982,6 +1057,8 @@ function render(s) {
     else if (s.game_id === 'bluff') renderBluff(s.game);
     else if (s.game_id === 'undercover') renderUndercover(s.game);
     else if (s.game_id === 'tabu') renderTabu(s.game);
+    else if (s.game_id === 'potato') renderPotato(s.game);
+    else if (s.game_id === 'relay') renderRelay(s.game);
     updateJoinMini(s);
     placeJoinMini();
   } else {

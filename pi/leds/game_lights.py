@@ -10,6 +10,8 @@ Reine Rechnung ohne Hardware (testbar); led_service.py setzt die Pixel. Lichtzus
   scale      tuerkises Pulsieren: jemand muss an die Waage
   party      bunte Funken zum Endstand
   buzzer     Reaktions-Buzzer: rot pulsierend ("Achtung"), zum Startsignal schlagartig gruen
+  bomb       Heisse Kartoffel: orange-rotes Pulsieren, das immer schneller wird
+  boom       Knall: rotes Aufblitzen, das abklingt
 """
 from __future__ import annotations
 
@@ -111,8 +113,29 @@ def _buzzer(n: int, now: float, go: float) -> list[tuple]:
     return [_scale((0, 255, 40), 0.35)] * n
 
 
+def _bomb(n: int, now: float, start: float, end: float) -> list[tuple]:
+    total = max(1.0, end - start)
+    t = max(0.0, min(now - start, total))
+    # Frequenz steigt von 1 Hz auf 6 Hz: Phase = Integral der Frequenz
+    phase = 2 * math.pi * (t + 2.5 * t * t / total)
+    level = 0.15 + 0.85 * (math.sin(phase) + 1) / 2
+    color = _mix((255, 140, 0), (255, 0, 0), t / total)
+    return [_scale(color, level)] * n
+
+
+def _boom(n: int, now: float, started: float | None) -> list[tuple]:
+    age = 0.0 if started is None else now - started
+    if age < 2.0:
+        return [_scale((255, 30, 0), 1 - age / 2.4)] * n
+    return [_scale((255, 0, 0), 0.12)] * n
+
+
 def frame(light: dict | None, n: int, now: float, flash_started: float | None = None) -> list[tuple]:
     effect = (light or {}).get("effect", "lobby")
+    if effect == "bomb":
+        return _bomb(n, now, float(light.get("start", now)), float(light.get("end", now + 30)))
+    if effect == "boom":
+        return _boom(n, now, flash_started)
     if effect == "buzzer":
         return _buzzer(n, now, float(light.get("go", 0)))
     if effect == "countdown":
@@ -173,7 +196,7 @@ class GameLightState:
         self.flash_started = None
 
     def frame(self, light: dict, sizes: list[int], now: float) -> list[tuple]:
-        if light.get("effect") == "flash":
+        if light.get("effect") in ("flash", "boom"):
             key = (light.get("key"), light.get("at"))
             if key != self.flash_key:
                 self.flash_key, self.flash_started = key, now
