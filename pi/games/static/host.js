@@ -100,12 +100,36 @@ function chooseGame(id) {
   if (!g.available) { notice(`${g.title} ${g.note}.`); return; }
   setupGame = { id, values: {} };
   $('setup-title').textContent = `${g.icon} ${g.title}`;
+  const players = ((lastState.room || {}).players || []).filter((p) => p.connected);
   $('setup-options').innerHTML = (g.options || []).map((o) => {
+    if (o.type === 'players') {
+      setupGame.values[o.key] = [];
+      setupGame.pickCount = o.count;
+      return `<div class="setup-row"><div class="setup-label">${esc(o.label)}</div><div class="pick" data-key="${esc(o.key)}">
+        ${players.map((p) => `<button data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')}
+        </div></div><div class="setup-hint" id="pick-hint">Keine Auswahl = ${o.count} zufällige Spieler</div>`;
+    }
     setupGame.values[o.key] = o.default;
     return `<div class="setup-row"><div class="setup-label">${esc(o.label)}</div><div class="seg" data-key="${esc(o.key)}">
       ${o.choices.map(([v, label]) => `<button class="${v === o.default ? 'on' : ''}" data-value="${esc(v)}">${esc(label)}</button>`).join('')}
     </div></div>`;
   }).join('');
+  $('setup-options').querySelectorAll('.pick').forEach((pick) => {
+    pick.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      const list = setupGame.values[pick.dataset.key];
+      const i = list.indexOf(b.dataset.id);
+      if (i >= 0) list.splice(i, 1);
+      else {
+        if (list.length >= setupGame.pickCount) list.shift();
+        list.push(b.dataset.id);
+      }
+      pick.querySelectorAll('button').forEach((x) => x.classList.toggle('on', list.includes(x.dataset.id)));
+      const left = setupGame.pickCount - list.length;
+      $('pick-hint').textContent = left > 0
+        ? (list.length ? `Noch ${left} wählen – oder zufällig` : `Keine Auswahl = ${setupGame.pickCount} zufällige Spieler`)
+        : 'Bereit';
+    }));
+  });
   $('setup-options').querySelectorAll('.seg').forEach((seg) => {
     seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       seg.querySelectorAll('button').forEach((x) => x.classList.remove('on'));
@@ -121,7 +145,10 @@ function closeSetup() { $('setup').classList.remove('show'); setupGame = null; }
 
 function confirmSetup() {
   if (!setupGame) return;
-  send({ action: 'start_game', game: setupGame.id, options: setupGame.values });
+  const values = { ...setupGame.values };
+  // Spielerauswahl unvollstaendig: der Spieldienst lost aus
+  if (setupGame.pickCount && (values.players || []).length !== setupGame.pickCount) delete values.players;
+  send({ action: 'start_game', game: setupGame.id, options: values });
   closeSetup();
 }
 
@@ -209,6 +236,74 @@ function tickTimer() {
 }
 setInterval(tickTimer, 200);
 
+// --- Duelle (4 gewinnt, Tic-Tac-Toe) ------------------------------------------------------------
+const DUEL = { connect4: { icon: '🔴', title: '4 gewinnt' }, tictactoe: { icon: '❌', title: 'Tic-Tac-Toe' } };
+
+function boardHtml(g, gameId) {
+  const win = new Set((g.win_line || []).map(([r, c]) => `${r},${c}`));
+  const last = g.last ? `${g.last[0]},${g.last[1]}` : '';
+  const ttt = gameId === 'tictactoe';
+  let cells = '';
+  for (let r = 0; r < g.rows; r += 1) {
+    for (let c = 0; c < g.cols; c += 1) {
+      const v = g.board[r][c];
+      const k = `${r},${c}`;
+      const mark = ttt ? (v === 1 ? '✕' : v === 2 ? '◯' : '') : '';
+      cells += `<div class="cell ${v ? `p${v}` : ''} ${win.has(k) ? 'win' : ''} ${k === last ? 'last' : ''}">${mark}</div>`;
+    }
+  }
+  return `<div class="board ${ttt ? 'ttt' : 'c4'}" style="--cols:${g.cols}">${cells}</div>`;
+}
+
+function duelPlayer(p, i, g) {
+  const active = g.turn === p.id;
+  const won = g.phase === 'final' && g.match_winner === p.id;
+  return `<div class="duelist s${i + 1} ${active ? 'active' : ''} ${won ? 'won' : ''}">
+    <div class="disc s${i + 1}"></div>
+    <div class="dname">${esc(p.name)}${p.connected ? '' : ' <small>(weg)</small>'}</div>
+    <div class="dwins">${g.mode > 1 ? `${p.wins} Sieg${p.wins === 1 ? '' : 'e'}` : ''}</div>
+    ${active ? '<div class="dturn">ist dran</div>' : ''}
+  </div>`;
+}
+
+function renderDuel(g, gameId) {
+  const meta = DUEL[gameId];
+  const names = Object.fromEntries(g.players.map((p) => [p.id, p.name]));
+  deadline = Date.now() + (g.remaining_ms || 0);
+  durationMs = g.duration_ms || 1;
+  revealDeadline = g.phase === 'round_over' ? Date.now() + (g.pause_ms || 0) : 0;
+  let banner = '';
+  if (g.phase === 'round_over') {
+    banner = g.round_winner ? `${esc(names[g.round_winner])} gewinnt die Runde!` : 'Unentschieden!';
+  } else if (g.phase === 'final') {
+    const w = g.players.map((p) => p.wins).sort((x, y) => y - x);
+    const score = g.mode > 1 ? ` ${w[0]}:${w[1]}` : '';
+    banner = g.match_winner ? `🏆 ${esc(names[g.match_winner])} gewinnt${score}!` : `Unentschieden${score}!`;
+  } else if (g.auto_move) {
+    banner = '<small>Zeit abgelaufen – Zufallszug</small>';
+  }
+  const timer = g.phase === 'play' ? '<div class="timer" id="timer">–</div>' : '';
+  let right;
+  if (g.phase === 'final') right = '<button onclick="send({action:\'end_game\'})">Zurück zur Lobby</button>';
+  else if (g.phase === 'round_over') right = '<button id="next-btn" onclick="send({action:\'game\',cmd:\'next\'})">Nächste Runde</button>';
+  else right = '';
+  $('game-view').innerHTML = `
+    <div class="host-top"><h1>${meta.icon} ${meta.title}</h1>
+      <span class="muted">${g.mode > 1 ? `Runde ${g.round} · ${esc(g.mode_label)}` : ''}</span>
+      <div class="spacer"></div>${timer}</div>
+    <div class="tbar"><div id="tbar-fill"></div></div>
+    <div class="duel-main">
+      ${duelPlayer(g.players[0], 0, g)}
+      <div class="duel-center">${boardHtml(g, gameId)}<div class="duel-banner">${banner}</div></div>
+      ${duelPlayer(g.players[1], 1, g)}
+    </div>
+    <div class="host-bottom">
+      ${g.phase === 'final' ? '' : '<button class="secondary" onclick="if(confirm(\'Spiel beenden? Die bisherigen Punkte zählen.\')) send({action:\'end_game\'})">Spiel beenden</button>'}
+      <div class="spacer"></div>${right}
+    </div>`;
+  tickTimer();
+}
+
 // --- Zustand ------------------------------------------------------------------------------------
 function render(s) {
   lastState = s;
@@ -222,6 +317,7 @@ function render(s) {
   $('game-view').hidden = !inGame;
   if (inGame) {
     if (s.game_id === 'quiz') renderQuiz(s.game);
+    else if (DUEL[s.game_id]) renderDuel(s.game, s.game_id);
   } else {
     renderLobby(s);
   }

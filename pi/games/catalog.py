@@ -2,11 +2,18 @@
 eintragen und in den Oberflaechen (static/host.js, static/play.js) eine Ansicht fuer seine game_id anlegen.
 
 uses_scale: Kombi-Spiel mit der Waage (dann waehlen Spieler eine Person der Waage oder legen eine an).
-options: Einstellungen, die der Pi-Bildschirm vor dem Start anbietet.
+options: Einstellungen, die der Pi-Bildschirm vor dem Start anbietet (type "players": Spieler auswaehlen).
 """
 from __future__ import annotations
 
+from .board import MODES as DUEL_MODES, ConnectFour, TicTacToe
 from .quiz import COUNTS, KINDS, TIMES, Quiz
+
+# Duelle: zwei Spieler auswaehlen (sonst zufaellig), 1 Runde oder Best of 3
+_DUEL_OPTIONS = [
+    {"key": "players", "label": "Spieler", "type": "players", "count": 2},
+    {"key": "rounds", "label": "Runden", "choices": [[k, v] for k, v in DUEL_MODES.items()], "default": 1},
+]
 
 GAMES = [
     {"id": "quiz", "title": "Quiz & Schätzfragen", "icon": "❓", "players": "1–10", "uses_scale": False,
@@ -17,16 +24,16 @@ GAMES = [
          {"key": "kind", "label": "Art", "choices": [[k, v] for k, v in KINDS.items()], "default": "mixed"},
      ]},
     {"id": "connect4", "title": "4 gewinnt", "icon": "🔴", "players": "2", "uses_scale": False,
-     "available": False, "note": "kommt in Schritt 3"},
+     "available": True, "min_players": 2, "options": _DUEL_OPTIONS},
     {"id": "tictactoe", "title": "Tic-Tac-Toe", "icon": "❌", "players": "2", "uses_scale": False,
-     "available": False, "note": "kommt in Schritt 3"},
+     "available": True, "min_players": 2, "options": _DUEL_OPTIONS},
     {"id": "wheel", "title": "Glücksrad", "icon": "🎡", "players": "2–10", "uses_scale": True,
      "available": False, "note": "kommt in Schritt 4"},
     {"id": "scale_duel", "title": "Waagen-Duell", "icon": "⚖️", "players": "2", "uses_scale": True,
      "available": False, "note": "kommt in Schritt 4"},
 ]
 
-FACTORIES = {"quiz": Quiz}
+FACTORIES = {"quiz": Quiz, "connect4": ConnectFour, "tictactoe": TicTacToe}
 
 
 def public() -> list[dict]:

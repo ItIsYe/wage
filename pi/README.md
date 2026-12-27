@@ -178,7 +178,10 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   Fragenkatalog: `pi/games/data/quiz_de.json` (bei Auswahlfragen steht die richtige Antwort vorn).
 - Neues Spiel: Klasse auf Basis von `games/engine.py`, Eintrag in `games/catalog.py`, Ansicht in
   `games/static/host.js` und `play.js`.
-- Es folgen: 4 gewinnt / Tic-Tac-Toe, Glücksrad & Waagen-Duell.
+- **4 gewinnt / Tic-Tac-Toe**: zwei Spieler am Handy (vor dem Start auswählen, sonst zufällig), alle anderen
+  schauen am Bildschirm zu. 1 Runde oder Best of 3, wer anfängt wechselt. 30 s pro Zug, danach Zufallszug.
+  Punkte: Rundensieg 500, Unentschieden je 200, Sieger des Duells +500.
+- Es folgen: Glücksrad & Waagen-Duell.
 
 ## LED-Status
 
