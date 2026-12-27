@@ -19,6 +19,8 @@ K_MODE, K_MODE_BOOT, K_MODE_SINCE = "pi_mode", "pi_mode_boot", "pi_mode_since"
 # Spiele-WLAN (eigener AP auf dem USB-Stick, nur im Spiele-Modus)
 K_GAMES_SSID, K_GAMES_PASSWORD = "games_wifi_ssid", "games_wifi_password"
 K_GAMES_BAND = "games_wifi_band"
+# Vom Spieldienst veroeffentlicht: Raumcode und Beitrittsdaten (fuer OLED und Seite "Spiele")
+K_GAMES_JOIN = "games_join"
 # Band des Spiele-WLANs: 5 GHz stoert die Waage (2,4 GHz) nicht; 2,4 GHz fuer aeltere Handys
 BANDS = {"5": "5 GHz", "2.4": "2,4 GHz"}
 BAND_DEFAULT = "5"
@@ -101,3 +103,28 @@ def wifi_qr_text(ssid: str, password: str) -> str:
     def esc(s: str) -> str:
         return "".join("\\" + ch if ch in '\\;,:"' else ch for ch in s)
     return f"WIFI:T:WPA;S:{esc(ssid)};P:{esc(password)};;"
+
+
+def published_join(values: dict) -> dict | None:
+    """Beitrittsdaten des Spieldienstes aus app_state-Werten (K_MODE, K_MODE_BOOT, K_MODE_SINCE, K_GAMES_JOIN).
+
+    None ausserhalb des Spiele-Modus; {} solange der Spieldienst (noch) nichts fuer diese Runde veroeffentlicht hat
+    (Daten von vor pi_mode_since zaehlen nicht)."""
+    import json
+
+    if effective_mode(values) != MODE_GAMES:
+        return None
+    try:
+        join = json.loads(values.get(K_GAMES_JOIN) or "{}")
+    except ValueError:
+        return {}
+    if not isinstance(join, dict) or not join.get("code"):
+        return {}
+    since = values.get(K_MODE_SINCE)
+    try:
+        started = datetime.fromisoformat(since.replace("Z", "+00:00")).timestamp() if since else None
+    except ValueError:
+        started = None
+    if started is not None and float(join.get("at", 0)) < started - 2:
+        return {}
+    return join

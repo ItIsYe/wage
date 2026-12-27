@@ -166,6 +166,8 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   vom Pi-Bildschirm aus (zum Ausprobieren am Laptop: `WAGE_GAMES_HOST_ANY=1` für den Dienst).
 - **Spieler**: Handy ins Spiele-WLAN (QR-Code 1), Spiel öffnen (QR-Code 2 bzw. `http://192.168.60.1:8001`),
   Raumcode und Namen eingeben. Höchstens 10 Spieler; bricht das WLAN weg, geht es mit gleichem Namen weiter.
+  Die beiden QR-Codes stehen auch während des Spiels klein in der unteren Leiste des Spielbildschirms (für
+  Nachzügler) und im Spiele-Modus oben auf der Seite **Spiele** der Weboberfläche.
 - **Spiele-WLAN**: Im Spiele-Modus macht der USB-Stick ein eigenes WLAN auf (Name/Passwort unter **Spiele**,
   Standard `Wage-Spiele` mit Zufallspasswort). Band umschaltbar: **5 GHz** (Standard, Kanal 36, stört die Waage nicht;
   klappt 5 GHz nicht, weicht der Pi auf 2,4 GHz aus) oder **2,4 GHz** für ältere Handys (Kanal weit weg von dem der Waage).
