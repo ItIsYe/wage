@@ -40,6 +40,9 @@ class Game:
         return {}
 
     # --- Ende -------------------------------------------------------------------------------
+    def finish(self) -> None:
+        """Aufraeumen beim Verlassen des Spiels (z.B. vorher aktive Person der Waage wiederherstellen)."""
+
     def points(self) -> dict[str, int]:
         """Punkte dieses Spiels je Spieler-ID; werden beim Zurueckkehren zur Lobby gutgeschrieben."""
         return {}

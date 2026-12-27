@@ -212,3 +212,42 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .vs { font-weight: 700; margin: 2px 0 8px; }
 .turn-line { font-size: 1.1rem; padding: 10px; border-radius: 10px; background: var(--card2); text-align: center; }
 .turn-line.go { background: rgba(34, 211, 238, .15); border: 1px solid rgba(34, 211, 238, .5); }
+
+/* --- Kombi-Spiele mit der Waage ------------------------------------------------------------- */
+.pill { display: inline-block; font-size: .8rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; margin-top: 8px; }
+.pill.ok { background: rgba(34, 197, 94, .18); color: #86efac; }
+.pill.warn { background: rgba(251, 191, 36, .18); color: #fde68a; }
+.link-main { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 0; }
+.link-hint { text-align: center; color: var(--muted); font-size: 1.1rem; margin: 0; }
+.link-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; width: 100%; }
+.link-tile { background: var(--card); border: 2px solid var(--border); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+.link-tile b { font-size: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-tile span { color: var(--muted); font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-tile.ok { border-color: rgba(34, 197, 94, .6); }
+.link-tile.ok span { color: #86efac; }
+.wheel-layout { display: grid; grid-template-columns: 1fr 360px; gap: 18px; align-items: center; min-height: 0; }
+.wheel-wrap { position: relative; width: 410px; height: 410px; margin: 0 auto; }
+.wheel-svg { width: 410px; height: 410px; display: block; }
+.wheel-svg text { fill: #fff; font-weight: 800; font-size: 15px; paint-order: stroke; stroke: rgba(0, 0, 0, .35); stroke-width: 3px; }
+.wheel-pointer { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 2.2rem; color: #fff; z-index: 2; text-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
+.wheel-side { display: flex; flex-direction: column; gap: 14px; }
+.wheel-banner { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; min-height: 150px; display: flex; flex-direction: column; justify-content: center; }
+.big-line { font-size: 1.6rem; font-weight: 900; line-height: 1.25; }
+.result-time { font-size: 3.2rem; font-weight: 900; color: #fde68a; }
+.result-time.small { font-size: 2.4rem; }
+.best { font-weight: 800; color: #facc15; margin-top: 4px; }
+#wheel-hist h2 { margin: 0 0 6px; font-size: .8rem; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+#wheel-hist ul { list-style: none; margin: 0; padding: 0; }
+#wheel-hist li { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.sd-main { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; min-height: 0; }
+.sd-cards { display: flex; align-items: center; gap: 22px; }
+.sd-card { width: 300px; min-height: 170px; background: var(--card); border: 2px solid var(--border); border-radius: 18px; padding: 18px; text-align: center; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.sd-card.active { border-color: #fff; transform: scale(1.04); }
+.sd-card.won { border-color: #facc15; box-shadow: 0 0 26px rgba(250, 204, 21, .35); }
+.sd-card .dname { font-size: 1.6rem; font-weight: 800; }
+.sd-vs { font-size: 1.8rem; font-weight: 900; color: var(--muted); }
+.at-scale { color: var(--accent2); font-weight: 800; font-size: 1.2rem; }
+.sd-banner { text-align: center; min-height: 90px; }
+.person-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.person-list button { text-align: left; padding: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-list small { color: var(--muted); font-weight: 600; }

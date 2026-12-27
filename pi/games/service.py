@@ -177,6 +177,8 @@ class Hub:
         """Zurueck zur Lobby; Punkte des Spiels kommen in die Gesamtwertung des Raums."""
         async with self.lock:
             game, self.game = self.game, None
+            if game:
+                await asyncio.to_thread(game.finish)
             if game and self.room:
                 for pid, pts in game.points().items():
                     if pid in self.room.players:
@@ -220,6 +222,8 @@ class Hub:
         async with self.lock:
             old = self.room
             self.room = Room()
+            if self.game:
+                await asyncio.to_thread(self.game.finish)
             self.game, self.game_id = None, ""
             sockets, self.sockets = self.sockets, {}
             self.join = await asyncio.to_thread(join_info, self.room.code)
@@ -233,6 +237,8 @@ class Hub:
     async def close_room(self, message: str) -> None:
         async with self.lock:
             sockets, self.sockets, self.room = self.sockets, {}, None
+            if self.game:
+                await asyncio.to_thread(self.game.finish)
             self.game, self.game_id = None, ""
         for ws in sockets.values():
             await self._send(ws, {"type": "closed", "message": message})
