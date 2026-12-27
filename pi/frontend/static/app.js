@@ -337,8 +337,12 @@ function renderNetworkStatus(cfg, status) {
   const scale = ap.active
     ? (ap.scale_connected ? `verbunden${esc(dbmLabel(ap.scale_signal_dbm))}` : 'nicht verbunden')
     : '–';
+  const g = n.games || {};
   let stickHtml;
-  if (!st.present) {
+  if (st.present && g.wanted && g.active) {
+    stickHtml = `<div><strong>Status:</strong> <span class="badge active">Spiele-WLAN</span> „${esc(g.ssid)}“ (${esc(g.band || '')}, Kanal ${esc(g.channel)})</div>
+      <div>Im Spiele-Modus ist das Haus-WLAN getrennt. <a href="/games">Spiele</a></div>`;
+  } else if (!st.present) {
     stickHtml = `<div>${cfg.network_mode === 'ap_client' ? 'Kein USB-WLAN-Stick gefunden – das Waage-WLAN läuft trotzdem.' : 'Nicht genutzt (Modus „Nur Waage-WLAN“).'}</div>`;
   } else if (cfg.network_mode !== 'ap_client') {
     stickHtml = `<div>Stick erkannt (${esc(st.adapter)}), im Modus „Nur Waage-WLAN“ ungenutzt.</div>`;
@@ -1623,3 +1627,90 @@ async function rebootPi() {
     flash('Pi wird neu gestartet...');
   }
 }
+
+
+// === Spiele-Modus (Waage oder Spielleiter) ===
+// Der Pi-Bildschirm (Kiosk, localhost) springt im Spiele-Modus auf den Spielbildschirm des Spieldienstes;
+// andere Geraete sehen nur einen Hinweis. Zurueck kommt der Kiosk ueber den Spielbildschirm.
+const IS_KIOSK = ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
+
+function renderGamesPage(m) {
+  if (!byId('btn-games-start')) return;
+  const on = m.mode === 'games';
+  byId('btn-games-start').style.display = on ? 'none' : '';
+  byId('btn-games-stop').style.display = on ? '' : 'none';
+  const badge = byId('games-mode-badge');
+  badge.textContent = on ? 'aktiv' : 'aus';
+  badge.className = `badge ${on ? 'active' : 'offline'}`;
+  const ssid = byId('games-ssid');
+  const pw = byId('games-password');
+  if (ssid && !ssid.dataset.touched) ssid.value = m.games_wifi.ssid;
+  if (pw && !pw.dataset.touched) pw.value = m.games_wifi.password;
+  const g = m.games_network || {};
+  let text = '';
+  if (on) {
+    if (g.active) {
+      text = `Spiele-WLAN „${esc(g.ssid)}“ läuft (${esc(g.band || '')}, Kanal ${esc(g.channel)}), ${g.clients || 0} Gerät(e) verbunden.`;
+    } else if (g.fallback) {
+      text = `${esc(g.error || 'Spiele-WLAN läuft nicht.')} Die Spieler kommen über das Haus-WLAN.`;
+    } else {
+      text = 'Spiele-WLAN wird gestartet …';
+    }
+    if (m.games_service_ok === false) text += ' Achtung: Der Spieldienst läuft nicht.';
+    else if (!IS_KIOSK) text += ' Das Spiel läuft auf dem Pi-Bildschirm.';
+  }
+  byId('games-net-status').innerHTML = text;
+}
+
+async function checkPiMode() {
+  try {
+    const m = await api('/api/v1/mode');
+    if (m.mode === 'games' && IS_KIOSK && m.games_service_ok) {
+      location.href = `http://${location.hostname}:${m.games_port}/host`;
+      return;
+    }
+    const banner = byId('mode-banner');
+    if (banner) banner.hidden = m.mode !== 'games' || !!byId('btn-games-start');
+    renderGamesPage(m);
+  } catch (_) {
+    // Backend kurz nicht erreichbar: beim naechsten Mal wieder
+  }
+}
+
+async function setPiMode(mode) {
+  if (mode === 'games' && !confirm('Spiele-Modus starten?\nDer USB-Stick trennt sich dafür vom Haus-WLAN und macht das Spiele-WLAN auf.')) return;
+  try {
+    const m = await api('/api/v1/mode', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }),
+    });
+    flash(m.message, true);
+    await checkPiMode();
+  } catch (e) {
+    flash(`Fehler: ${e.message}`);
+  }
+}
+
+async function saveGamesWifi() {
+  const out = byId('games-wifi-msg');
+  try {
+    await api('/api/v1/mode/games-wifi', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ssid: byId('games-ssid').value, password: byId('games-password').value }),
+    });
+    byId('games-ssid').dataset.touched = '';
+    byId('games-password').dataset.touched = '';
+    out.className = 'msg msg-ok';
+    out.textContent = 'Gespeichert.';
+    await checkPiMode();
+  } catch (e) {
+    out.className = 'msg msg-err';
+    out.textContent = `Fehler: ${e.message}`;
+  }
+}
+
+['games-ssid', 'games-password'].forEach((id) => {
+  const el = byId(id);
+  if (el) el.addEventListener('input', () => { el.dataset.touched = '1'; });
+});
+checkPiMode();
+setInterval(checkPiMode, 4000);

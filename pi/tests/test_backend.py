@@ -544,7 +544,6 @@ def test_screen_decide_debug_mode_keeps_screen_on_and_pi_running():
 
 
 def _fake_scale(monkeypatch, response=None, exc=None):
-    import httpx
     from backend import api_scale
     posted = []
 

@@ -16,6 +16,7 @@ Pi fragt keine Messwerte ab
 |---|---|
 | `wage-pi-backend` | FastAPI Backend (gunicorn, 2 Worker) |
 | `wage-pi-network` | Netzwerk: AP für die Waage, WLAN des USB-Sticks (läuft als root) |
+| `wage-pi-games` | Spielleiter für die Minispiele (Port 8001, ein Prozess) |
 | `wage-pi-leds` | WS2812B LED-Streifen (324 Pixel) |
 | `wage-pi-oled` | OLED Info-Display (I2C) |
 | `wage-pi-kiosk` | Chromium Kiosk-Browser |
@@ -55,7 +56,7 @@ bash pi/scripts/update.sh
 
 ## Update-Umfang
 
-Die GUI erkennt Änderungen in `pi/backend`, `pi/common`, `pi/frontend`, `pi/oled`, `pi/leds`, `pi/screen`, `pi/scripts`, `pi/systemd` sowie `requirements.txt` und `README.md` im `pi/`-Ordner.
+Die GUI erkennt Änderungen in `pi/backend`, `pi/common`, `pi/network`, `pi/games`, `pi/frontend`, `pi/oled`, `pi/leds`, `pi/screen`, `pi/scripts`, `pi/systemd` sowie `requirements.txt` und `README.md` im `pi/`-Ordner.
 Änderungen außerhalb davon (z. B. nur `wage-esp32/`) lösen bewusst kein Pi-Update aus.
 Der LED-Service läuft als `root` (Zugriff auf `/dev/mem` für rpi_ws281x).
 
@@ -75,6 +76,8 @@ pi/
 ├── backend/        FastAPI, API-Endpoints, DB
 ├── common/         gemeinsame Hilfsfunktionen (IP, Zeitstempel) für Backend und Dienste
 ├── frontend/       Jinja2-Templates + CSS/JS
+├── games/          Spieldienst (Minispiele): Räume, Beitritt, Spielbildschirm, Handy-Seite
+├── network/        Netzwerkdienst (Waage-WLAN, WLAN des Sticks, Spiele-WLAN)
 ├── leds/           LED-Service + Twinkle-Pattern
 ├── oled/           OLED-Service
 ├── screen/         Screen-Save + Auto-Shutdown
@@ -102,6 +105,8 @@ pi/
 | GET/POST | `/api/v1/system/debug-mode` | Debug-Modus |
 | POST | `/api/v1/system/shutdown` | Pi herunterfahren |
 | POST | `/api/v1/system/reboot` | Pi neu starten |
+| GET/POST | `/api/v1/mode` | Betriebsart `scale`/`games` (Spiele-Modus) |
+| POST | `/api/v1/mode/games-wifi` | Name/Passwort des Spiele-WLANs |
 | POST | `/api/v1/scale/restart` | Waage neu starten (nicht mitten in einer Messung, nicht während Firmware-Update/WLAN-Umzug) |
 | GET | `/api/v1/scale/restart/status` | Hat sich die Waage nach dem Neustart zurückgemeldet? (neue Boot-ID) |
 | POST | `/api/v1/system/update/apply` | Pi-Code aktualisieren |
@@ -152,6 +157,22 @@ Einen Modus ohne AP gibt es nicht mehr: die Waage erreicht den Pi (und ihre Upda
 WLAN-Profile, die nicht vom Dienst stammen (z. B. `preconfigured` vom Raspberry Pi Imager), verbinden
 sich nicht mehr automatisch, damit sie dem AP oder dem Stick nicht in die Quere kommen.
 
+## Spiele (Minispiele)
+
+Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter **Spiele → Spiele-Modus starten**.
+
+- **Pi-Bildschirm**: springt auf den Spielbildschirm (`http://localhost:8001/host`) mit Raumcode, QR-Codes,
+  Spielerliste und Spieleauswahl; „Spiele-Modus beenden“ führt zurück zur Waage. Geleitet wird das Spiel nur
+  vom Pi-Bildschirm aus (zum Ausprobieren am Laptop: `WAGE_GAMES_HOST_ANY=1` für den Dienst).
+- **Spieler**: Handy ins Spiele-WLAN (QR-Code 1), Spiel öffnen (QR-Code 2 bzw. `http://192.168.60.1:8001`),
+  Raumcode und Namen eingeben. Höchstens 10 Spieler; bricht das WLAN weg, geht es mit gleichem Namen weiter.
+- **Spiele-WLAN**: Im Spiele-Modus macht der USB-Stick ein eigenes WLAN auf (Name/Passwort unter **Spiele**,
+  Standard `Wage-Spiele` mit Zufallspasswort), bevorzugt auf 5 GHz Kanal 36, sonst 2,4 GHz weit weg vom Kanal der Waage.
+  Das Haus-WLAN ist so lange getrennt. Kann der Stick kein eigenes WLAN, bleibt er im Haus-WLAN und die Spieler
+  kommen darüber. Aus dem Waage-WLAN wird niemand ins Spiel gelassen.
+- **Waage**: misst im Spiele-Modus weiter, Läufe werden gespeichert. Nach einem Neustart des Pi ist er wieder Waage.
+- Die Spiele selbst folgen schrittweise: Quiz & Schätzfragen, 4 gewinnt / Tic-Tac-Toe, Glücksrad & Waagen-Duell.
+
 ## LED-Status
 
 | Farbe/Pattern | Bedeutung |
@@ -191,6 +212,7 @@ Helligkeiten konfigurierbar unter **Konfiguration → 3) LED-Konfiguration**:
 - In den ersten Minuten nach dem Start greifen weder Power-Save noch Auto-Shutdown (Schonfrist)
 - Ein Touch auf den Bildschirm startet die Zeit neu und weckt ihn sofort (ein HDMI-Monitor braucht danach meist 1–3 s, bis er das Signal wieder anzeigt)
 - **Debug-Modus** (Schalter unter **Status**): Bildschirm bleibt an und kein Auto-Shutdown – zum Arbeiten am Pi.
+- **Spiele-Modus**: Bildschirm bleibt an; verbundene Spieler zählen als Bedienung, der Auto-Shutdown greift erst, wenn so lange niemand spielt.
 - Unter **Status** gibt es außerdem Buttons für **Neu starten** und **Herunterfahren**
 - Nach dem Neustart setzt `hw_power_mgmt.sh` alle Flags zurück
 

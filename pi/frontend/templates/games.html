@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Spiele</h1>
+<div id="msg" class="msg"></div>
+
+<div class="card">
+  <div class="card-row" style="padding:0;border:0;background:none">
+    <div class="card-row-info">
+      <b>🎮 Spiele-Modus <span id="games-mode-badge" class="badge offline">aus</span></b>
+      <small id="games-mode-hint">Der Pi wird zum Spielleiter: Der Bildschirm zeigt das Spiel, Spieler machen mit dem Handy mit.
+        Der USB-Stick macht dafür ein eigenes Spiele-WLAN auf, das Haus-WLAN ist so lange getrennt.
+        Die Waage misst weiter, Läufe werden gespeichert.</small>
+    </div>
+    <div style="display:flex;gap:8px;flex-shrink:0">
+      <button id="btn-games-start" onclick="setPiMode('games')">Spiele-Modus starten</button>
+      <button id="btn-games-stop" onclick="setPiMode('scale')" class="btn-danger" style="display:none">Spiele-Modus beenden</button>
+    </div>
+  </div>
+  <div id="games-net-status" class="hint"></div>
+</div>
+
+<div class="card">
+  <b>📶 Spiele-WLAN</b>
+  <div class="hint">Eigenes WLAN für die Spieler (USB-Stick). Auf dem Spielbildschirm steht ein QR-Code zum Beitreten.</div>
+  <div class="grid two" style="margin-top:10px;margin-bottom:0">
+    <div>
+      <label for="games-ssid">Name (SSID)</label>
+      <input id="games-ssid" maxlength="32" autocomplete="off">
+    </div>
+    <div>
+      <label for="games-password">Passwort (8–63 Zeichen)</label>
+      <input id="games-password" maxlength="63" autocomplete="off">
+    </div>
+  </div>
+  <button onclick="saveGamesWifi()" class="btn-secondary" style="margin-top:10px">Speichern</button>
+  <div id="games-wifi-msg" class="msg"></div>
+</div>
+{% endblock %}

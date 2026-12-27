@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Spiele – wage-pi</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8E%AE%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/games.css?v=1">
+</head>
+<body>
+<div class="host">
+  <div class="host-top">
+    <h1>🎮 Spiele</h1>
+    <div class="spacer"></div>
+    <div class="code-pill">Raumcode <b id="room-code">····</b></div>
+  </div>
+
+  <div class="host-main">
+    <div class="join-col">
+      <div class="join-card" id="wifi-card">
+        <img id="wifi-qr" alt="">
+        <div>
+          <div class="step">1 · WLAN</div>
+          <div class="big" id="wifi-ssid">—</div>
+          <small>Passwort: <b id="wifi-password">—</b></small>
+          <small id="wifi-state" class="muted"></small>
+        </div>
+      </div>
+      <div class="join-card">
+        <img id="join-qr" alt="">
+        <div>
+          <div class="step" id="join-step">2 · Mitspielen</div>
+          <div class="big" id="join-url">—</div>
+          <small>QR-Code scannen oder Adresse öffnen, Code eingeben, Namen wählen.</small>
+        </div>
+      </div>
+    </div>
+
+    <div class="right-col">
+      <div class="panel">
+        <h2>Spieler <span id="player-count">0/10</span></h2>
+        <div class="players" id="players"></div>
+      </div>
+      <div class="panel" style="display:flex;flex-direction:column;min-height:0">
+        <h2>Spiel wählen</h2>
+        <div class="games" id="games"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="host-bottom">
+    <button class="secondary" onclick="newRoom()">Neuer Raum</button>
+    <span class="notice" id="notice"></span>
+    <div class="spacer"></div>
+    <button class="danger" onclick="endMode()">Spiele-Modus beenden</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlay"><div id="overlay-text">Verbinde …</div></div>
+<script src="/static/host.js?v=1"></script>
+</body>
+</html>

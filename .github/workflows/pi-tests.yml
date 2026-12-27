@@ -31,7 +31,7 @@ jobs:
       - name: Syntax aller Dienste und Skripte
         working-directory: pi
         run: |
-          python -m compileall -q backend common leds oled screen
+          python -m compileall -q backend common leds oled screen network games
           for f in scripts/*.sh; do bash -n "$f"; done
 
       - name: Tests

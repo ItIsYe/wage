@@ -25,6 +25,7 @@ from .api_led_config import router as led_config_router
 from .activity import ActivityMiddleware
 from .api_esp_proxy import router as esp_proxy_router
 from .api_scale import router as scale_router
+from .api_mode import router as mode_router
 from .config import APP_VERSION, PI_ROOT
 from .config_migration import ensure_config_defaults
 from .database import get_connection, init_db, db_cursor
@@ -86,6 +87,7 @@ app.include_router(hardware_config_router)
 app.include_router(stats_router)
 app.include_router(led_config_router)
 app.include_router(scale_router)
+app.include_router(mode_router)
 
 
 @app.get("/config/leds", response_class=HTMLResponse)
@@ -102,6 +104,11 @@ app.include_router(esp_proxy_router)
 @app.get("/", response_class=HTMLResponse)
 def dashboard_page(request: Request):
     return templates.TemplateResponse(request, "dashboard.html")
+
+
+@app.get("/games", response_class=HTMLResponse)
+def games_page(request: Request):
+    return templates.TemplateResponse(request, "games.html")
 
 
 @app.get("/runs/new", response_class=HTMLResponse)

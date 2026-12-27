@@ -214,11 +214,20 @@ def _public_wifi(n: net.WifiNetwork) -> dict:
     return {"id": n.id, "ssid": n.ssid, "password_set": bool(n.password), "security": n.security, "hidden": n.hidden}
 
 
+def _refuse_in_games_mode() -> None:
+    from common import mode as mode_mod
+    with db_cursor() as (conn, _):
+        if mode_mod.get_mode(conn) == mode_mod.MODE_GAMES:
+            raise HTTPException(status_code=409, detail="Im Spiele-Modus ist der USB-Stick mit dem Spiele-WLAN "
+                                                        "belegt – das geht erst nach dem Spiele-Modus.")
+
+
 def _save_wifi(s: net.NetworkSettings, apply: bool) -> str | None:
     """WLAN-Liste speichern; betrifft die Aenderung das ausgewaehlte WLAN, sofort uebernehmen lassen
     (nur Liste und Auswahl - der AP und vorgemerkte AP-Aenderungen bleiben unberuehrt)."""
     request_id = _new_request_id(":wifi") if apply else None
     if request_id:
+        _refuse_in_games_mode()
         # Eine noch nicht fertige "Jetzt anwenden"-Anforderung (z.B. Umzug der Waage) nicht ueberschreiben -
         # sonst ginge die vorgemerkte Aenderung am Waage-WLAN verloren. Eine andere WLAN-Auswahl schon.
         st = _state()
@@ -296,6 +305,7 @@ def _request_action(action: dict) -> str:
 @router.post("/wifi/test")
 def test_wifi(payload: WifiTestIn):
     """Zugangsdaten auf dem USB-Stick ausprobieren, ohne zu speichern (dauert bis zu ~45 s)."""
+    _refuse_in_games_mode()
     password = payload.password or ""
     if not password and payload.id:
         password = _find(_load(), payload.id).password

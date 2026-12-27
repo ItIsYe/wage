@@ -6,20 +6,22 @@ Grundsaetze
 - Der AP-Kanal (automatisch) wird nur gewaehlt, wenn der AP ohnehin neu startet.
 - Profile haengen an der festen MAC; findet NetworkManager den Adapter darueber nicht, an dessen Namen.
 - Fremde WLAN-Profile (z.B. "preconfigured" vom Imager) verbinden sich nicht mehr automatisch.
+- Spiele-Modus: der USB-Stick macht ein eigenes Spiele-WLAN auf, das Haus-WLAN ist so lange getrennt.
+  Kann der Stick das nicht, bleibt er im Haus-WLAN (die Spieler kommen dann darueber).
 """
 from __future__ import annotations
 
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
 from . import adapters as adapters_mod
 from .nm import Nmcli, explain
-from .profiles import (AP_FILE, AP_ID, WIFI_PREFIX, Profile, ap_profile, channel_of, profile_uuid,
-                       wifi_id, wifi_profile)
+from .profiles import (AP_FILE, AP_ID, GAMES_FILE, GAMES_ID, WIFI_PREFIX, Profile, ap_profile, channel_of,
+                       games_ap_profile, profile_uuid, wifi_id, wifi_profile)
 from .settings import MODE_LABELS, NetworkSettings, WifiNetwork, choose_channel, dhcp_range
 
 LEGACY_NAMES = (AP_ID, "wage-net-client", "wage-wlantest")  # wage-wlantest: Rest eines abgebrochenen Tests
@@ -43,6 +45,7 @@ class Context:
     ota_active: bool = False
     force_connect: bool = False          # nach "Anwenden": Stick sofort verbinden lassen
     state: dict = field(default_factory=dict)  # bleibt zwischen Laeufen erhalten (Bindungs-Rueckfall)
+    games: dict | None = None            # Spiele-Modus: {ssid, password, ip, session}; sonst None
 
 
 def _read(path: Path) -> str | None:
@@ -116,11 +119,21 @@ class Reconciler:
         conns = self.nm.connections()
         self._cleanup_legacy(conns)
 
-        ap = self._reconcile_ap(ctx, ap_ad, stick)
-        wifi = self._reconcile_wifi(ctx, stick)
+        games_ap = self._games_wanted(ctx, stick)
+        # Im Spiele-Modus ist der Stick belegt: Kanalsuche fuer den Waage-AP dann ueber das eingebaute WLAN
+        ap = self._reconcile_ap(ctx, ap_ad, None if games_ap else stick)
+        if not games_ap:
+            games = self._games_off(ctx)          # zuerst abbauen, dann kann der Stick ins Haus-WLAN
+        wifi = self._reconcile_wifi(ctx, stick, client=not games_ap)
+        if games_ap:
+            games = self._games_on(ctx, stick, ap.get("channel"))
+            if not games["active"]:
+                # Spiele-WLAN startet nicht: zurueck ins Haus-WLAN, die Spieler kommen darueber
+                wifi.pop("_uuids", None)
+                wifi = self._reconcile_wifi(replace(ctx, force_connect=True), stick, client=True)
 
         conns = self.nm.connections()
-        ours = {profile_uuid(AP_ID), *wifi.pop("_uuids")}
+        ours = {profile_uuid(AP_ID), profile_uuid(GAMES_ID), *wifi.pop("_uuids")}
         for c in conns:
             if c.type in WIFI_TYPES and c.uuid not in ours and c.autoconnect:
                 self.log(f"Fremdes WLAN-Profil „{c.name}“ verbindet sich nicht mehr automatisch")
@@ -135,6 +148,7 @@ class Reconciler:
                           "role": "ap" if a == ap_ad else ("stick" if a == stick else "")} for a in found],
             "ap": ap,
             "stick": wifi,
+            "games": games,
         }
 
     def _cleanup_legacy(self, conns) -> None:
@@ -252,8 +266,106 @@ class Reconciler:
         status["scale_signal_dbm"] = stations.get(scale_mac) if scale_mac else None
         return status
 
+    # --- Spiele-WLAN (USB-Stick, nur im Spiele-Modus) ---------------------------------------
+    def _games_wanted(self, ctx: Context, stick) -> bool:
+        """Soll der Stick jetzt das Spiele-WLAN aufmachen? Nicht, wenn er es in diesem Spiele-Modus
+        schon nicht geschafft hat (sonst flackerte das Haus-WLAN alle 30 s)."""
+        g = ctx.games
+        if not g or stick is None:
+            return False
+        if ctx.state.get("games_fail") == g.get("session"):
+            return False
+        if self._games_active(stick):
+            return True
+        caps = self.nm.phy_caps(stick.name)
+        if caps.get("ap") is False:
+            ctx.state["games_fail"] = g.get("session")
+            ctx.state["games_fail_reason"] = "Der USB-Stick kann kein eigenes WLAN aufmachen."
+            self.log("Spiele-WLAN: " + ctx.state["games_fail_reason"] + " Die Spieler kommen über das Haus-WLAN.")
+            return False
+        return True
+
+    def _games_active(self, stick) -> bool:
+        uid = profile_uuid(GAMES_ID)
+        return any(c.uuid == uid and c.device == stick.name for c in self.nm.connections())
+
+    def _games_off(self, ctx: Context) -> dict:
+        path = self.paths.conn_dir / GAMES_FILE
+        uid = profile_uuid(GAMES_ID)
+        known = any(c.uuid == uid for c in self.nm.connections())
+        if known or path.exists():
+            self.log("Spiele-WLAN wird beendet")
+            if not (known and self.nm.delete(uid).ok):
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+                self.nm.reload()
+        g = ctx.games
+        if not g:
+            ctx.state.pop("games_fail", None)
+            ctx.state.pop("games_band", None)
+            return {"wanted": False, "active": False}
+        reason = ctx.state.get("games_fail_reason") if ctx.state.get("games_fail") == g.get("session") else None
+        return {"wanted": True, "active": False, "ssid": g["ssid"], "ip": g["ip"], "fallback": True,
+                "error": reason or "Kein USB-WLAN-Stick gefunden."}
+
+    def _games_on(self, ctx: Context, stick, scale_channel: int | None) -> dict:
+        g = ctx.games
+        session = g.get("session")
+        status = {"wanted": True, "active": False, "ssid": g["ssid"], "ip": g["ip"], "adapter": stick.name,
+                  "fallback": False, "error": None, "clients": 0}
+        caps = None
+        if ctx.state.get("games_band") == f"{session}:bg":
+            plan = [("bg", None)]
+        else:
+            caps = self.nm.phy_caps(stick.name)
+            plan = [("a", 36), ("bg", None)] if caps.get("ch36") else [("bg", None)]
+        # 2,4 GHz: Kanal moeglichst weit weg vom Waage-AP
+        bg_channel = {1: 11, 6: 11, 11: 1}.get(scale_channel or 0, 11)
+        attempts = [(band, ch or bg_channel) for band, ch in plan]
+
+        path = self.paths.conn_dir / GAMES_FILE
+        current = _read(path)
+        for band, ch in attempts:
+            profile = games_ap_profile(g["ssid"], g["password"], g["ip"], stick, band, ch)
+            if current == profile.text and self._games_active(stick):
+                return self._games_clients(status, stick, band, ch)
+        # Laeuft nicht oder mit anderen Daten (z.B. neues Passwort): (neu) aufsetzen
+        last_error = ""
+        for i, (band, ch) in enumerate(attempts):
+            profile = games_ap_profile(g["ssid"], g["password"], g["ip"], stick, band, ch)
+            self.log(f"Spiele-WLAN {g['ssid']} wird gestartet: USB-Stick {stick.name}, "
+                     f"{'5 GHz' if band == 'a' else '2,4 GHz'} Kanal {ch}")
+            self._install(profile)
+            r = self.nm.up(profile.uuid)
+            if not r.ok and stick.mac and ("no suitable" in r.output.lower() or "not available" in r.output.lower()):
+                alt = games_ap_profile(g["ssid"], g["password"], g["ip"], stick, band, ch, bind_by_name=True)
+                self._install(alt)
+                r = self.nm.up(alt.uuid)
+            if r.ok:
+                self.log("Spiele-WLAN läuft")
+                if band == "bg" and i > 0:
+                    ctx.state["games_band"] = f"{session}:bg"
+                return self._games_clients(status, stick, band, ch)
+            last_error = explain(r.output)
+            self.log(f"Spiele-WLAN startet auf {'5 GHz' if band == 'a' else '2,4 GHz'} nicht ({last_error})")
+
+        # gescheitert: Profil weg, in diesem Spiele-Modus nicht erneut versuchen
+        self._games_off(replace(ctx, games=None))
+        ctx.state["games_fail"] = session
+        ctx.state["games_fail_reason"] = f"Spiele-WLAN startet nicht ({last_error})."
+        self.log(ctx.state["games_fail_reason"] + " Die Spieler kommen über das Haus-WLAN.")
+        status.update({"fallback": True, "error": ctx.state["games_fail_reason"]})
+        return status
+
+    def _games_clients(self, status: dict, stick, band: str, channel: int) -> dict:
+        status.update({"active": True, "band": "5 GHz" if band == "a" else "2,4 GHz", "channel": channel,
+                       "clients": len(self.nm.stations(stick.name))})
+        return status
+
     # --- WLAN-Liste fuer den USB-Stick -----------------------------------------------------
-    def _reconcile_wifi(self, ctx: Context, stick) -> dict:
+    def _reconcile_wifi(self, ctx: Context, stick, client: bool = True) -> dict:
         s = ctx.settings
         want: dict[str, tuple] = {}
         visible: dict[str, int] = {}          # SSID -> bestes Signal laut (zwischengespeichertem) Scan
@@ -264,7 +376,7 @@ class Reconciler:
             self._log_once("no-stick", status["error"])
         elif stick is not None:
             self._logged.discard("no-stick")
-        if s.mode == "ap_client" and stick is not None:
+        if s.mode == "ap_client" and stick is not None and client:
             entries = self.nm.scan(stick.name)
             scan = {e.ssid: e.security for e in entries}
             for e in entries:
@@ -343,6 +455,7 @@ class Reconciler:
         if status["connected"]:
             status["error"] = None
         status["selected"] = s.wifi_selected
+        status["games_mode"] = not client
         status["networks"] = [{"id": n.id, "ssid": n.ssid, "selected": n.id == s.wifi_selected,
                                "active": status["connected"] and n.ssid == ssid,
                                "visible": n.ssid in visible, "signal": visible.get(n.ssid)}

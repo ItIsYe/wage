@@ -16,6 +16,8 @@ from .settings import NetworkSettings, WifiNetwork
 AP_ID = "wage-net-ap"
 WIFI_PREFIX = "wage-wlan-"
 AP_FILE = f"{AP_ID}.nmconnection"
+GAMES_ID = "wage-games-ap"          # Spiele-WLAN auf dem USB-Stick (nur im Spiele-Modus)
+GAMES_FILE = f"{GAMES_ID}.nmconnection"
 _NS = uuid.UUID("5d0c5a52-6f1e-4d8e-9f6b-7761676e6574")
 _SAFE_SSID = re.compile(r"^[A-Za-z0-9 _.,:!#%&()+@=\-]+$")
 
@@ -95,6 +97,27 @@ def ap_profile(s: NetworkSettings, adapter: Adapter, channel: int, dhcp: tuple[s
         ("ipv6", [("method", "disabled")]),
     ])
     return Profile(AP_ID, profile_uuid(AP_ID), AP_FILE, text)
+
+
+def games_ap_profile(ssid: str, password: str, ip: str, adapter: Adapter, band: str, channel: int,
+                     bind_by_name: bool = False) -> Profile:
+    """Spiele-WLAN auf dem USB-Stick: WPA2-PSK, band "a" (5 GHz, stoert die Waage nicht) oder "bg"."""
+    conn_extra, wifi_extra = _binding(adapter, bind_by_name)
+    text = render([
+        ("connection", [
+            ("id", GAMES_ID), ("uuid", profile_uuid(GAMES_ID)), ("type", "wifi"),
+            ("autoconnect", "true"), ("autoconnect-priority", "100"), ("autoconnect-retries", "0"),
+            *conn_extra,
+        ]),
+        ("wifi", [("band", band), ("channel", str(channel)), *wifi_extra, ("mode", "ap"), ("ssid", _ssid(ssid))]),
+        ("wifi-security", [
+            ("group", "ccmp;"), ("key-mgmt", "wpa-psk"), ("pairwise", "ccmp;"), ("pmf", "1"),
+            ("proto", "rsn;"), ("psk", _escape(password)),
+        ]),
+        ("ipv4", [("address1", f"{ip}/24"), ("method", "shared")]),
+        ("ipv6", [("method", "disabled")]),
+    ])
+    return Profile(GAMES_ID, profile_uuid(GAMES_ID), GAMES_FILE, text)
 
 
 def resolve_security(net: WifiNetwork, scan_security: str | None) -> str:

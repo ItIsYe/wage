@@ -101,7 +101,7 @@ log "  Pakete aktuell"
 # === 4. Systemd Services installieren ===
 log "4/7 Systemd Services aktualisieren..."
 progress "Dienste werden installiert..." 60
-SERVICES=(wage-pi-backend wage-pi-network wage-pi-leds wage-pi-oled wage-pi-kiosk wage-pi-screen-save wage-pi-hw-mgmt)
+SERVICES=(wage-pi-backend wage-pi-network wage-pi-games wage-pi-leds wage-pi-oled wage-pi-kiosk wage-pi-screen-save wage-pi-hw-mgmt)
 for svc in "${SERVICES[@]}"; do
     SVC_FILE="$PI/systemd/${svc}.service"
     if [ -f "$SVC_FILE" ]; then
