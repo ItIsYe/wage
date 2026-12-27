@@ -149,8 +149,11 @@ class Store:
         return {**wifi, "session": values.get(mode_mod.K_MODE_SINCE, "")}
 
     def mode_key(self) -> str:
-        values = self.get(*mode_mod.KEYS[:3])
-        return f"{mode_mod.effective_mode(values)}|{values.get(mode_mod.K_MODE_SINCE, '')}"
+        """Aendert sich bei Spiele-Modus an/aus und beim Umschalten des Bands (dann sofort umstellen)."""
+        values = self.get(*mode_mod.KEYS[:3], mode_mod.K_GAMES_BAND)
+        mode = mode_mod.effective_mode(values)
+        band = values.get(mode_mod.K_GAMES_BAND, "") if mode == mode_mod.MODE_GAMES else ""
+        return f"{mode}|{values.get(mode_mod.K_MODE_SINCE, '')}|{band}"
 
     def ota_active(self) -> bool:
         until = self.get(K_OTA_UNTIL).get(K_OTA_UNTIL, "")

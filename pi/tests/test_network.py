@@ -756,3 +756,13 @@ def test_parse_phy_info():
     assert parse_phy_info(info) == {"ap": True, "ch36": True}
     assert parse_phy_info(info.replace(" * AP\n", "").replace("[36] (23.0 dBm)", "[36] (23.0 dBm) (no IR)")) == {
         "ap": False, "ch36": False}
+
+
+def test_games_band_24_forced(rig):
+    fake, rec, paths, _ = rig
+    st = rec.run(Context(settings=settings(ap_channel="11"), games={**GAMES, "band": "2.4"}, state={}))
+    assert st["games"]["active"] and st["games"]["band"] == "2,4 GHz" and st["games"]["channel"] == 1
+    assert "band=bg" in (paths.conn_dir / "wage-games-ap.nmconnection").read_text()
+    # zurueck auf 5 GHz: Profil wird neu aufgesetzt
+    st = rec.run(Context(settings=settings(ap_channel="11"), games={**GAMES, "band": "5"}, state={}))
+    assert st["games"]["band"] == "5 GHz" and "band=a" in (paths.conn_dir / "wage-games-ap.nmconnection").read_text()

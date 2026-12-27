@@ -18,10 +18,14 @@ MODES = (MODE_SCALE, MODE_GAMES)
 K_MODE, K_MODE_BOOT, K_MODE_SINCE = "pi_mode", "pi_mode_boot", "pi_mode_since"
 # Spiele-WLAN (eigener AP auf dem USB-Stick, nur im Spiele-Modus)
 K_GAMES_SSID, K_GAMES_PASSWORD = "games_wifi_ssid", "games_wifi_password"
+K_GAMES_BAND = "games_wifi_band"
+# Band des Spiele-WLANs: 5 GHz stoert die Waage (2,4 GHz) nicht; 2,4 GHz fuer aeltere Handys
+BANDS = {"5": "5 GHz", "2.4": "2,4 GHz"}
+BAND_DEFAULT = "5"
 GAMES_SSID_DEFAULT = "Wage-Spiele"
 GAMES_IP = "192.168.60.1"
 GAMES_PORT = 8001
-KEYS = (K_MODE, K_MODE_BOOT, K_MODE_SINCE, K_GAMES_SSID, K_GAMES_PASSWORD)
+KEYS = (K_MODE, K_MODE_BOOT, K_MODE_SINCE, K_GAMES_SSID, K_GAMES_PASSWORD, K_GAMES_BAND)
 
 _BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
 
@@ -69,15 +73,16 @@ def set_mode(conn: sqlite3.Connection, mode: str) -> None:
 
 
 def games_wifi(conn: sqlite3.Connection) -> dict[str, str]:
-    """SSID und Passwort des Spiele-WLANs; beim ersten Aufruf wird ein Passwort aus 8 Ziffern erzeugt
-    (leicht abzutippen, falls der QR-Code nicht geht)."""
-    v = _read(conn, (K_GAMES_SSID, K_GAMES_PASSWORD))
+    """SSID, Passwort und Band des Spiele-WLANs; beim ersten Aufruf wird ein Passwort aus 8 Ziffern
+    erzeugt (leicht abzutippen, falls der QR-Code nicht geht)."""
+    v = _read(conn, (K_GAMES_SSID, K_GAMES_PASSWORD, K_GAMES_BAND))
     ssid = v.get(K_GAMES_SSID) or GAMES_SSID_DEFAULT
     password = v.get(K_GAMES_PASSWORD) or ""
+    band = v.get(K_GAMES_BAND) if v.get(K_GAMES_BAND) in BANDS else BAND_DEFAULT
     if not password:
         password = "".join(secrets.choice("0123456789") for _ in range(8))
         _write(conn, {K_GAMES_SSID: ssid, K_GAMES_PASSWORD: password})
-    return {"ssid": ssid, "password": password, "ip": GAMES_IP}
+    return {"ssid": ssid, "password": password, "ip": GAMES_IP, "band": band}
 
 
 def validate_games_wifi(ssid: str, password: str, scale_ap_ssid: str) -> str | None:

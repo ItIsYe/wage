@@ -1646,6 +1646,7 @@ function renderGamesPage(m) {
   const pw = byId('games-password');
   if (ssid && !ssid.dataset.touched) ssid.value = m.games_wifi.ssid;
   if (pw && !pw.dataset.touched) pw.value = m.games_wifi.password;
+  document.querySelectorAll('input[name="games-band"]').forEach((r) => { r.checked = r.value === m.games_wifi.band; });
   const g = m.games_network || {};
   let text = '';
   if (on) {
@@ -1687,6 +1688,26 @@ async function setPiMode(mode) {
     await checkPiMode();
   } catch (e) {
     flash(`Fehler: ${e.message}`);
+  }
+}
+
+async function saveGamesBand(band) {
+  const out = byId('games-wifi-msg');
+  const active = byId('btn-games-stop') && byId('btn-games-stop').style.display !== 'none';
+  if (active && !confirm('Band jetzt umschalten?\nDas Spiele-WLAN startet neu, die Handys müssen sich neu verbinden.')) {
+    await checkPiMode();
+    return;
+  }
+  try {
+    await api('/api/v1/mode/games-wifi', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ band }),
+    });
+    out.className = 'msg msg-ok';
+    out.textContent = band === '5' ? 'Spiele-WLAN auf 5 GHz.' : 'Spiele-WLAN auf 2,4 GHz (Kanal weit weg von der Waage).';
+    await checkPiMode();
+  } catch (e) {
+    out.className = 'msg msg-err';
+    out.textContent = `Fehler: ${e.message}`;
   }
 }
 
