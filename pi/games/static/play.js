@@ -191,6 +191,91 @@ function renderDuel(g, gameId) {
   tickTimer();
 }
 
+// --- Kombi-Spiele mit der Waage -------------------------------------------------------------------
+let linkFilter = '';
+let lastVibe = '';
+
+function vibrateOnce(key) {
+  if (key === lastVibe) return;
+  lastVibe = key;
+  try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (_) { /* egal */ }
+}
+
+function linkPerson(id) { sendGame({ link: id }); }
+function linkNew() { sendGame({ link_new: true }); }
+
+function renderLinkPhone(g, title) {
+  const view = $('view-game');
+  if (g.playing === false) {
+    view.innerHTML = `<div class="qmeta"><span>${title}</span></div><div class="turn-line">Du schaust zu.</div>`;
+    return;
+  }
+  if (g.my_person) {
+    const mine = (g.persons || []).find((p) => p.id === g.my_person);
+    view.innerHTML = `<div class="qmeta"><span>${title}</span></div>
+      <div class="result good"><div class="big">✓ ${esc(mine ? mine.name : '')}</div><div class="sub">So heißt du an der Waage. Gleich geht es los.</div></div>`;
+    return;
+  }
+  const exists = (g.persons || []).some((p) => p.name.toLowerCase() === (g.my_name || '').toLowerCase());
+  const f = linkFilter.toLowerCase();
+  const list = (g.persons || []).filter((p) => !f || p.name.toLowerCase().includes(f));
+  const keepFocus = document.activeElement && document.activeElement.id === 'link-filter';
+  view.innerHTML = `<div class="qmeta"><span>${title}</span></div>
+    <div class="qsmall">Wer bist du an der Waage?</div>
+    <div class="status" style="text-align:left">Damit deine Läufe in der richtigen Bestenliste landen.</div>
+    ${exists ? '' : `<button class="wide" onclick="linkNew()">Neu anlegen als „${esc(g.my_name)}“</button>`}
+    <input id="link-filter" placeholder="Name suchen …" value="${esc(linkFilter)}" style="margin-top:12px" autocomplete="off">
+    <div class="person-list">${list.map((p) => `<button class="secondary" ${p.taken ? 'disabled' : ''} onclick="linkPerson(${p.id})">
+      ${esc(p.name)}${p.taken ? ' <small>(vergeben)</small>' : ''}</button>`).join('') || '<div class="muted">Keine Treffer</div>'}</div>`;
+  const input = $('link-filter');
+  input.addEventListener('input', () => { linkFilter = input.value; renderLinkPhone(g, title); });
+  if (keepFocus) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+}
+
+function renderWheelPhone(g) {
+  const view = $('view-game');
+  if (g.phase === 'link') { renderLinkPhone(g, 'Glücksrad'); return; }
+  let body;
+  if (g.phase === 'ready') body = '<div class="turn-line">Gleich dreht sich das Rad …</div>';
+  else if (g.phase === 'spin') body = '<div class="turn-line pulse">Das Rad dreht sich …</div>';
+  else if (g.phase === 'go') {
+    if (g.target === g.me) {
+      vibrateOnce(`wheel:${g.spin_id}`);
+      body = '<div class="result good"><div class="big">🍺 Du bist dran!</div><div class="sub">Ab an die Waage.</div></div>';
+    } else {
+      body = `<div class="turn-line"><b>${esc(g.target_name)}</b> muss an die Waage</div>`;
+    }
+    if (!g.online) body += '<div class="status">Die Waage ist gerade offline – der Lauf kommt trotzdem an.</div>';
+  } else {
+    const r = g.result || {};
+    body = `<div class="result ${r.player === g.me ? 'good' : 'none'}"><div class="sub">${esc(r.name)}</div><div class="big">${esc(r.time)}</div>
+      ${r.best ? '<div class="sub">🏆 Neue Bestzeit!</div>' : ''}</div>`;
+  }
+  view.innerHTML = `<div class="qmeta"><span>Glücksrad</span></div>${body}`;
+}
+
+function renderScaleDuelPhone(g) {
+  const view = $('view-game');
+  if (g.phase === 'link') { renderLinkPhone(g, 'Waagen-Duell'); return; }
+  const names = Object.fromEntries(g.players.map((p) => [p.id, p.name]));
+  let body;
+  if (g.phase === 'turn') {
+    if (g.current === g.me) {
+      vibrateOnce(`duel:${g.current}`);
+      body = '<div class="result good"><div class="big">⚖️ Du bist dran!</div><div class="sub">Ab an die Waage.</div></div>';
+    } else {
+      body = `<div class="turn-line"><b>${esc(names[g.current])}</b> ist an der Waage</div>`;
+    }
+  } else if (g.phase === 'between') {
+    body = `<div class="turn-line">Gleich ist <b>${esc(g.players[1].name)}</b> dran</div>`;
+  } else {
+    const w = g.players.find((p) => p.id === g.winner);
+    body = `<div class="result ${w && w.id === g.me ? 'good' : (g.playing && w ? 'bad' : 'none')}"><div class="big">${w ? (w.id === g.me ? '🏆 Gewonnen!' : `${esc(w.name)} gewinnt`) : 'Unentschieden'}</div></div>`;
+  }
+  const times = `<ul>${g.players.map((p) => `<li class="${p.id === g.me ? 'me' : ''}"><span style="flex:1">${esc(p.name)}</span><b>${p.done ? esc(p.time) : '…'}</b></li>`).join('')}</ul>`;
+  view.innerHTML = `<div class="qmeta"><span>Waagen-Duell</span>${g.playing ? '<span>Du spielst mit</span>' : ''}</div>${body}${times}`;
+}
+
 function tickTimer() {
   const bar = $('p-tbar');
   const t = $('p-timer');
@@ -207,6 +292,8 @@ function render(s) {
     show('view-game');
     if (s.game_id === 'quiz') renderQuiz(s.game, s.you);
     else if (DUEL[s.game_id]) renderDuel(s.game, s.game_id);
+    else if (s.game_id === 'wheel') renderWheelPhone(s.game);
+    else if (s.game_id === 'scale_duel') renderScaleDuelPhone(s.game);
     status(`Raum ${s.room.code} · ${s.you.name}`);
     return;
   }

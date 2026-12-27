@@ -304,6 +304,169 @@ function renderDuel(g, gameId) {
   tickTimer();
 }
 
+// --- Kombi-Spiele mit der Waage (Gluecksrad, Waagen-Duell) ---------------------------------------
+const SCALE = { wheel: { icon: '🎡', title: 'Glücksrad' }, scale_duel: { icon: '⚖️', title: 'Waagen-Duell' } };
+const WHEEL_COLORS = ['#ef4444', '#3b82f6', '#eab308', '#22c55e', '#a855f7', '#f97316', '#06b6d4', '#ec4899', '#84cc16', '#6366f1'];
+let wheelRot = 0;
+let wheelSpinId = -1;
+let wheelKey = '';
+let scaleSince = 0;      // lokale Zeit, seit der auf den Lauf gewartet wird
+
+function onlinePill(g) {
+  return g.online ? '<span class="pill ok">Waage verbunden</span>'
+    : '<span class="pill warn">Waage offline – der Lauf kommt an, sobald sie wieder verbunden ist</span>';
+}
+
+function scaleTop(gameId, extra) {
+  const m = SCALE[gameId];
+  return `<div class="host-top"><h1>${m.icon} ${m.title}</h1><span class="muted">${extra || ''}</span><div class="spacer"></div></div>`;
+}
+
+function renderLink(g, gameId) {
+  const tiles = g.players.map((p) => `<div class="link-tile ${p.person ? 'ok' : ''}">
+      <b>${esc(p.name)}</b><span>${p.person ? `⚖️ ${esc(p.person)}` : '<i class="pulse">wählt noch …</i>'}</span></div>`).join('');
+  const linked = g.players.filter((p) => p.person).length;
+  const canStart = gameId === 'wheel' ? linked > 0 : g.ready;
+  $('game-view').innerHTML = `${scaleTop(gameId, 'Wer ist wer an der Waage?')}
+    <div></div>
+    <div class="link-main">
+      <p class="link-hint">📱 Am Handy die eigene Person der Waage wählen oder neu anlegen –<br>so landen die Läufe in der richtigen Bestenliste.</p>
+      <div class="link-grid">${tiles}</div>
+    </div>
+    <div class="host-bottom">
+      <button class="secondary" onclick="send({action:'end_game'})">Abbrechen</button>
+      <div class="spacer"></div>
+      <span class="muted">${linked}/${g.players.length} bereit</span>
+      <button ${canStart ? '' : 'disabled'} onclick="send({action:'game',cmd:'start'})">${gameId === 'wheel' && !g.ready ? 'Ohne die anderen los' : 'Los'}</button>
+    </div>`;
+}
+
+function wheelSvg(segments) {
+  const n = segments.length;
+  const R = 150;
+  const seg = 360 / n;
+  const pt = (deg, r) => {
+    const rad = ((deg - 90) * Math.PI) / 180;
+    return [160 + r * Math.cos(rad), 160 + r * Math.sin(rad)];
+  };
+  let parts = '';
+  segments.forEach((sgm, i) => {
+    const a0 = i * seg;
+    const a1 = (i + 1) * seg;
+    const color = WHEEL_COLORS[i % WHEEL_COLORS.length];
+    if (n === 1) {
+      parts += `<circle cx="160" cy="160" r="${R}" fill="${color}"/>`;
+    } else {
+      const [x0, y0] = pt(a0, R);
+      const [x1, y1] = pt(a1, R);
+      parts += `<path d="M160 160 L${x0} ${y0} A${R} ${R} 0 ${seg > 180 ? 1 : 0} 1 ${x1} ${y1} Z" fill="${color}" stroke="#0b0f1a" stroke-width="2"/>`;
+    }
+    const mid = a0 + seg / 2;
+    const [tx, ty] = pt(mid, R * 0.62);
+    const name = sgm.name.length > 10 ? `${sgm.name.slice(0, 9)}…` : sgm.name;
+    parts += `<text x="${tx}" y="${ty}" transform="rotate(${mid - 90} ${tx} ${ty})" text-anchor="middle" dominant-baseline="middle">${esc(name)}</text>`;
+  });
+  return `<svg viewBox="0 0 320 320" class="wheel-svg"><g id="wheel-g" style="transform-origin:160px 160px;transform:rotate(${wheelRot}deg)">${parts}</g>
+    <circle cx="160" cy="160" r="22" fill="#0b0f1a" stroke="#fff" stroke-width="3"/></svg>`;
+}
+
+function spinWheel(g) {
+  const n = g.segments.length;
+  const i = g.segments.findIndex((x) => x.id === g.target);
+  const target = (i + g.offset) * (360 / n);
+  const base = Math.ceil((wheelRot + 1800 + target) / 360) * 360;
+  wheelRot = base - target;
+  const el = $('wheel-g');
+  if (!el) return;
+  const ms = Math.max(800, g.spin_ms || 0);
+  el.style.transition = 'none';
+  void el.getBoundingClientRect();
+  el.style.transition = `transform ${ms}ms cubic-bezier(.12,.6,.1,1)`;
+  el.style.transform = `rotate(${wheelRot}deg)`;
+}
+
+function renderWheel(g) {
+  if (g.phase === 'link') { wheelKey = ''; renderLink(g, 'wheel'); return; }
+  const segKey = `${g.spin_id || 0}:${(g.segments || []).map((x) => x.id).join(',')}`;
+  if (!$('wheel-box') || wheelKey !== segKey) {
+    // Rad nur neu zeichnen, wenn sich die Felder aendern - sonst springt die Drehung
+    const keepRot = wheelRot;
+    $('game-view').innerHTML = `${scaleTop('wheel', g.pool === 'last3' ? 'Die 3 Letzten der Gesamtwertung' : 'Alle Spieler')}
+      <div></div>
+      <div class="wheel-layout">
+        <div class="wheel-wrap"><div class="wheel-pointer">▼</div><div id="wheel-box"></div></div>
+        <div class="wheel-side"><div id="wheel-banner" class="wheel-banner"></div><div id="wheel-hist"></div></div>
+      </div>
+      <div class="host-bottom" id="wheel-bottom"></div>`;
+    wheelRot = keepRot;
+    $('wheel-box').innerHTML = (g.segments || []).length ? wheelSvg(g.segments) : '<div class="muted">Niemand auf dem Rad – erst Personen zuordnen.</div>';
+    wheelKey = segKey;
+  }
+  if (g.phase === 'spin' && g.spin_id !== wheelSpinId) {
+    wheelSpinId = g.spin_id;
+    requestAnimationFrame(() => spinWheel(g));
+  }
+  let banner;
+  if (g.phase === 'ready') banner = '<div class="big-line">Wer muss an die Waage?</div>';
+  else if (g.phase === 'spin') banner = '<div class="big-line pulse">Das Rad dreht sich …</div>';
+  else if (g.phase === 'go') {
+    scaleSince = Date.now() - (g.waiting_s || 0) * 1000;
+    banner = `<div class="big-line">👉 ${esc(g.target_name)} an die Waage!</div>
+      <div class="muted">Warte auf den Lauf … <span id="wait-s"></span></div>${onlinePill(g)}`;
+  } else {
+    const r = g.result || {};
+    banner = `<div class="muted">${esc(r.name)}</div><div class="result-time">${esc(r.time)}</div>
+      ${r.best ? '<div class="best">🏆 Neue Bestzeit!</div>' : ''}`;
+  }
+  $('wheel-banner').innerHTML = banner;
+  $('wheel-hist').innerHTML = (g.history || []).length
+    ? `<h2>Zuletzt</h2><ul>${g.history.map((h) => `<li><span>${esc(h.name)}</span><b>${esc(h.time)}</b></li>`).join('')}</ul>` : '';
+  const spinBtn = `<button ${g.phase === 'spin' ? 'disabled' : ''} onclick="send({action:'game',cmd:'spin'})">${g.phase === 'ready' ? 'Drehen' : 'Nochmal drehen'}</button>`;
+  $('wheel-bottom').innerHTML = `<button class="secondary" onclick="send({action:'end_game'})">Spiel beenden</button>
+    <div class="spacer"></div>${g.phase === 'go' ? '<button class="secondary" onclick="send({action:\'game\',cmd:\'skip\'})">Überspringen</button>' : ''}${spinBtn}`;
+  tickWait();
+}
+
+function renderScaleDuel(g) {
+  if (g.phase === 'link') { renderLink(g, 'scale_duel'); return; }
+  const cards = g.players.map((p) => {
+    const atScale = g.current === p.id && g.phase === 'turn';
+    const won = g.winner === p.id;
+    const state = p.done ? `<div class="result-time small">${esc(p.time || '–')}</div>`
+      : (atScale ? '<div class="pulse at-scale">an der Waage …</div>' : '<div class="muted">wartet</div>');
+    return `<div class="sd-card ${atScale ? 'active' : ''} ${won ? 'won' : ''}"><div class="dname">${esc(p.name)}</div>${state}</div>`;
+  }).join('<div class="sd-vs">VS</div>');
+  const names = Object.fromEntries(g.players.map((p) => [p.id, p.name]));
+  let banner = '';
+  if (g.phase === 'turn') {
+    scaleSince = Date.now() - (g.waiting_s || 0) * 1000;
+    banner = `<div class="big-line">👉 ${esc(names[g.current])} an die Waage!</div>
+      <div class="muted">Warte auf den Lauf … <span id="wait-s"></span></div>${onlinePill(g)}`;
+  } else if (g.phase === 'between') {
+    revealDeadline = Date.now() + (g.next_ms || 0);
+    banner = `<div class="big-line">Gleich ist ${esc(g.players[1].name)} dran</div>`;
+  } else if (g.phase === 'final') {
+    const w = g.players.find((p) => p.id === g.winner);
+    banner = w ? `<div class="big-line">🏆 ${esc(w.name)} gewinnt mit ${esc(w.time)}!</div>` : '<div class="big-line">Unentschieden!</div>';
+  }
+  let right = '';
+  if (g.phase === 'turn') right = '<button class="secondary" onclick="if(confirm(\'Überspringen? Wer nicht misst, hat keine Zeit.\')) send({action:\'game\',cmd:\'skip\'})">Überspringen</button>';
+  else if (g.phase === 'between') right = '<button id="next-btn" onclick="send({action:\'game\',cmd:\'next\'})">Weiter</button>';
+  else if (g.phase === 'final') right = '<button onclick="send({action:\'end_game\'})">Zurück zur Lobby</button>';
+  $('game-view').innerHTML = `${scaleTop('scale_duel', 'Wer ist schneller?')}
+    <div></div>
+    <div class="sd-main"><div class="sd-cards">${cards}</div><div class="sd-banner">${banner}</div></div>
+    <div class="host-bottom">${g.phase === 'final' ? '' : '<button class="secondary" onclick="send({action:\'end_game\'})">Spiel beenden</button>'}<div class="spacer"></div>${right}</div>`;
+  tickWait();
+  tickTimer();
+}
+
+function tickWait() {
+  const el = $('wait-s');
+  if (el && scaleSince) el.textContent = `${Math.floor((Date.now() - scaleSince) / 1000)} s`;
+}
+setInterval(tickWait, 500);
+
 // --- Zustand ------------------------------------------------------------------------------------
 function render(s) {
   lastState = s;
@@ -318,7 +481,10 @@ function render(s) {
   if (inGame) {
     if (s.game_id === 'quiz') renderQuiz(s.game);
     else if (DUEL[s.game_id]) renderDuel(s.game, s.game_id);
+    else if (s.game_id === 'wheel') renderWheel(s.game);
+    else if (s.game_id === 'scale_duel') renderScaleDuel(s.game);
   } else {
+    wheelKey = '';
     renderLobby(s);
   }
 }

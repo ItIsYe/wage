@@ -181,7 +181,14 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
 - **4 gewinnt / Tic-Tac-Toe**: zwei Spieler am Handy (vor dem Start auswählen, sonst zufällig), alle anderen
   schauen am Bildschirm zu. 1 Runde oder Best of 3, wer anfängt wechselt. 30 s pro Zug, danach Zufallszug.
   Punkte: Rundensieg 500, Unentschieden je 200, Sieger des Duells +500.
-- Es folgen: Glücksrad & Waagen-Duell.
+- **Kombi-Spiele mit der Waage** (Pi ist Waage und Spielleiter): Vor dem ersten Kombi-Spiel wählt jeder am Handy
+  seine Person der Waage oder legt sich neu an – gilt für den ganzen Abend. Das Spiel stellt die Person an der
+  Waage ein und wartet auf ihren nächsten Lauf (Status „ok“); der Lauf landet ganz normal in Läufen und
+  Bestenliste. Am Ende ist wieder die vorher aktive Person eingestellt.
+  - **Glücksrad**: dreht sich auf dem Bildschirm und bestimmt, wer an die Waage muss (alle oder die 3 Letzten der
+    Gesamtwertung), zeigt die Zeit und ob es eine neue Bestzeit ist. Keine Spielpunkte.
+  - **Waagen-Duell**: zwei Spieler messen nacheinander, der Schnellere bekommt 500 Punkte (gleich schnell je 200).
+    Wer nicht kommt, kann übersprungen werden.
 
 ## LED-Status
 

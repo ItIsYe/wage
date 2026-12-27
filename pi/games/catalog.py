@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from .board import MODES as DUEL_MODES, ConnectFour, TicTacToe
 from .quiz import COUNTS, KINDS, TIMES, Quiz
+from .scale_games import WHEEL_POOLS, ScaleDuel, Wheel
 
 # Duelle: zwei Spieler auswaehlen (sonst zufaellig), 1 Runde oder Best of 3
 _DUEL_OPTIONS = [
@@ -27,13 +28,16 @@ GAMES = [
      "available": True, "min_players": 2, "options": _DUEL_OPTIONS},
     {"id": "tictactoe", "title": "Tic-Tac-Toe", "icon": "❌", "players": "2", "uses_scale": False,
      "available": True, "min_players": 2, "options": _DUEL_OPTIONS},
-    {"id": "wheel", "title": "Glücksrad", "icon": "🎡", "players": "2–10", "uses_scale": True,
-     "available": False, "note": "kommt in Schritt 4"},
+    {"id": "wheel", "title": "Glücksrad", "icon": "🎡", "players": "1–10", "uses_scale": True,
+     "available": True, "min_players": 1,
+     "options": [{"key": "pool", "label": "Aufs Rad", "choices": [[k, v] for k, v in WHEEL_POOLS.items()],
+                  "default": "all"}]},
     {"id": "scale_duel", "title": "Waagen-Duell", "icon": "⚖️", "players": "2", "uses_scale": True,
-     "available": False, "note": "kommt in Schritt 4"},
+     "available": True, "min_players": 2,
+     "options": [{"key": "players", "label": "Spieler", "type": "players", "count": 2}]},
 ]
 
-FACTORIES = {"quiz": Quiz, "connect4": ConnectFour, "tictactoe": TicTacToe}
+FACTORIES = {"quiz": Quiz, "connect4": ConnectFour, "tictactoe": TicTacToe, "wheel": Wheel, "scale_duel": ScaleDuel}
 
 
 def public() -> list[dict]:

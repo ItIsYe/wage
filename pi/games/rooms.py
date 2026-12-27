@@ -34,6 +34,7 @@ class Player:
     score: int = 0
     connected: bool = False
     joined_at: float = field(default_factory=time.time)
+    person_id: int | None = None      # Person der Waage (Kombi-Spiele), gilt fuer den ganzen Abend
 
     def public(self) -> dict:
         return {"id": self.id, "name": self.name, "score": self.score, "connected": self.connected}

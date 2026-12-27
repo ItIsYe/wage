@@ -265,7 +265,7 @@ def test_quiz_through_service(games):
     with gc.websocket_connect("/ws/host") as host, \
             gc.websocket_connect(f"/ws/play?token={t1}") as p1, gc.websocket_connect(f"/ws/play?token={t2}") as p2:
         _recv(p1, "state"), _recv(p2, "state")
-        host.send_text(json.dumps({"action": "start_game", "game": "wheel"}))
+        host.send_text(json.dumps({"action": "start_game", "game": "gibtsnicht"}))
         assert "nächsten Schritte" in _recv(host, "notice")["message"]
         host.send_text(json.dumps({"action": "start_game", "game": "quiz",
                                    "options": {"count": 5, "seconds": 15, "kind": "choice"}}))
@@ -393,3 +393,163 @@ def test_duel_through_service(games):
         while st["game"]["board"][1][1] == 0:
             st = _recv(host, "state")
         assert st["game"]["last"] == [1, 1] and st["game"]["turn"] != g["turn"]
+
+
+
+# --- Kombi-Spiele mit der Waage ------------------------------------------------------------------
+def _wait_phase(ws, phase):
+    for _ in range(50):
+        st = _recv(ws, "state")
+        if st.get("game") and st["game"].get("phase") == phase:
+            return st
+    raise AssertionError(f"Phase {phase} kam nicht")
+
+
+class FakeScale:
+    def __init__(self):
+        self.people = [{"id": 2, "name": "Anna"}, {"id": 3, "name": "Opa"}]
+        self.active = 1
+        self.activations = []
+        self.runs = []          # (id, person_id, time_ms)
+        self.online = True
+
+    def persons(self):
+        return list(self.people)
+
+    def create_person(self, name):
+        hit = next((p for p in self.people if p["name"].lower() == name.lower()), None)
+        if hit:
+            return hit["id"]
+        pid = max(p["id"] for p in self.people) + 1
+        self.people.append({"id": pid, "name": name})
+        return pid
+
+    def active_person(self):
+        return self.active
+
+    def activate(self, pid):
+        self.active = pid
+        self.activations.append(pid)
+
+    def last_run_id(self):
+        return max((r[0] for r in self.runs), default=0)
+
+    def add_run(self, time_ms, person=None):
+        self.runs.append((self.last_run_id() + 1, self.active if person is None else person, time_ms))
+
+    def new_run(self, after, pid):
+        for rid, person, t in self.runs:
+            if rid > after and person == pid:
+                best = min((x[2] for x in self.runs if x[1] == pid and x[0] < rid), default=None)
+                return {"id": rid, "time_ms": t, "best_before": best}
+        return None
+
+    def scale_online(self):
+        return self.online
+
+
+def test_wheel_link_spin_and_run():
+    import random
+    from games.scale_games import SPIN_SECONDS, Wheel
+    r, (a, b, c) = _quiz_room()
+    store = FakeScale()
+    store.active = 3
+    w = Wheel(r, {"pool": "all"}, now=0.0, store=store, rng=random.Random(7))
+    assert w.phase == "link"
+    pv = w.player_view(a.id, 0)
+    assert pv["phase"] == "link" and [p["name"] for p in pv["persons"]] == ["Anna", "Opa"]
+    assert w.on_player(a.id, {"link": 2}, 0)                     # Anna waehlt "Anna"
+    assert not w.on_player(b.id, {"link": 2}, 0)                 # schon vergeben
+    assert not w.on_player(b.id, {"link": 99}, 0)                # gibt es nicht
+    assert w.on_player(b.id, {"link_new": True}, 0)              # legt "P1" neu an
+    assert r.players[b.id].person_id == 4 and w.phase == "link"
+    assert w.host_view(0)["ready"] is False                      # c fehlt noch
+    assert w.on_host({"cmd": "start"}, 0) and w.phase == "ready" # Spielleitung startet ohne c
+    assert {s["id"] for s in w.host_view(0)["segments"]} == {a.id, b.id}
+    assert w.on_host({"cmd": "spin"}, 1.0) and w.phase == "spin"
+    hv = w.host_view(1.0)
+    assert hv["target"] in (a.id, b.id) and hv["spin_ms"] == int(SPIN_SECONDS * 1000) and len(hv["segments"]) == 2
+    assert w.tick(1.0 + SPIN_SECONDS) and w.phase == "go"
+    target_person = r.players[w.target].person_id
+    assert store.active == target_person
+    store.add_run(5000, person=3)                                # Lauf einer anderen Person zaehlt nicht
+    assert not w.tick(7.0)
+    store.add_run(4321)
+    assert w.tick(8.0) and w.phase == "result"
+    assert w.host_view(8)["result"]["time"] == "4,32 s" and w.host_view(8)["result"]["best"]
+    w.finish()
+    assert store.active == 3                                     # vorher aktive Person zurueck
+
+
+def test_wheel_last3_pool():
+    import random
+    from games.scale_games import Wheel
+    r = Room("WHEE")
+    ps = [r.join("WHEE", f"S{i}") for i in range(5)]
+    for i, p in enumerate(ps):
+        p.connected, p.person_id, p.score = True, 10 + i, i * 100
+    w = Wheel(r, {"pool": "last3"}, now=0.0, store=FakeScale(), rng=random.Random(1))
+    assert w.phase == "ready"                                    # alle schon zugeordnet
+    assert {s["id"] for s in w.host_view(0)["segments"]} == {ps[0].id, ps[1].id, ps[2].id}
+
+
+def test_scale_duel_order_points_and_skip():
+    import random
+    from games.scale_games import DUEL_WIN, RESULT_SECONDS, ScaleDuel
+    r, (a, b, c) = _quiz_room()
+    a.person_id, b.person_id = 2, 3
+    store = FakeScale()
+    d = ScaleDuel(r, {"players": [a.id, b.id]}, now=0.0, store=store, rng=random.Random(3))
+    assert d.phase == "turn"                                     # beide zugeordnet: sofort los
+    first, second = d.duelists
+    assert store.active == r.players[first].person_id
+    store.add_run(6000)
+    assert d.tick(1.0) and d.phase == "between"
+    assert d.host_view(1.0)["players"][0]["time"] == "6,00 s"
+    assert d.tick(1.0 + RESULT_SECONDS) and d.phase == "turn" and store.active == r.players[second].person_id
+    store.add_run(5500)
+    assert d.tick(10.0) and d.phase == "final" and d.winner == second
+    assert d.points() == {second: DUEL_WIN}
+    assert d.player_view(c.id, 10)["playing"] is False
+    # Zweiter kommt nicht: Spielleitung ueberspringt -> Erster gewinnt
+    d2 = ScaleDuel(r, {"players": [a.id, b.id]}, now=0.0, store=store, rng=random.Random(3))
+    store.add_run(7000)
+    d2.tick(1.0)
+    assert d2.on_host({"cmd": "next"}, 2.0) and d2.phase == "turn"
+    assert d2.on_host({"cmd": "skip"}, 3.0) and d2.phase == "final" and d2.winner == d2.duelists[0]
+
+
+def test_wheel_through_service_with_real_runs(games, client, monkeypatch):
+    from games import scale_games
+    monkeypatch.setattr(scale_games, "SPIN_SECONDS", 0.05)
+    monkeypatch.setattr(scale_games, "POLL_SECONDS", 0.0)
+    gc, service = games
+    code = service.hub.room.code
+    client.post("/api/v1/persons", json={"name": "Anna"})
+    before = client.get("/api/v1/persons").json()["active_person_id"]
+    token = gc.post("/api/join", json={"code": code, "name": "Anna"}).json()["token"]
+    with gc.websocket_connect("/ws/host") as host, gc.websocket_connect(f"/ws/play?token={token}") as phone:
+        _recv(phone, "state")
+        host.send_text(json.dumps({"action": "start_game", "game": "wheel", "options": {"pool": "all"}}))
+        pv = _recv(phone, "state")
+        while not (pv.get("game") and pv["game"]["phase"] == "link"):
+            pv = _recv(phone, "state")
+        anna = next(p["id"] for p in pv["game"]["persons"] if p["name"] == "Anna")
+        phone.send_text(json.dumps({"action": "game", "link": anna}))
+        _wait_phase(host, "ready")
+        host.send_text(json.dumps({"action": "game", "cmd": "spin"}))
+        _wait_phase(host, "go")
+        assert client.get("/api/v1/persons").json()["active_person_id"] == anna
+        # die Waage meldet einen Lauf -> landet bei Anna und im Spiel
+        client.post("/api/v1/runs/heartbeat", json={"device_id": "waage-01", "boot_id": 1, "firmware_version": "x"})
+        r = client.post("/api/v1/runs", json={
+            "protocol_version": 1, "device_id": "waage-01", "boot_id": 1, "run_number": 1, "event_id": "w-1-1",
+            "time_ms": 3456, "start_weight_g": 330.0, "status": "ok", "firmware_version": "x", "queue_depth": 0})
+        assert r.status_code in (200, 201)
+        st = _wait_phase(host, "result")
+        assert st["game"]["result"]["time"] == "3,46 s" and st["game"]["result"]["name"] == "Anna"
+        host.send_text(json.dumps({"action": "end_game"}))
+        st = _recv(host, "state")
+        while st["game_id"]:
+            st = _recv(host, "state")
+    assert client.get("/api/v1/persons").json()["active_person_id"] == before
