@@ -13,6 +13,7 @@
 
 #include "config.h"
 #include "types.h"
+#include "reset_logic.h"
 #include "display_module.h"
 #include "led_module.h"
 #include "scale_module.h"
@@ -566,25 +567,21 @@ static void applyPendingConfigIfAllowed(){
 static void handleResetRequestIfAllowed(uint32_t now){
   (void)now;
   if (!webIsResetRequested()) return;
-  const bool canResetNow = (
-    state == State::IDLE_WAIT_GLASS ||
-    state == State::STANDBY ||
-    state == State::WAIT_EMPTY_AFTER_RESULT ||
-    state == State::ERROR_RECOVER
-  );
-  if (!canResetNow) {
-    webSetResetStatusMsg("Reset wartet auf sicheren Zustand.");
-    return;
-  }
-  // Die Nullung erfolgt sofort. Steht noch ein Glas auf der Waage, waere der Nullpunkt falsch
-  // (frueher moeglich in "Bitte leeren" und im Fehlerzustand).
-  if (!isStable && state != State::IDLE_WAIT_GLASS && state != State::STANDBY) {
-    webSetResetStatusMsg("Reset wartet auf ruhige Waage.");
-    return;
-  }
-  if (absFilt >= activeConfig.emptyThresholdG) {
-    webSetResetStatusMsg("Reset wartet: bitte Waage leeren.");
-    return;
+  switch (resetDecision(state, isStable, w_filt, activeConfig.emptyThresholdG, webIsResetForced())) {
+    case ResetDecision::WaitSafeState:
+      webSetResetStatusMsg("Reset wartet auf sicheren Zustand.");
+      return;
+    case ResetDecision::WaitStable:
+      webSetResetStatusMsg("Reset wartet auf ruhige Waage.");
+      return;
+    case ResetDecision::WaitEmpty: {
+      char msg[120];
+      snprintf(msg, sizeof(msg), "Reset wartet: Waage zeigt %.0f g - bitte leeren. Ist sie leer: 'Nullen erzwingen'.", w_filt);
+      webSetResetStatusMsg(msg);
+      return;
+    }
+    case ResetDecision::Run:
+      break;
   }
 
   err = ErrCode::OK;

@@ -14,6 +14,8 @@ RuntimeConfig webGetPendingConfig();
 void webClearPendingConfig();
 
 bool webIsResetRequested();
+// Benutzer hat "Nullen erzwingen" gedrueckt (Waage ist leer, Anzeige trotzdem ueber der Leer-Schwelle)
+bool webIsResetForced();
 void webClearResetRequested();
 
 void webSetResetStatusMsg(const String& msg);
