@@ -101,7 +101,8 @@ h3 { font-size: 0.75rem; font-weight: 700; margin: 0 0 10px; color: var(--text-m
   flex-wrap: wrap;
 }
 
-.card-row-info { flex: 1; min-width: 0; }
+/* Text und Knopf nebeneinander; wird der Text zu schmal (Handy), rutscht der Knopf darunter */
+.card-row-info { flex: 1 1 260px; min-width: 0; }
 .card-row-info b { display: block; font-size: 0.95rem; color: var(--text); margin-bottom: 3px; }
 .card-row-info small { font-size: 0.8rem; color: var(--text-muted); }
 
@@ -208,6 +209,7 @@ tr:last-child td { border-bottom: none; }
 tr:hover td { background: rgba(255,255,255,.02); }
 .runs-table td.run-actions { white-space: nowrap; }
 .runs-table td.run-actions button { padding: 8px 10px; margin: 2px 0; }
+.runs-table td.run-actions .btn-danger { padding: 8px 12px; }
 .runs-table select { min-width: 130px; }
 .runs-table input { min-width: 110px; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -319,6 +321,12 @@ pre { white-space: pre-wrap; word-wrap: break-word; background: var(--bg-card2);
 @keyframes pulse-dot { 0%,100%{transform:scale(.8);opacity:.5} 50%{transform:scale(1.2);opacity:1} }
 
 /* === Responsive === */
+/* Pi-Bildschirm (1024 px): Laeufe-Tabelle ohne seitliches Scrollen */
+@media (max-width: 1100px) {
+  .runs-table td, .runs-table th { padding: 8px 7px; }
+  .runs-table select { min-width: 112px; }
+  .runs-table input { min-width: 90px; width: 100%; }
+}
 @media (max-width: 900px) {
   header { padding: 0 8px; }
   nav a { padding: 6px 10px; }

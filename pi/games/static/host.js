@@ -70,7 +70,7 @@ function renderLobby(s) {
   $('games').innerHTML = (s.games || []).map((g) => `
     <button class="game ${g.available ? '' : 'soon'}" onclick="chooseGame('${esc(g.id)}')">
       <span class="icon">${esc(g.icon)}</span>
-      <b>${esc(g.title)}</b>
+      <b>${esc(g.short || g.title)}</b>
       <small>${g.uses_scale ? '<span class="tag">Waage</span> ' : ''}${esc(g.players)}${g.available ? '' : ' · ' + esc(g.note)}</small>
     </button>`).join('');
 }
@@ -134,6 +134,7 @@ function chooseGame(id) {
   if (!g.available) { notice(`${g.title} ${g.note}.`); return; }
   setupGame = { id, values: {} };
   $('setup-title').textContent = `${g.icon} ${g.title}`;
+  $('setup-about').textContent = `${g.about || ''}${g.min_players > 1 ? ` · ab ${g.min_players} Spielern` : ''}`;
   const players = ((lastState.room || {}).players || []).filter((p) => p.connected);
   $('setup-options').innerHTML = (g.options || []).map((o) => {
     if (o.type === 'players') {

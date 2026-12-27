@@ -139,6 +139,10 @@ async function loadStatus() {
   }
 }
 
+// Status eines Laufs lesbar (gespeichert werden die Kuerzel ok / manual / error)
+const RUN_STATUS = { ok: 'OK', manual: 'Manuell', error: 'Fehler' };
+const runStatus = (s) => RUN_STATUS[s] || s || '—';
+
 async function loadRuns() {
   const table = byId("runs-body");
   if (!table) return;
@@ -158,12 +162,12 @@ async function loadRuns() {
       <tr>
         <td>${r.id}</td><td>${r.run_number}</td><td>${r.time_ms}</td><td>${r.start_weight_g}</td>
         <td><select id="run-person-${r.id}"><option value="">— keine Person —</option>${personOptions}</select></td>
-        <td>${esc(fmtTs(r.measured_at || r.received_at))}</td><td>${esc(r.status)}</td>
+        <td>${esc(fmtTs(r.measured_at || r.received_at))}</td><td>${esc(runStatus(r.status))}</td>
         <td><input id="run-note-${r.id}" value="${esc(r.note || "")}" maxlength="200"></td>
         <td class="run-actions">
           <button onclick="window.location.href='/runs/'+${r.id}" style="background:var(--bg-card2);border:1px solid var(--border);color:var(--text)">Details</button>
           <button onclick="saveRun(${r.id})">Speichern</button>
-          <button class="btn-danger" onclick="deleteRun(${r.id})">Löschen</button>
+          <button class="btn-danger" title="Löschen" aria-label="Lauf ${r.id} löschen" onclick="deleteRun(${r.id})">✕</button>
         </td>
       </tr>`).join("");
     runs.runs.forEach((r) => { const sel = byId(`run-person-${r.id}`); if (sel) sel.value = r.person_id ? String(r.person_id) : ""; });
@@ -1306,7 +1310,7 @@ async function loadRunDetail() {
     byId('d-time').textContent = r.time_ms != null ? (r.time_ms / 1000).toFixed(3) + ' s (' + r.time_ms + ' ms)' : '—';
     byId('d-start-thr').textContent = r.start_drop_threshold_g != null ? r.start_drop_threshold_g + ' g' : '—';
     byId('d-stop-thr').textContent = r.stop_rise_threshold_g != null ? r.stop_rise_threshold_g + ' g' : '—';
-    byId('d-status').textContent = r.status || '—';
+    byId('d-status').textContent = runStatus(r.status);
 
     // Gerät
     byId('d-device').textContent = r.device_id || '—';
@@ -1321,7 +1325,7 @@ async function loadRunDetail() {
     const badge = byId('run-status-badge');
     if (badge) {
       const ok = r.status === 'ok' || r.status === 'manual';
-      badge.innerHTML = `<span style="background:${ok ? 'var(--ok)' : 'var(--err)'};color:#fff;font-size:.75rem;font-weight:700;padding:3px 10px;border-radius:999px">${esc(r.status || '?')}</span>`;
+      badge.innerHTML = `<span style="background:${ok ? 'var(--ok)' : 'var(--err)'};color:#fff;font-size:.75rem;font-weight:700;padding:3px 10px;border-radius:999px">${esc(runStatus(r.status))}</span>`;
     }
 
     // Bearbeiten
