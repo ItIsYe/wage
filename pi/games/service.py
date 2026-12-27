@@ -238,7 +238,15 @@ class Hub:
                     await self.broadcast()
             except Exception as e:  # ein fehlerhaftes Spiel darf den Dienst nicht anhalten
                 print(f"games tick: {e}", flush=True)
-            await asyncio.sleep(TICK_SECONDS)
+            # Spiele mit genauem Zeitpunkt (Buzzer-Startsignal): bis dahin schlafen statt bis zum naechsten Takt
+            delay = TICK_SECONDS
+            try:
+                wake = self.game.wake_at() if self.game else None
+                if wake is not None:
+                    delay = min(TICK_SECONDS, max(0.005, wake - time.monotonic()))
+            except Exception:
+                pass
+            await asyncio.sleep(delay)
 
     async def broadcast(self) -> None:
         for ws in list(self.hosts):

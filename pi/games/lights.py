@@ -5,7 +5,7 @@ Endzeit. Zeiten sind Unix-Zeit (time.time()), weil der LED-Dienst ein eigener Pr
 """
 from __future__ import annotations
 
-COUNTDOWN_PHASES = {"question", "write", "draw", "play", "choose", "place"}
+COUNTDOWN_PHASES = {"question", "write", "draw", "play", "choose", "place", "bet"}
 FLASH_PHASES = {"reveal", "round_over", "round_end", "between", "result"}
 
 
@@ -17,7 +17,11 @@ def light_for(game_id: str, view: dict | None, now: float) -> dict:
         return {"effect": "party"}
     if game_id == "wheel" and phase == "spin":
         return {"effect": "spin", "until": round(now + view.get("spin_ms", 0) / 1000, 1)}
-    if game_id in ("wheel", "scale_duel") and phase in ("go", "turn"):
+    if game_id == "buzzer" and phase == "armed":
+        return {"effect": "buzzer", "go": round(now + view.get("go_in_ms", 0) / 1000, 2)}
+    if game_id == "buzzer" and phase == "go":
+        return {"effect": "buzzer", "go": round(now - view.get("go_since_ms", 0) / 1000, 2)}
+    if view.get("at_scale"):                       # jemand muss an die Waage (Kombi-Spiele)
         return {"effect": "scale"}
     if phase in COUNTDOWN_PHASES and view.get("remaining_ms") and view.get("duration_ms"):
         return {"effect": "countdown", "end": round(now + view["remaining_ms"] / 1000, 1),
@@ -31,7 +35,7 @@ def same(a: dict | None, b: dict) -> bool:
     """Gleicher Lichtzustand? Endzeiten duerfen um eine halbe Sekunde schwanken (jede Ansicht rechnet neu)."""
     if not a or a.get("effect") != b.get("effect"):
         return False
-    for k in ("end", "until"):
+    for k in ("end", "until", "go"):
         if k in b and abs(float(a.get(k, 0)) - float(b[k])) > 0.5:
             return False
     return a.get("key") == b.get("key") and a.get("duration") == b.get("duration")

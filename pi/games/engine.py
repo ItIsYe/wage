@@ -41,6 +41,11 @@ class Game:
     def tick(self, now: float) -> bool:
         return False
 
+    def wake_at(self) -> float | None:
+        """Naechster Zeitpunkt (monotonic), zu dem tick() genau laufen soll (z.B. Startsignal beim Buzzer).
+        Ohne Angabe laeuft tick() im normalen Takt des Spieldienstes (TICK_SECONDS)."""
+        return None
+
     # --- Ansichten --------------------------------------------------------------------------
     def host_view(self, now: float) -> dict:
         return {}
@@ -55,6 +60,18 @@ class Game:
     def points(self) -> dict[str, int]:
         """Punkte dieses Spiels je Spieler-ID; werden beim Zurueckkehren zur Lobby gutgeschrieben."""
         return {}
+
+
+def ranking(room: Room, totals: dict[str, int]) -> list[dict]:
+    """Rangliste aller Spieler im Raum (gleiche Punkte = gleicher Platz)."""
+    rows = [{"id": pid, "name": p.name, "points": totals.get(pid, 0)} for pid, p in room.players.items()]
+    rows.sort(key=lambda r: (-r["points"], r["name"].casefold()))
+    place, prev = 0, None
+    for i, r in enumerate(rows):
+        if r["points"] != prev:
+            place, prev = i + 1, r["points"]
+        r["place"] = place
+    return rows
 
 
 def monotonic() -> float:

@@ -747,7 +747,12 @@ def test_light_for_phases():
     b = light_for("quiz", {"phase": "reveal", "index": 2}, 100)
     assert a["effect"] == "flash" and not same(a, b)
     assert light_for("wheel", {"phase": "spin", "spin_ms": 5000}, 100) == {"effect": "spin", "until": 105.0}
-    assert light_for("scale_duel", {"phase": "turn"}, 100) == {"effect": "scale"}
+    assert light_for("scale_duel", {"phase": "turn", "at_scale": "p1"}, 100) == {"effect": "scale"}
+    assert light_for("timebet", {"phase": "go", "at_scale": "p1"}, 100) == {"effect": "scale"}
+    assert light_for("buzzer", {"phase": "armed", "go_in_ms": 3000}, 100) == {"effect": "buzzer", "go": 103.0}
+    assert same(light_for("buzzer", {"phase": "armed", "go_in_ms": 3000}, 100),
+                light_for("buzzer", {"phase": "go", "go_since_ms": 100}, 103.1))
+    assert light_for("timebet", {"phase": "bet", "remaining_ms": 5000, "duration_ms": 40000}, 100)["effect"] == "countdown"
     assert light_for("slf", {"phase": "review"}, 100) == {"effect": "game"}
     assert light_for("ships", {"phase": "final"}, 100) == {"effect": "party"}
 
@@ -880,3 +885,154 @@ def test_published_join_ignores_old_round():
     assert mode_mod.published_join({**base, "games_join": json.dumps({"code": "ABCD", "at": time.time()})})["code"] == "ABCD"
     assert mode_mod.published_join({**base, "games_join": json.dumps({"code": "ABCD", "at": time.time() - 60})}) == {}
     assert mode_mod.published_join({**base, "pi_mode_boot": "anderer-start", "games_join": "{}"}) is None
+
+
+# --- Partyspiele 1: Wer wuerde eher, Buzzer, Zeit-Wette ------------------------------------------------
+def test_wwe_votes_majority_and_final():
+    import random
+    from games.party import MAJORITY_POINTS, WhoWouldRather, load_wwe
+    assert len(load_wwe()) >= 60 and all(q.startswith("… ") and q.endswith("?") for q in load_wwe())
+    r, (a, b, c) = _quiz_room()
+    g = WhoWouldRather(r, {"rounds": 5, "seconds": 20}, now=0.0, questions=[f"… Frage {i}?" for i in range(8)],
+                       rng=random.Random(2))
+    assert g.phase == "question" and len(g.rounds) == 5
+    assert not g.on_player(a.id, {"vote": "gibtsnicht"}, 1)
+    assert g.on_player(a.id, {"vote": c.id}, 1) and g.on_player(b.id, {"vote": a.id}, 1)
+    assert g.on_player(b.id, {"vote": c.id}, 2)                  # Stimme geaendert
+    assert g.phase == "question"
+    assert g.on_player(c.id, {"vote": a.id}, 2)                  # alle abgestimmt -> Aufloesung
+    assert g.phase == "reveal"
+    res = g.host_view(2)["result"]
+    assert res["top"] == ["P2"] and res["top_votes"] == 2 and res["rows"][0]["votes"] == 2
+    assert g.player_view(a.id, 2)["my_points"] == MAJORITY_POINTS and g.player_view(c.id, 2)["my_points"] == 0
+    # Gleichstand: beide Meistgenannten zaehlen; Zeitablauf loest auf
+    g.on_host({"cmd": "next"}, 3)
+    g.on_player(a.id, {"vote": b.id}, 4)
+    g.on_player(b.id, {"vote": a.id}, 4)
+    assert g.tick(30)
+    assert g.phase == "reveal" and sorted(g.result["top"]) == ["P0", "P1"]
+    assert g.points() == {a.id: 2 * MAJORITY_POINTS, b.id: 2 * MAJORITY_POINTS}
+    for t in range(3):
+        g.on_host({"cmd": "next"}, 40 + t)
+        g.on_host({"cmd": "next"}, 40 + t)
+    g.on_host({"cmd": "next"}, 45)
+    assert g.phase == "final" and g.finished
+    f = g.host_view(50)
+    assert f["ranking"][0]["points"] == 200 and f["most_named"] == ["P0", "P2"] and f["most_votes"] == 2
+
+
+def test_buzzer_false_start_latency_and_scoring():
+    import random
+    from games.party import FALSE_START, PLACE_POINTS, Buzzer
+    r, (a, b, c) = _quiz_room()
+    g = Buzzer(r, {"rounds": 5}, now=0.0, rng=random.Random(3))
+    assert g.phase == "armed" and 2 <= g.go_at <= 6 and g.wake_at() == g.go_at
+    ev = g.pop_events()
+    assert ev and ev[0]["kind"] == "ping" and sorted(ev[0]["to"]) == sorted([a.id, b.id, c.id])
+    assert "go_in_ms" in g.host_view(0) and "go_in_ms" not in g.player_view(a.id, 0)
+    g.on_player(b.id, {"pong": 0.0}, 0.2)                        # 200 ms Laufzeit hin und zurueck
+    assert g.latency(b.id) == pytest.approx(0.1)
+    assert g.on_player(c.id, {"buzz": True}, 1.0)                # zu frueh
+    assert g.player_view(c.id, 1.0)["false_start"]
+    assert not g.on_player(c.id, {"buzz": True}, 1.1)
+    go = g.go_at
+    assert g.tick(go) and g.phase == "go" and g.wake_at() is None
+    assert g.on_player(a.id, {"buzz": True}, go + 0.30)
+    assert g.on_player(b.id, {"buzz": True}, go + 0.35)          # 350 - 100 ms Laufzeit = 250 ms -> schneller
+    assert g.phase == "result"                                   # alle durch (c Fehlstart)
+    res = g.host_view(go + 1)["results"]
+    assert [x["name"] for x in res] == ["P1", "P0", "P2"]
+    assert res[0]["ms"] == 250 and res[0]["points"] == PLACE_POINTS[0] and res[2]["points"] == FALSE_START
+    assert g.points() == {b.id: PLACE_POINTS[0], a.id: PLACE_POINTS[1], c.id: 0}     # nie unter 0
+    # ohne Druck: nach dem Zeitfenster auswerten; nach dem Ergebnis automatisch weiter
+    assert g.tick(go + 100) and g.phase == "armed" and g.round == 2
+    assert g.tick(g.go_at) and g.phase == "go"
+    assert g.tick(g.go_time + 3.1) and g.phase == "result" and g.results == []
+    g.round = 5
+    g.on_host({"cmd": "next"}, 200)
+    f = g.host_view(200)
+    assert f["phase"] == "final" and f["best"] == {"round": 1, "name": "P1", "ms": 250}
+
+
+def _scale_people(store, room):
+    for i, p in enumerate(room.players.values()):
+        store.people.append({"id": 10 + i, "name": p.name})
+
+
+def test_timebet_rounds_scoring_and_skip():
+    import random
+    from games.scale_games import BET_EXACT_BONUS, BET_POINTS, TimeBet, parse_seconds
+    assert parse_seconds("5,2") == 5200 and parse_seconds("5.25 s") == 5250 and parse_seconds("12") == 12000
+    assert parse_seconds("0") is None and parse_seconds("abc") is None and parse_seconds("9999") is None
+    r, (a, b, c) = _quiz_room()
+    store = FakeScale()
+    _scale_people(store, r)
+    store.person_stats = lambda pid: {"best": 4800, "last": 5100, "count": 3}
+    g = TimeBet(r, {"rounds": 3}, now=0.0, store=store, rng=random.Random(4))
+    assert g.phase == "link"
+    for i, p in enumerate((a, b, c)):
+        assert g.on_player(p.id, {"link": 10 + i}, 0)
+    assert g.phase == "bet" and g.round == 1
+    runner = g.runner
+    others = [p for p in (a, b, c) if p.id != runner]
+    v = g.host_view(0)
+    assert v["best"] == "4,80 s" and v["last"] == "5,10 s" and v["remaining_ms"] == 40000
+    assert not g.on_player(runner, {"bet": "5"}, 1)              # Laeufer wettet nicht
+    assert not g.on_player(others[0].id, {"bet": "quatsch"}, 1)
+    assert g.on_player(others[0].id, {"bet": "5,0"}, 1)
+    assert g.phase == "bet"
+    assert g.on_player(others[1].id, {"bet": "6"}, 2)            # alle getippt -> an die Waage
+    assert g.phase == "go" and store.active == r.players[runner].person_id
+    assert g.host_view(2)["at_scale"] == runner
+    store.add_run(5050)
+    assert g.tick(3) and g.phase == "result"
+    rows = g.result["rows"]
+    assert rows[0]["id"] == others[0].id and rows[0]["exact"] and rows[0]["points"] == BET_POINTS[0] + BET_EXACT_BONUS
+    assert rows[1]["points"] == BET_POINTS[1] and rows[1]["diff_text"] == "0,95 s"
+    assert g.player_view(others[1].id, 3)["mine"]["place"] == 2
+    # naechster Lauf: anderer Laeufer; "Anderer Laeufer" waehlt neu ohne die Runde zu zaehlen
+    assert g.tick(3 + 13) and g.phase == "bet" and g.round == 2 and g.runner != runner
+    second = g.runner
+    assert g.on_host({"cmd": "skip"}, 20) and g.round == 2 and g.runner not in (second,)
+    assert g.on_host({"cmd": "next"}, 21) and g.phase == "go"       # Wetten schliessen
+    store.add_run(7000)
+    g.tick(22)
+    g.on_host({"cmd": "next"}, 23)
+    g.on_host({"cmd": "next"}, 24)
+    store.add_run(6000)
+    g.tick(25)
+    g.on_host({"cmd": "next"}, 26)
+    assert g.phase == "final" and g.finished and g.host_view(26)["ranking"][0]["points"] == BET_POINTS[0] + BET_EXACT_BONUS
+
+
+def test_led_buzzer_frames():
+    from leds.game_lights import frame
+    red = frame({"effect": "buzzer", "go": 105}, 10, 100.0)
+    assert red[0][0] > 0 and red[0][1] == 0
+    green = frame({"effect": "buzzer", "go": 105}, 10, 105.1)
+    assert green[0] == (0, 255, 40)
+    later = frame({"effect": "buzzer", "go": 105}, 10, 110)
+    assert 0 < later[0][1] < 255
+
+
+def test_buzzer_through_service_ping_and_go(games):
+    gc, service = games
+    code = service.hub.room.code
+    t1 = gc.post("/api/join", json={"code": code, "name": "Anna"}).json()["token"]
+    with gc.websocket_connect("/ws/host") as host, gc.websocket_connect(f"/ws/play?token={t1}") as p1:
+        _recv(p1, "state")
+        st = _recv(host, "state")
+        while not any(p["connected"] for p in st["room"]["players"]):
+            st = _recv(host, "state")
+        host.send_text(json.dumps({"action": "start_game", "game": "buzzer", "options": {"rounds": 5}}))
+        ev = _recv(p1, "game_event")["event"]
+        assert ev["kind"] == "ping"
+        p1.send_text(json.dumps({"action": "game", "pong": ev["t"]}))
+        go_at = service.hub.game.go_at
+        st = _wait_phase(p1, "go")
+        late = service.hub.game.go_time - go_at
+        assert 0 <= late < 0.1                                      # Startsignal puenktlich, nicht erst im naechsten Takt
+        assert service.hub.game.rtt.get(service.hub.room.by_token(t1).id)
+        p1.send_text(json.dumps({"action": "game", "buzz": True}))
+        st = _wait_phase(p1, "result")
+        assert st["game"]["mine"]["place"] == 1 and st["game"]["mine"]["ms"] >= 0

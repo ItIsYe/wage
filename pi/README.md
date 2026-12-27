@@ -204,6 +204,17 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
     Gesamtwertung), zeigt die Zeit und ob es eine neue Bestzeit ist. Keine Spielpunkte.
   - **Waagen-Duell**: zwei Spieler messen nacheinander, der Schnellere bekommt 500 Punkte (gleich schnell je 200).
     Wer nicht kommt, kann übersprungen werden.
+- **Wer würde eher …?** (ab 3 Spielern): Frage auf dem Bildschirm, alle stimmen am Handy für einen Mitspieler
+  (auch für sich selbst, änderbar bis zur Auflösung). 5/10/15 Fragen, 15/20/30 s. Wer mit der Mehrheit stimmt,
+  bekommt 100 Punkte (bei Gleichstand zählen alle Meistgenannten). Am Ende: wer am häufigsten genannt wurde.
+  Fragen: `pi/games/data/werwuerde_de.json`.
+- **Reaktions-Buzzer**: „Achtung“ (LEDs rot pulsierend), nach 2–6 s zufällig das Startsignal – Bildschirm,
+  LEDs und Handys werden grün. Punkte nach Reihenfolge 300/200/150/100/50, Fehlstart (zu früh gedrückt) −100
+  (Gesamtpunkte nie unter 0). Gemessen wird am Pi; die Laufzeit des WLANs zu jedem Handy wird per Ping gemessen
+  und abgezogen, damit ein langsameres Handy keinen Nachteil hat. 5/10/15 Runden.
+- **Zeit-Wette** (Kombi mit der Waage): reihum muss einer an die Waage (jeder einmal, bevor jemand zweimal dran
+  ist), alle anderen tippen vorher seine Zeit (Bestzeit und letzte Zeit stehen als Hinweis dabei). Nächster
+  Tipp 300, zweiter 200, dritter 100; auf 0,1 s genau +200. „Anderer Läufer“, wenn jemand nicht kann. 3/5/10 Läufe.
 - **LEDs im Spiele-Modus** (Helligkeit „Spiele“ unter **Konfiguration → 3) LED-Konfiguration**): Lobby lila-türkiser
   Verlauf; läuft die Zeit (Frage, Zug, Malen, Schreiben), zeigt jeder Streifen einen Balken, der kürzer wird
   (grün → gelb → rot, die letzten 5 s blinkend); kurzer weißer Blitz bei Auflösung/Rundenende; Glücksrad =
