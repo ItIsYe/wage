@@ -31,6 +31,7 @@ static String networkInfo;
 static WebServer server(WEB_SERVER_PORT);
 static Preferences prefs;
 static bool resetRequested = false;
+static bool restartRequested = false;
 static String resetStatusMsg;
 static uint32_t lastWebServiceMs = 0;
 static uint32_t lastReconnectAttemptMs = 0;
@@ -784,6 +785,14 @@ void webConfigSetup() {
   };
   server.on("/reset-error", HTTP_POST, resetHandler);
   server.on("/reset", HTTP_POST, resetHandler);
+  // Neustart (vom Pi): ausgefuehrt in main.cpp, nie mitten in einer Messung. Gesperrt waehrend
+  // Firmware-Update und WLAN-Umzug (der Umzug steht nur im RAM und waere sonst weg).
+  server.on("/api/restart", HTTP_POST, [](){
+    if (otaIsBusy()) { sendJsonResult(409, false, "Firmware-Update laeuft"); return; }
+    if (wifisw::state() != wifisw::State::None) { sendJsonResult(409, false, "WLAN-Umzug laeuft"); return; }
+    restartRequested = true;
+    sendJsonResult(200, true, "Neustart folgt");
+  });
   auto disableDebugModesHandler = [](){
     disableDebugModesNow();
     server.send(200, "text/plain; charset=utf-8", "Debug deaktiviert");
@@ -1019,6 +1028,7 @@ bool webHasPendingConfig() { return pendingConfigValid; }
 RuntimeConfig webGetPendingConfig() { return pendingConfig; }
 void webClearPendingConfig() { pendingConfigValid = false; }
 bool webIsResetRequested() { return resetRequested; }
+bool webIsRestartRequested() { return restartRequested; }
 void webClearResetRequested() { resetRequested = false; }
 void webSetResetStatusMsg(const String& msg) { resetStatusMsg = msg; }
 bool webIsWifiApMode() { return wifiApMode; }

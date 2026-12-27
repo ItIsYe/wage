@@ -24,6 +24,7 @@ from .api_stats import router as stats_router
 from .api_led_config import router as led_config_router
 from .activity import ActivityMiddleware
 from .api_esp_proxy import router as esp_proxy_router
+from .api_scale import router as scale_router
 from .config import APP_VERSION, PI_ROOT
 from .config_migration import ensure_config_defaults
 from .database import get_connection, init_db, db_cursor
@@ -72,6 +73,7 @@ app.include_router(esp_firmware_router)
 app.include_router(hardware_config_router)
 app.include_router(stats_router)
 app.include_router(led_config_router)
+app.include_router(scale_router)
 
 
 @app.get("/config/leds", response_class=HTMLResponse)

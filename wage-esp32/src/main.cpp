@@ -95,6 +95,7 @@ static void oledService(uint32_t now);
 static void stateMachineService(uint32_t now);
 static void applyPendingConfigIfAllowed();
 static void handleResetRequestIfAllowed(uint32_t now);
+static void handleRestartRequestIfAllowed();
 static void showStatus(const char* line1, const char* line2);
 static void resetNegativeDetection();
 static void resetRuntimeAfterTare();
@@ -586,6 +587,20 @@ static void handleResetRequestIfAllowed(uint32_t now){
   setState(State::BOOT_TARE);
 }
 
+// Neustart auf Anfrage (Pi): nie mitten in einer Messung, sonst sofort. Noch nicht
+// uebernommene Einstellungen werden vorher gespeichert, nicht gesendete Laeufe liegen
+// ohnehin im Flash. Beim Start nullt die Waage neu.
+static void handleRestartRequestIfAllowed(){
+  if (!webIsRestartRequested() || state == State::TIMING) return;
+  if (webHasPendingConfig()) webConfigSaveToPrefs(webGetPendingConfig());
+  Serial.println("[SYS] Neustart auf Anfrage");
+  oledMsg2("Neustart...", "");
+  ledClear();
+  ledShow();
+  delay(300);  // Antwort an den Pi und Serial-Ausgabe noch rausgehen lassen
+  ESP.restart();
+}
+
 void loop() {
   if (state != State::TIMING) ArduinoOTA.handle();
   const uint32_t now = millis();
@@ -629,6 +644,7 @@ void loop() {
 
   const uint32_t resetStartUs = PERFORMANCE_DEBUG ? micros() : 0;
   handleResetRequestIfAllowed(now);
+  handleRestartRequestIfAllowed();
   const uint32_t resetDurUs = PERFORMANCE_DEBUG ? (micros() - resetStartUs) : 0;
 
   const bool safeToRetry = (

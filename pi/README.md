@@ -102,6 +102,8 @@ pi/
 | GET/POST | `/api/v1/system/debug-mode` | Debug-Modus |
 | POST | `/api/v1/system/shutdown` | Pi herunterfahren |
 | POST | `/api/v1/system/reboot` | Pi neu starten |
+| POST | `/api/v1/scale/restart` | Waage neu starten (nicht mitten in einer Messung, nicht während Firmware-Update/WLAN-Umzug) |
+| GET | `/api/v1/scale/restart/status` | Hat sich die Waage nach dem Neustart zurückgemeldet? (neue Boot-ID) |
 | POST | `/api/v1/system/update/apply` | Pi-Code aktualisieren |
 | GET | `/api/v1/esp-firmware/cache` | Welche ESP-Firmware liegt im Pi-Cache? |
 | POST | `/api/v1/esp-firmware/sync` | ESP-Firmware von GitHub laden (SHA256 gegen das Manifest geprüft) |
@@ -173,6 +175,8 @@ Helligkeiten konfigurierbar unter **Konfiguration → 3) LED-Konfiguration**:
 - **Zurück zur Oberfläche:** Symbol **Waage-Oberfläche** auf dem Desktop (oder im Startmenü).
 - **Dienste neu starten:** Symbol **wage-Dienste neu starten** auf dem Desktop oder Status → *Dienste neu starten*
   (LEDs, OLED, Bildschirmschoner, Backend; der Pi bleibt an). Gleiches Skript: `pi/scripts/restart_services.sh`.
+- **Waage neu starten:** Status → *Waage neu starten*. Die Waage nullt beim Start neu (vorher nichts auflegen);
+  die Seite wartet, bis sie sich mit neuer Boot-ID zurückmeldet. Ist die Waage nicht erreichbar, hilft nur Strom aus/an.
 - Die Symbole legt `pi/scripts/install_desktop_shortcuts.sh` an (läuft bei Installation und jedem Update).
 - Nach einem Neustart des Pi startet die Waage-Oberfläche wieder automatisch.
 

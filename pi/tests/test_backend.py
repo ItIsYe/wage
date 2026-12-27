@@ -530,3 +530,61 @@ def test_screen_decide_debug_mode_keeps_screen_on_and_pi_running():
     assert ss.decide({}, up) == (False, False)                          # Datenbank nicht lesbar -> nichts tun
     assert ss.decide(cfg(30, auto_shutdown_after_minutes="0"), up) == (True, False)
     assert ss.decide(cfg(30, power_save_after_minutes="0"), up) == (False, True)
+
+
+def _fake_scale(monkeypatch, response=None, exc=None):
+    import httpx
+    from backend import api_scale
+    posted = []
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def post(self, url, **k):
+            posted.append(url)
+            if exc:
+                raise exc
+            return response
+    monkeypatch.setattr(api_scale.httpx, "AsyncClient", FakeClient)
+    return posted
+
+
+def test_scale_restart(client, monkeypatch):
+    import httpx
+    from backend.database import db_cursor
+    # Ohne Meldung der Waage ist die IP unbekannt
+    assert client.post("/api/v1/scale/restart").json()["ok"] is False
+
+    client.post("/api/v1/runs/heartbeat", json={"device_id": "waage-01", "boot_id": 7, "firmware_version": "x"})
+    posted = _fake_scale(monkeypatch, httpx.Response(200, json={"ok": True, "message": "Neustart folgt"}))
+    d = client.post("/api/v1/scale/restart").json()
+    assert d["ok"] is True and d["boot_id"] == 7 and posted == ["http://testclient/api/restart"]
+
+    q = {"requested_at": d["requested_at"], "boot_id": 7}
+    assert client.get("/api/v1/scale/restart/status", params=q).json()["back"] is False
+    # Gleiche Boot-ID kurz vor dem Neustart zaehlt nicht, erst die neue
+    client.post("/api/v1/runs/heartbeat", json={"device_id": "waage-01", "boot_id": 7, "firmware_version": "x"})
+    assert client.get("/api/v1/scale/restart/status", params=q).json()["back"] is False
+    client.post("/api/v1/runs/heartbeat", json={"device_id": "waage-01", "boot_id": 8, "firmware_version": "x"})
+    assert client.get("/api/v1/scale/restart/status", params=q).json()["back"] is True
+
+    # Ablehnung durch die Waage, alte Firmware, keine Antwort
+    _fake_scale(monkeypatch, httpx.Response(409, json={"ok": False, "message": "WLAN-Umzug laeuft"}))
+    d = client.post("/api/v1/scale/restart").json()
+    assert d["ok"] is False and "WLAN-Umzug" in d["message"]
+    _fake_scale(monkeypatch, httpx.Response(404, text="Not found"))
+    assert "aktualisieren" in client.post("/api/v1/scale/restart").json()["message"]
+    _fake_scale(monkeypatch, exc=httpx.ReadTimeout("t"))
+    assert "antwortet nicht" in client.post("/api/v1/scale/restart").json()["message"]
+
+    # Gesperrt waehrend Netzwerkaenderung und Firmware-Update - dann geht keine Anfrage raus
+    posted = _fake_scale(monkeypatch, httpx.Response(200, json={"ok": True}))
+    with db_cursor() as (_, cur):
+        cur.execute("INSERT INTO app_state(key, value) VALUES('network_apply_request', 'r1')")
+    assert "Netzwerk" in client.post("/api/v1/scale/restart").json()["message"]
+    with db_cursor() as (_, cur):
+        cur.execute("INSERT INTO app_state(key, value) VALUES('network_apply_done', 'r1')")
+        cur.execute("INSERT INTO app_state(key, value) VALUES('esp_ota_active_until', '2999-01-01T00:00:00+00:00')")
+    assert "Firmware-Update" in client.post("/api/v1/scale/restart").json()["message"]
+    assert posted == []
