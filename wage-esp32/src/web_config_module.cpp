@@ -31,7 +31,6 @@ static String networkInfo;
 static WebServer server(WEB_SERVER_PORT);
 static Preferences prefs;
 static bool resetRequested = false;
-static bool resetForced = false;   // Benutzer bestaetigt: Waage ist leer, trotz Anzeige nullen
 static String resetStatusMsg;
 static uint32_t lastWebServiceMs = 0;
 static uint32_t lastReconnectAttemptMs = 0;
@@ -155,11 +154,9 @@ static String renderConfigPage(const RuntimeConfig& c, const String& errorMsg = 
   h += F("<p><b>Pending:</b> "); h += (pendingConfigValid ? F("ja") : F("nein")); h += F("</p>");
   h += F("<p><b>Hinweis:</b> Netzwerk / WLAN-Aenderungen werden gespeichert und erst nach Neustart aktiv.</p></div>");
   if (errorMsg.length()) { h += F("<div class='err'><b>Fehler:</b> "); h += htmlEscape(errorMsg); h += F("</div>"); }
-  if (resetRequested) { h += F("<div class='err'><b>Reset:</b> Reset wartet auf sicheren Zustand</div>"); }
   if (state == State::TIMING) { h += F("<div class='err'><b>Info:</b> Reset wird erst nach der Messung ausgefuehrt</div>"); }
   if (resetStatusMsg.length()) { h += F("<div class='err'><b>Status:</b> "); h += htmlEscape(resetStatusMsg); h += F("</div>"); }
   h += F("<form method='POST' action='/reset-error'><button type='submit'>Fehlerreset / Neu nullen</button></form>");
-  if (resetRequested && !resetForced) h += F("<form method='POST' action='/reset-error'><input type='hidden' name='force' value='1'><button type='submit'>Nullen erzwingen (nur wenn die Waage wirklich leer ist)</button></form>");
   h += F("<form method='POST' action='/debug/off'><button type='submit'>Alle Debug-Modi deaktivieren</button></form>");
   h += F("<p><a href='/debug/off'>Alle Debug-Modi per Link deaktivieren</a></p>");
   h += F("<form method='POST' action='/save'>");
@@ -273,7 +270,6 @@ static String renderBusyPage(const String& hint = "") {
   if (resetStatusMsg.length()) { h += F("<p class='hint'><b>Status:</b> "); h += htmlEscape(resetStatusMsg); h += F("</p>"); }
   h += F("<form method='GET' action='/'><button type='submit'>Neu laden</button></form>");
   h += F("<form method='POST' action='/reset'><button type='submit'>Reset anfordern</button></form>");
-  if (resetRequested && !resetForced) h += F("<form method='POST' action='/reset-error'><input type='hidden' name='force' value='1'><button type='submit'>Nullen erzwingen (nur wenn die Waage wirklich leer ist)</button></form>");
   h += F("<form method='POST' action='/debug/off'><button type='submit'>Alle Debug-Modi deaktivieren</button></form>");
   h += F("<p><a href='/debug/off'>Alle Debug-Modi per Link deaktivieren</a></p>");
   h += F("</body></html>");
@@ -782,9 +778,7 @@ void webConfigSetup() {
   // /reset-error (Konfigseite) und /reset (Seite "Waage aktiv") loesen denselben Reset aus
   auto resetHandler = [](){
     resetRequested = true;
-    resetForced = (server.arg("force") == "1");
-    resetStatusMsg = resetForced ? "Nullen erzwungen. Wird ausgefuehrt, sobald die Waage ruhig ist."
-                                 : "Reset angefordert. Wird sicher ausgefuehrt.";
+    resetStatusMsg = "Reset angefordert. Nullung folgt sofort.";
     server.sendHeader("Location","/");
     server.send(303);
   };
@@ -1025,7 +1019,6 @@ bool webHasPendingConfig() { return pendingConfigValid; }
 RuntimeConfig webGetPendingConfig() { return pendingConfig; }
 void webClearPendingConfig() { pendingConfigValid = false; }
 bool webIsResetRequested() { return resetRequested; }
-bool webIsResetForced() { return resetForced; }
-void webClearResetRequested() { resetRequested = false; resetForced = false; }
+void webClearResetRequested() { resetRequested = false; }
 void webSetResetStatusMsg(const String& msg) { resetStatusMsg = msg; }
 bool webIsWifiApMode() { return wifiApMode; }

@@ -65,7 +65,7 @@ Im AP-Modus erreichbar unter der AP-IP:
 - API-Ziel: `http://192.168.50.1:8000/api/v1/runs` (Host `192.168.50.1`, Port `8000` = Vorgabe, Pfad `/api/v1/runs`)
 - Geraete-Name aendern wirkt sofort fuer neue Laeufe und den Heartbeat (kein Neustart noetig)
 - Externe Schnittstelle aus: bereits gepufferte Laeufe bleiben erhalten und werden nach dem Einschalten gesendet; neue Laeufe werden nicht gepuffert
-- Fehlerreset / Neu nullen: nullt auch bei verrutschtem Nullpunkt (Anzeige negativ, Fehler NEGATIVE). Zeigt die Waage mehr als die Leer-Schwelle an (Glas steht noch drauf), wartet er; ist sie wirklich leer, erscheint "Nullen erzwingen"
+- Fehlerreset / Neu nullen (Webinterface): greift immer und sofort, auch bei verrutschtem Nullpunkt (Fehler NEGATIVE). Vorher nichts auf die Waage legen - genullt wird, was gerade draufliegt
 
 ### Umzug in ein geändertes Waage-WLAN (vom Pi angestoßen)
 Ändert sich Name oder Passwort von `wage-net`, zieht die Waage mit um (`src/wifi_switch.cpp`):

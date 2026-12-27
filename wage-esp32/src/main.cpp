@@ -13,7 +13,6 @@
 
 #include "config.h"
 #include "types.h"
-#include "reset_logic.h"
 #include "display_module.h"
 #include "led_module.h"
 #include "scale_module.h"
@@ -564,24 +563,16 @@ static void applyPendingConfigIfAllowed(){
   webClearPendingConfig();
 }
 
+// Fehlerreset / Neu nullen aus dem Webinterface: greift immer und sofort, egal was die Waage anzeigt.
+// (516ed73 wartete auf eine leere Waage - bei verrutschtem Nullpunkt, also genau wenn der Reset
+// gebraucht wird, wartete er ewig.) Einzige Ausnahme: eine gerade laufende Messung wird nicht
+// abgebrochen, der Reset folgt direkt danach.
 static void handleResetRequestIfAllowed(uint32_t now){
   (void)now;
   if (!webIsResetRequested()) return;
-  switch (resetDecision(state, isStable, w_filt, activeConfig.emptyThresholdG, webIsResetForced())) {
-    case ResetDecision::WaitSafeState:
-      webSetResetStatusMsg("Reset wartet auf sicheren Zustand.");
-      return;
-    case ResetDecision::WaitStable:
-      webSetResetStatusMsg("Reset wartet auf ruhige Waage.");
-      return;
-    case ResetDecision::WaitEmpty: {
-      char msg[120];
-      snprintf(msg, sizeof(msg), "Reset wartet: Waage zeigt %.0f g - bitte leeren. Ist sie leer: 'Nullen erzwingen'.", w_filt);
-      webSetResetStatusMsg(msg);
-      return;
-    }
-    case ResetDecision::Run:
-      break;
+  if (state == State::TIMING) {
+    webSetResetStatusMsg("Reset folgt direkt nach der Messung.");
+    return;
   }
 
   err = ErrCode::OK;
