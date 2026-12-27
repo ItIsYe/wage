@@ -138,6 +138,59 @@ function renderQuiz(g, you) {
       <div class="sub">Richtig: <b>${esc(g.correct_text)}</b></div>${yours}</div>${mine}`;
 }
 
+// --- Duelle (4 gewinnt, Tic-Tac-Toe) -------------------------------------------------------------
+const DUEL = { connect4: '4 gewinnt', tictactoe: 'Tic-Tac-Toe' };
+
+function duelMove(move) {
+  sendGame({ move });
+}
+
+function renderDuel(g, gameId) {
+  const view = $('view-game');
+  const names = Object.fromEntries(g.players.map((p) => [p.id, p.name]));
+  const ttt = gameId === 'tictactoe';
+  const legal = new Set(g.legal || []);
+  const win = new Set((g.win_line || []).map(([r, c]) => `${r},${c}`));
+  const last = g.last ? `${g.last[0]},${g.last[1]}` : '';
+  deadline = Date.now() + (g.remaining_ms || 0);
+  durationMs = g.duration_ms || 1;
+  let cells = '';
+  for (let r = 0; r < g.rows; r += 1) {
+    for (let c = 0; c < g.cols; c += 1) {
+      const v = g.board[r][c];
+      const move = ttt ? r * 3 + c : c;          // 4 gewinnt: Tippen in eine Spalte wirft dort ein
+      const can = g.your_turn && legal.has(move);     // 4 gewinnt: ganze Spalte antippbar
+      const mark = ttt ? (v === 1 ? '✕' : v === 2 ? '◯' : '') : '';
+      cells += `<div class="cell ${v ? `p${v}` : ''} ${can && !v ? 'can' : ''} ${win.has(`${r},${c}`) ? 'win' : ''} ${`${r},${c}` === last ? 'last' : ''}"
+        ${can ? `onclick="duelMove(${move})"` : ''}>${mark}</div>`;
+    }
+  }
+  const [a, b] = g.players;
+  const vs = `<span class="pdisc s1"></span>${esc(a.name)} <span class="muted">gegen</span> <span class="pdisc s2"></span>${esc(b.name)}`;
+  let line;
+  if (g.phase === 'final') {
+    const iWon = g.match_winner && g.seat !== null && g.players[g.seat].id === g.match_winner;
+    line = g.match_winner ? (iWon ? '🏆 Du hast gewonnen!' : `${esc(names[g.match_winner])} gewinnt`) : 'Unentschieden';
+  } else if (g.phase === 'round_over') {
+    line = g.round_winner ? `${esc(names[g.round_winner])} gewinnt die Runde` : 'Unentschieden';
+  } else if (g.seat === null) {
+    line = `${esc(names[g.turn])} ist dran – du schaust zu`;
+  } else {
+    line = g.your_turn ? `<b>Du bist dran!</b> <span id="p-timer"></span>` : `Warte auf ${esc(names[g.turn])} …`;
+  }
+  const score = g.mode > 1 ? `<div class="mine">Stand ${a.wins}:${b.wins} · Runde ${g.round}</div>` : '';
+  view.innerHTML = `<div class="qmeta"><span>${DUEL[gameId]}</span>${g.seat !== null ? `<span>Du spielst <span class="pdisc s${g.seat + 1}"></span></span>` : ''}</div>
+    <div class="vs">${vs}</div>
+    <div class="turn-line ${g.your_turn ? 'go' : ''}">${line}</div>
+    ${g.your_turn ? '<div class="ptbar"><div id="p-tbar"></div></div>' : ''}
+    <div class="board ${ttt ? 'ttt' : 'c4'} small" style="--cols:${g.cols}">${cells}</div>${score}`;
+  if (g.your_turn && navigator.vibrate) {
+    const key = `${g.round}:${(g.board.flat().filter(Boolean)).length}`;
+    if (key !== viewKey) { viewKey = key; try { navigator.vibrate(80); } catch (_) { /* egal */ } }
+  }
+  tickTimer();
+}
+
 function tickTimer() {
   const bar = $('p-tbar');
   const t = $('p-timer');
@@ -153,6 +206,7 @@ function render(s) {
   if (s.game_id && s.game) {
     show('view-game');
     if (s.game_id === 'quiz') renderQuiz(s.game, s.you);
+    else if (DUEL[s.game_id]) renderDuel(s.game, s.game_id);
     status(`Raum ${s.room.code} · ${s.you.name}`);
     return;
   }

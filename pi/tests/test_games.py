@@ -265,7 +265,7 @@ def test_quiz_through_service(games):
     with gc.websocket_connect("/ws/host") as host, \
             gc.websocket_connect(f"/ws/play?token={t1}") as p1, gc.websocket_connect(f"/ws/play?token={t2}") as p2:
         _recv(p1, "state"), _recv(p2, "state")
-        host.send_text(json.dumps({"action": "start_game", "game": "tictactoe"}))
+        host.send_text(json.dumps({"action": "start_game", "game": "wheel"}))
         assert "nächsten Schritte" in _recv(host, "notice")["message"]
         host.send_text(json.dumps({"action": "start_game", "game": "quiz",
                                    "options": {"count": 5, "seconds": 15, "kind": "choice"}}))
@@ -298,3 +298,98 @@ def test_quiz_through_service(games):
         assert st["room"]["phase"] == "lobby"
         scores = {p["name"]: p["score"] for p in st["room"]["players"]}
         assert sum(scores.values()) == sum(service.hub.last_result["points"].values()) and max(scores.values()) >= 500
+
+
+# --- Duelle: 4 gewinnt, Tic-Tac-Toe ------------------------------------------------------------
+def test_connect4_win_detection_and_points():
+    import random
+    from games.board import ConnectFour
+    r, (a, b, c) = _quiz_room()
+    g = ConnectFour(r, {"players": [a.id, b.id], "rounds": 1}, now=0.0, rng=random.Random(5))
+    assert set(g.duelists) == {a.id, b.id}
+    first, second = g.duelists[g.turn], g.duelists[1 - g.turn]
+    assert not g.on_player(second, {"move": 3}, 1)               # nicht dran
+    assert not g.on_player(c.id, {"move": 3}, 1)                 # Zuschauer
+    # erster Spieler baut senkrecht in Spalte 0, zweiter wirft in Spalte 1
+    for _ in range(3):
+        assert g.on_player(first, {"move": 0}, 1)
+        assert g.on_player(second, {"move": 1}, 1)
+    assert g.board[5][0] and g.board[5][1] and g.board[2][0] == 0
+    assert g.on_player(first, {"move": 0}, 1)
+    assert g.phase == "final" and g.finished
+    v = g.host_view(2)
+    assert v["match_winner"] == first and sorted(v["win_line"]) == [[2, 0], [3, 0], [4, 0], [5, 0]]
+    assert g.points() == {first: 500 + 500}
+    pv = g.player_view(c.id, 2)
+    assert pv["seat"] is None and not pv["your_turn"] and pv["legal"] == []
+
+
+def test_connect4_diagonal_and_full_column():
+    import random
+    from games.board import ConnectFour
+    r, (a, b, _) = _quiz_room()
+    g = ConnectFour(r, {"players": [a.id, b.id]}, now=0.0, rng=random.Random(1))
+    # Brett direkt vorbereiten: Diagonale fuer Spieler 1 bis auf den letzten Stein
+    g.board = [[0] * 7 for _ in range(6)]
+    for col, height in ((0, 1), (1, 2), (2, 3), (3, 3)):
+        for k in range(height):
+            g.board[5 - k][col] = 2
+    g.board[5][0] = g.board[4][1] = g.board[3][2] = 1
+    g.turn = 0
+    assert g._move(3, 1.0) and g.phase == "final"
+    assert sorted(g.win_line) == [(2, 3), (3, 2), (4, 1), (5, 0)]
+    g2 = ConnectFour(r, {"players": [a.id, b.id]}, now=0.0)
+    for rr in range(6):
+        g2.board[rr][6] = 1
+    assert 6 not in g2.legal_moves() and not g2._move(6, 1.0)
+
+
+def test_tictactoe_best_of_three_with_draw_and_timeout():
+    import random
+    from games.board import ROUND_PAUSE_SECONDS, TURN_SECONDS, TicTacToe
+    r, (a, b, _) = _quiz_room()
+    g = TicTacToe(r, {"players": [a.id, b.id], "rounds": 3}, now=0.0, rng=random.Random(2))
+    assert g.mode == 3
+
+    def play(moves):
+        for m in moves:
+            assert g.on_player(g.duelists[g.turn], {"move": m}, 1.0)
+
+    starter = g.duelists[g.turn]
+    play([0, 3, 1, 4, 2])                                        # Starter gewinnt oben
+    assert g.phase == "round_over" and g.wins[g.duelists.index(starter)] == 1
+    assert g.tick(1.0 + ROUND_PAUSE_SECONDS) and g.phase == "play" and g.duelists[g.turn] != starter  # Wechsel
+    play([0, 1, 2, 4, 3, 5, 7, 6, 8])                            # Unentschieden
+    assert g.phase == "round_over" and g.round_winner is None
+    assert g.on_host({"cmd": "next"}, 2.0) and g.round == 3
+    # Zeit abgelaufen: Zufallszug
+    before = sum(cell != 0 for row in g.board for cell in row)
+    assert g.tick(2.0 + TURN_SECONDS + 0.1)
+    assert sum(cell != 0 for row in g.board for cell in row) == before + 1 and g.host_view(40)["auto_move"]
+    pts = g.points()
+    assert pts[starter] == 500 + 200 and sum(pts.values()) == 500 + 400
+
+
+def test_duel_through_service(games):
+    gc, service = games
+    code = service.hub.room.code
+    tokens = [gc.post("/api/join", json={"code": code, "name": n}).json()["token"] for n in ("Anna", "Ben")]
+    with gc.websocket_connect("/ws/host") as host, gc.websocket_connect(f"/ws/play?token={tokens[0]}") as p1, \
+            gc.websocket_connect(f"/ws/play?token={tokens[1]}") as p2:
+        _recv(p1, "state"), _recv(p2, "state")
+        st = _recv(host, "state")
+        while sum(p["connected"] for p in st["room"]["players"]) < 2:
+            st = _recv(host, "state")
+        ids = [p["id"] for p in st["room"]["players"]]
+        host.send_text(json.dumps({"action": "start_game", "game": "tictactoe", "options": {"players": ids}}))
+        st = _recv(host, "state")
+        while st["game_id"] != "tictactoe":
+            st = _recv(host, "state")
+        g = st["game"]
+        assert g["rows"] == 3 and g["phase"] == "play" and {p["name"] for p in g["players"]} == {"Anna", "Ben"}
+        mover = p1 if g["turn"] == ids[0] else p2
+        mover.send_text(json.dumps({"action": "game", "move": 4}))
+        st = _recv(host, "state")
+        while st["game"]["board"][1][1] == 0:
+            st = _recv(host, "state")
+        assert st["game"]["last"] == [1, 1] and st["game"]["turn"] != g["turn"]

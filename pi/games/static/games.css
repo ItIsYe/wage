@@ -170,3 +170,45 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .mine { text-align: center; color: var(--muted); margin-top: 12px; }
 .mine b { color: var(--text); }
 .place-big { font-size: 3rem; font-weight: 900; text-align: center; }
+
+/* --- Duelle ---------------------------------------------------------------------------------- */
+.pick { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+.pick button { background: var(--card2); border: 1px solid var(--border); color: var(--text); padding: 10px 14px; }
+.pick button.on { background: var(--accent); border-color: var(--accent); }
+.setup-hint { color: var(--muted); font-size: .85rem; margin: -4px 0 6px 144px; }
+.duel-main { display: grid; grid-template-columns: 200px 1fr 200px; gap: 14px; align-items: center; min-height: 0; }
+.duel-center { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; }
+.duel-banner { font-size: 1.6rem; font-weight: 900; min-height: 1.8rem; text-align: center; }
+.duel-banner small { font-size: .95rem; color: var(--muted); font-weight: 600; }
+.duelist { background: var(--card); border: 2px solid var(--border); border-radius: 16px; padding: 16px 12px; text-align: center; transition: border-color .2s, transform .2s; }
+.duelist.active { border-color: #fff; transform: scale(1.04); }
+.duelist.won { border-color: #facc15; box-shadow: 0 0 26px rgba(250, 204, 21, .35); }
+.duelist .disc { width: 46px; height: 46px; border-radius: 50%; margin: 0 auto 8px; }
+.duelist .dname { font-size: 1.3rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duelist .dname small { color: var(--muted); font-weight: 600; font-size: .8rem; }
+.duelist .dwins { color: var(--muted); margin-top: 4px; min-height: 1.2em; }
+.duelist .dturn { margin-top: 6px; font-weight: 800; color: var(--accent2); }
+.disc.s1, .pdisc.s1 { background: #ef4444; }
+.disc.s2, .pdisc.s2 { background: #facc15; }
+.pdisc { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin: 0 4px 0 6px; vertical-align: -1px; }
+.board { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 6px; padding: 10px; border-radius: 16px; }
+.board.c4 { background: #1d4ed8; width: min(470px, 100%); }
+.board.c4 .cell { aspect-ratio: 1; border-radius: 50%; background: var(--bg); }
+.board.c4 .cell.p1 { background: #ef4444; }
+.board.c4 .cell.p2 { background: #facc15; }
+.board.ttt { background: var(--border); gap: 4px; padding: 4px; width: min(330px, 100%); }
+.board.ttt .cell { aspect-ratio: 1; background: var(--card); display: flex; align-items: center; justify-content: center; font-size: 4.2rem; font-weight: 900; line-height: 1; }
+.board.ttt .cell.p1 { color: #ef4444; }
+.board.ttt .cell.p2 { color: #facc15; }
+.board .cell.last { box-shadow: 0 0 0 3px rgba(255, 255, 255, .55) inset; }
+.board .cell.win { box-shadow: 0 0 0 4px #fff inset, 0 0 18px rgba(255, 255, 255, .6); }
+.board.small { margin: 10px auto 0; }
+.board.small.c4 { width: 100%; gap: 4px; padding: 6px; }
+.board.small.ttt { width: 100%; }
+.board.small.ttt .cell { font-size: 3.4rem; }
+.board .cell[onclick] { cursor: pointer; }
+.board.c4 .cell.can { background: #0f172a; }
+.board.ttt .cell.can { background: #1f2a44; }
+.vs { font-weight: 700; margin: 2px 0 8px; }
+.turn-line { font-size: 1.1rem; padding: 10px; border-radius: 10px; background: var(--card2); text-align: center; }
+.turn-line.go { background: rgba(34, 211, 238, .15); border: 1px solid rgba(34, 211, 238, .5); }
