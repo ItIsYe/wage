@@ -606,6 +606,143 @@ function renderShipsPhone(g, you) {
   tickTimer();
 }
 
+// --- Wer wuerde eher ...? --------------------------------------------------------------------------------
+const wweText = (q) => String(q || '').replace(/^…\s*/, '');
+
+function wweVote(id) {
+  sendGame({ vote: id });
+  document.querySelectorAll('.vote-list button').forEach((b) => b.classList.toggle('picked', b.dataset.id === id));
+  $('q-wait').textContent = 'Stimme gespeichert – du kannst sie noch ändern.';
+}
+
+function renderWwePhone(g, you) {
+  const view = $('view-game');
+  if (g.phase === 'final') { renderFinalPhone('Wer würde eher', g.ranking, you); return; }
+  const head = `<div class="qmeta"><span>Frage ${g.index}/${g.total}</span>${g.phase === 'question' ? '<span id="p-timer"></span>' : ''}</div>
+    <div class="qsmall"><small class="muted">Wer würde eher …</small><br>${esc(wweText(g.question))}</div>`;
+  if (g.phase === 'question') {
+    deadline = Date.now() + (g.remaining_ms || 0);
+    durationMs = g.duration_ms || 1;
+    const key = `wwe:q:${g.index}`;
+    if (key === viewKey && $('q-wait')) { tickTimer(); return; }
+    viewKey = key;
+    const list = g.players.map((p) => `<button class="secondary ${g.my_vote === p.id ? 'picked' : ''}" data-id="${esc(p.id)}"
+      onclick="wweVote('${esc(p.id)}')">${esc(p.name)}${p.id === g.me ? ' <small>(du)</small>' : ''}</button>`).join('');
+    view.innerHTML = `${head}<div class="ptbar"><div id="p-tbar"></div></div>
+      <div class="vote-list">${list}</div>
+      <div class="status" id="q-wait">${g.my_vote ? 'Stimme gespeichert – du kannst sie noch ändern.' : ''}</div>`;
+    tickTimer();
+    return;
+  }
+  viewKey = `wwe:r:${g.index}`;
+  const names = Object.fromEntries(g.players.map((p) => [p.id, p.name]));
+  const top = g.result.top.length ? g.result.top.join(' & ') : 'Niemand';
+  const mine = g.my_vote ? `Deine Stimme: <b>${esc(names[g.my_vote] || '?')}</b>` : 'Du hast nicht abgestimmt.';
+  view.innerHTML = `${head}<div class="result ${g.my_points ? 'good' : 'none'}"><div class="sub">Die meisten Stimmen</div>
+    <div class="big">${esc(top)}</div><div class="sub">${mine}${g.my_points ? ` · +${g.my_points}` : ''}</div></div>`;
+}
+
+// --- Reaktions-Buzzer ---------------------------------------------------------------------------------
+let buzzState = '';
+
+function buzz(ev) {
+  if (ev) ev.preventDefault();
+  if (buzzState !== 'armed' && buzzState !== 'go') return;
+  sendGame({ buzz: true });
+  const el = $('bz-btn');
+  if (el) {
+    el.className = `bz-btn ${buzzState === 'armed' ? 'bad' : 'done'}`;
+    el.innerHTML = buzzState === 'armed' ? '<b>Zu früh!</b><span>Fehlstart</span>' : '<b>Gedrückt!</b><span>warte auf die anderen …</span>';
+  }
+  buzzState = 'pressed';
+}
+
+function renderBuzzerPhone(g, you) {
+  const view = $('view-game');
+  if (g.phase === 'final') { buzzState = ''; renderFinalPhone('Buzzer', g.ranking, you); return; }
+  const head = `<div class="qmeta"><span>⚡ Buzzer · Runde ${g.round}/${g.rounds}</span></div>`;
+  if (g.phase === 'armed' || g.phase === 'go') {
+    let cls;
+    let inner;
+    if (g.false_start) { cls = 'bad'; inner = '<b>Zu früh!</b><span>Fehlstart – nächste Runde wieder</span>'; buzzState = 'pressed'; }
+    else if (g.pressed_me) { cls = 'done'; inner = '<b>Gedrückt!</b><span>warte auf die anderen …</span>'; buzzState = 'pressed'; }
+    else if (g.phase === 'armed') { cls = 'armed'; inner = '<b>Warten …</b><span>Erst drücken, wenn es grün wird</span>'; buzzState = 'armed'; }
+    else { cls = 'go'; inner = '<b>JETZT!</b><span>Drücken!</span>'; buzzState = 'go'; }
+    view.innerHTML = `${head}<button id="bz-btn" class="bz-btn ${cls}" onpointerdown="buzz(event)">${inner}</button>`;
+    return;
+  }
+  buzzState = '';
+  const m = g.mine;
+  let body;
+  if (!m) body = '<div class="result none"><div class="big">Nicht gedrückt</div></div>';
+  else if (m.false) body = `<div class="result bad"><div class="big">Fehlstart</div><div class="sub">${m.points} Punkte</div></div>`;
+  else body = `<div class="result ${m.place === 1 ? 'good' : 'none'}"><div class="big">${m.ms} ms</div><div class="sub">Platz ${m.place}${m.points ? ` · +${m.points}` : ''}</div></div>`;
+  const list = (g.results || []).map((r) => `<li class="${r.id === g.me ? 'me' : ''}"><span style="flex:1">${r.false ? '✋' : `${r.place}.`} ${esc(r.name)}</span><b>${r.false ? 'zu früh' : `${r.ms} ms`}</b></li>`).join('');
+  view.innerHTML = `${head}${body}<ul>${list}</ul>`;
+}
+
+// --- Zeit-Wette ---------------------------------------------------------------------------------------
+function timeBet(ev) {
+  ev.preventDefault();
+  const input = $('tb-input');
+  const v = input.value.trim();
+  if (!v) return;
+  sendGame({ bet: v });
+  $('q-wait').textContent = `Tipp gespeichert: ${v.replace('.', ',')} s – du kannst ihn noch ändern.`;
+  input.blur();
+}
+
+function renderTimeBetPhone(g, you) {
+  const view = $('view-game');
+  if (g.phase === 'link') { renderLinkPhone(g, 'Zeit-Wette'); return; }
+  if (g.phase === 'final') { renderFinalPhone('Zeit-Wette', g.ranking, you); return; }
+  const head = `<div class="qmeta"><span>⏱️ Zeit-Wette · Lauf ${g.round}/${g.rounds}</span>${g.phase === 'bet' ? '<span id="p-timer"></span>' : ''}</div>`;
+  const hints = [g.best ? `Bestzeit ${esc(g.best)}` : '', g.last ? `zuletzt ${esc(g.last)}` : ''].filter(Boolean).join(' · ');
+  const runnerMe = g.runner === g.me;
+  if (g.phase === 'bet') {
+    deadline = Date.now() + (g.remaining_ms || 0);
+    durationMs = g.duration_ms || 1;
+    const key = `tb:bet:${g.round}:${g.runner}`;
+    if (key === viewKey && (runnerMe || $('tb-input'))) { tickTimer(); return; }
+    viewKey = key;
+    if (runnerMe) {
+      vibrateOnce(key);
+      view.innerHTML = `${head}<div class="result good"><div class="big">⏱️ Du läufst gleich!</div>
+        <div class="sub">Die anderen schätzen gerade deine Zeit.${hints ? `<br>${hints}` : ''}</div></div><div class="ptbar"><div id="p-tbar"></div></div>`;
+    } else {
+      view.innerHTML = `${head}<div class="qsmall">Wie schnell ist <b>${esc(g.runner_name)}</b>?</div>
+        ${hints ? `<div class="status" style="text-align:left">${hints}</div>` : ''}
+        <div class="ptbar"><div id="p-tbar"></div></div>
+        <form class="est-row" onsubmit="timeBet(event)"><input id="tb-input" inputmode="decimal" autocomplete="off" placeholder="z. B. 5,2"
+          value="${g.my_bet ? esc(g.my_bet.replace(' s', '')) : ''}"><span class="unit">s</span><button>OK</button></form>
+        <div class="status" id="q-wait">${g.my_bet ? `Tipp gespeichert: ${esc(g.my_bet)} – du kannst ihn noch ändern.` : ''}</div>`;
+    }
+    tickTimer();
+    return;
+  }
+  viewKey = `tb:${g.phase}:${g.round}:${g.runner}`;
+  if (g.phase === 'go') {
+    let body;
+    if (runnerMe) {
+      vibrateOnce(`tb:go:${g.round}`);
+      body = '<div class="result good"><div class="big">⏱️ Ab an die Waage!</div></div>';
+    } else {
+      body = `<div class="turn-line"><b>${esc(g.runner_name)}</b> ist an der Waage</div>
+        <div class="status">${g.my_bet ? `Dein Tipp: <b>${esc(g.my_bet)}</b>` : 'Kein Tipp abgegeben'}</div>`;
+    }
+    if (!g.online) body += '<div class="status">Die Waage ist gerade offline – der Lauf kommt trotzdem an.</div>';
+    view.innerHTML = `${head}${body}`;
+    return;
+  }
+  const r = g.result;
+  const m = g.mine;
+  const mine = m ? `<div class="sub">Dein Tipp ${esc(m.bet_text)} · daneben ±${esc(m.diff_text)}${m.exact ? ' ⭐' : ''}</div>
+    <div class="sub">${m.points ? `Platz ${m.place} · +${m.points}` : `Platz ${m.place}`}</div>` : '';
+  view.innerHTML = `${head}<div class="result ${m && m.place === 1 ? 'good' : 'none'}"><div class="sub">${esc(r.name)}</div>
+    <div class="big">${esc(r.time)}</div>${r.best ? '<div class="sub">🏆 Neue Bestzeit!</div>' : ''}${mine}</div>
+    <ul>${r.rows.map((x) => `<li class="${x.id === g.me ? 'me' : ''}"><span style="flex:1">${x.place}. ${esc(x.name)}</span><b>${esc(x.bet_text)}</b></li>`).join('')}</ul>`;
+}
+
 function tickTimer() {
   const bar = $('p-tbar');
   const t = $('p-timer');
@@ -627,6 +764,9 @@ function render(s) {
     else if (s.game_id === 'slf') renderSlfPhone(s.game, s.you);
     else if (s.game_id === 'draw') renderDrawPhone(s.game, s.you);
     else if (s.game_id === 'ships') renderShipsPhone(s.game, s.you);
+    else if (s.game_id === 'wwe') renderWwePhone(s.game, s.you);
+    else if (s.game_id === 'buzzer') renderBuzzerPhone(s.game, s.you);
+    else if (s.game_id === 'timebet') renderTimeBetPhone(s.game, s.you);
     status(`Raum ${s.room.code} · ${s.you.name}`);
     return;
   }
@@ -647,7 +787,11 @@ function connect() {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
     if (msg.type === 'state') render(msg);
-    else if (msg.type === 'game_event') phoneDrawEvent(msg.event);
+    else if (msg.type === 'game_event') {
+      // Laufzeitmessung (Buzzer): sofort zurueck, sonst Live-Ereignis des Spiels (Montagsmaler)
+      if (msg.event && msg.event.kind === 'ping') sendGame({ pong: msg.event.t });
+      else phoneDrawEvent(msg.event);
+    }
     else if (msg.type === 'invalid') { save(null); showJoin(msg.message === 'Bitte (neu) beitreten.' ? '' : msg.message); }
     else if (msg.type === 'closed') showClosed('Runde vorbei', msg.message);
     else if (msg.type === 'kicked') showClosed('Entfernt', msg.message);

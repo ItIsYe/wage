@@ -9,6 +9,7 @@ Reine Rechnung ohne Hardware (testbar); led_service.py setzt die Pixel. Lichtzus
   spin       schnelles Lauflicht, solange das Gluecksrad dreht
   scale      tuerkises Pulsieren: jemand muss an die Waage
   party      bunte Funken zum Endstand
+  buzzer     Reaktions-Buzzer: rot pulsierend ("Achtung"), zum Startsignal schlagartig gruen
 """
 from __future__ import annotations
 
@@ -99,8 +100,21 @@ def _party(n: int, now: float) -> list[tuple]:
     return out
 
 
+GO_FLASH_SECONDS = 1.5
+
+
+def _buzzer(n: int, now: float, go: float) -> list[tuple]:
+    if now < go:
+        return _breathe(n, now, (255, 0, 0), speed=5.0, low=0.2)
+    if now - go < GO_FLASH_SECONDS:
+        return [(0, 255, 40)] * n
+    return [_scale((0, 255, 40), 0.35)] * n
+
+
 def frame(light: dict | None, n: int, now: float, flash_started: float | None = None) -> list[tuple]:
     effect = (light or {}).get("effect", "lobby")
+    if effect == "buzzer":
+        return _buzzer(n, now, float(light.get("go", 0)))
     if effect == "countdown":
         return _countdown(n, now, light)
     if effect == "spin" and now < float(light.get("until", 0)):

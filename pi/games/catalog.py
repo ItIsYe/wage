@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from .board import MODES as DUEL_MODES, ConnectFour, TicTacToe
 from .draw import TIMES as DRAW_TIMES, TURNS as DRAW_TURNS, Montagsmaler
+from .party import BUZZ_ROUNDS, WWE_ROUNDS, WWE_TIMES, Buzzer, WhoWouldRather
 from .quiz import COUNTS, KINDS, TIMES, Quiz
-from .scale_games import WHEEL_POOLS, ScaleDuel, Wheel
+from .scale_games import BET_ROUNDS, WHEEL_POOLS, ScaleDuel, TimeBet, Wheel
 from .ships import SIZES as SHIP_SIZES, Battleship
 from .slf import CATEGORY_SETS, ROUNDS as SLF_ROUNDS, TIMES as SLF_TIMES, StadtLandFluss
 
@@ -20,7 +21,7 @@ _DUEL_OPTIONS = [
 ]
 
 GAMES = [
-    {"id": "quiz", "title": "Quiz & Schätzfragen", "icon": "❓", "players": "1–10", "uses_scale": False,
+    {"id": "quiz", "title": "Quiz & Schätz\u00adfragen", "icon": "❓", "players": "1–10", "uses_scale": False,
      "available": True, "min_players": 1,
      "options": [
          {"key": "count", "label": "Fragen", "choices": [[c, str(c)] for c in COUNTS], "default": 10},
@@ -41,6 +42,15 @@ GAMES = [
          {"key": "turns", "label": "Malen", "choices": [[k, v] for k, v in DRAW_TURNS.items()], "default": 1},
          {"key": "seconds", "label": "Zeit pro Bild", "choices": [[t, f"{t} s"] for t in DRAW_TIMES], "default": 90},
      ]},
+    {"id": "wwe", "title": "Wer würde eher …?", "icon": "🤔", "players": "3–10", "uses_scale": False,
+     "available": True, "min_players": 3,
+     "options": [
+         {"key": "rounds", "label": "Fragen", "choices": [[r, str(r)] for r in WWE_ROUNDS], "default": 10},
+         {"key": "seconds", "label": "Zeit pro Frage", "choices": [[t, f"{t} s"] for t in WWE_TIMES], "default": 20},
+     ]},
+    {"id": "buzzer", "title": "Reaktions-Buzzer", "icon": "⚡", "players": "1–10", "uses_scale": False,
+     "available": True, "min_players": 1,
+     "options": [{"key": "rounds", "label": "Runden", "choices": [[r, str(r)] for r in BUZZ_ROUNDS], "default": 10}]},
     {"id": "connect4", "title": "4 gewinnt", "icon": "🔴", "players": "2", "uses_scale": False,
      "available": True, "min_players": 2, "options": _DUEL_OPTIONS},
     {"id": "tictactoe", "title": "Tic-Tac-Toe", "icon": "❌", "players": "2", "uses_scale": False,
@@ -58,10 +68,14 @@ GAMES = [
     {"id": "scale_duel", "title": "Waagen-Duell", "icon": "⚖️", "players": "2", "uses_scale": True,
      "available": True, "min_players": 2,
      "options": [{"key": "players", "label": "Spieler", "type": "players", "count": 2}]},
+    {"id": "timebet", "title": "Zeit-Wette", "icon": "⏱️", "players": "2–10", "uses_scale": True,
+     "available": True, "min_players": 2,
+     "options": [{"key": "rounds", "label": "Läufe", "choices": [[r, str(r)] for r in BET_ROUNDS], "default": 5}]},
 ]
 
 FACTORIES = {"quiz": Quiz, "slf": StadtLandFluss, "draw": Montagsmaler, "connect4": ConnectFour,
-             "tictactoe": TicTacToe, "ships": Battleship, "wheel": Wheel, "scale_duel": ScaleDuel}
+             "tictactoe": TicTacToe, "ships": Battleship, "wheel": Wheel, "scale_duel": ScaleDuel,
+             "wwe": WhoWouldRather, "buzzer": Buzzer, "timebet": TimeBet}
 
 
 def public() -> list[dict]:
