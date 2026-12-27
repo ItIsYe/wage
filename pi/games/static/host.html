@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Spiele – wage-pi</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%8E%AE%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/games.css?v=1">
+  <link rel="stylesheet" href="/static/games.css?v=2">
 </head>
 <body>
-<div class="host">
+<!-- Lobby -->
+<div class="host" id="lobby-view">
   <div class="host-top">
     <h1>🎮 Spiele</h1>
     <div class="spacer"></div>
@@ -56,7 +57,22 @@
   </div>
 </div>
 
+<!-- laufendes Spiel -->
+<div class="host game-host" id="game-view" hidden></div>
+
+<!-- Einstellungen vor dem Start -->
+<div class="overlay" id="setup">
+  <div class="setup-box">
+    <h2 id="setup-title">Spiel</h2>
+    <div id="setup-options"></div>
+    <div class="setup-actions">
+      <button class="secondary" onclick="closeSetup()">Abbrechen</button>
+      <button onclick="confirmSetup()">Starten</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay" id="overlay"><div id="overlay-text">Verbinde …</div></div>
-<script src="/static/host.js?v=1"></script>
+<script src="/static/host.js?v=2"></script>
 </body>
 </html>

@@ -1,0 +1,851 @@
+{
+ "version": 1,
+ "questions": [
+  {
+   "id": "c001",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "Was ist die Hauptstadt von Australien?",
+   "options": [
+    "Canberra",
+    "Sydney",
+    "Melbourne",
+    "Perth"
+   ]
+  },
+  {
+   "id": "c002",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "Wie viele Bundesländer hat Deutschland?",
+   "options": [
+    "16",
+    "14",
+    "15",
+    "18"
+   ]
+  },
+  {
+   "id": "c003",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "Was ist die Hauptstadt von Kanada?",
+   "options": [
+    "Ottawa",
+    "Toronto",
+    "Montreal",
+    "Vancouver"
+   ]
+  },
+  {
+   "id": "c004",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "Wie heißt der höchste Berg Deutschlands?",
+   "options": [
+    "Zugspitze",
+    "Watzmann",
+    "Feldberg",
+    "Brocken"
+   ]
+  },
+  {
+   "id": "c005",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "Welches ist das flächenmäßig kleinste Bundesland?",
+   "options": [
+    "Bremen",
+    "Hamburg",
+    "Berlin",
+    "Saarland"
+   ]
+  },
+  {
+   "id": "c006",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "Welcher Ozean ist der größte?",
+   "options": [
+    "Pazifik",
+    "Atlantik",
+    "Indischer Ozean",
+    "Arktischer Ozean"
+   ]
+  },
+  {
+   "id": "c007",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "In welcher Stadt steht der Eiffelturm?",
+   "options": [
+    "Paris",
+    "Lyon",
+    "Brüssel",
+    "Marseille"
+   ]
+  },
+  {
+   "id": "c008",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "Welche Stadt wird „Big Apple“ genannt?",
+   "options": [
+    "New York",
+    "Los Angeles",
+    "Chicago",
+    "Boston"
+   ]
+  },
+  {
+   "id": "c009",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "Welche Sprache spricht man in Brasilien hauptsächlich?",
+   "options": [
+    "Portugiesisch",
+    "Spanisch",
+    "Englisch",
+    "Französisch"
+   ]
+  },
+  {
+   "id": "c010",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "Wie heißt die Währung in Japan?",
+   "options": [
+    "Yen",
+    "Won",
+    "Yuan",
+    "Baht"
+   ]
+  },
+  {
+   "id": "c011",
+   "type": "choice",
+   "cat": "Geografie",
+   "q": "Welches Land hat die meisten Einwohner?",
+   "options": [
+    "Indien",
+    "China",
+    "USA",
+    "Indonesien"
+   ]
+  },
+  {
+   "id": "c012",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Welches chemische Element hat das Symbol „Au“?",
+   "options": [
+    "Gold",
+    "Silber",
+    "Aluminium",
+    "Argon"
+   ]
+  },
+  {
+   "id": "c013",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Welcher Planet ist der Sonne am nächsten?",
+   "options": [
+    "Merkur",
+    "Venus",
+    "Mars",
+    "Erde"
+   ]
+  },
+  {
+   "id": "c014",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Welcher Planet wird „Roter Planet“ genannt?",
+   "options": [
+    "Mars",
+    "Jupiter",
+    "Venus",
+    "Saturn"
+   ]
+  },
+  {
+   "id": "c015",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Wie viele Beine hat eine Spinne?",
+   "options": [
+    "8",
+    "6",
+    "10",
+    "12"
+   ]
+  },
+  {
+   "id": "c016",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Welches Gas nehmen Pflanzen bei der Photosynthese auf?",
+   "options": [
+    "Kohlendioxid",
+    "Sauerstoff",
+    "Stickstoff",
+    "Helium"
+   ]
+  },
+  {
+   "id": "c017",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Welches Organ pumpt das Blut durch den Körper?",
+   "options": [
+    "Herz",
+    "Lunge",
+    "Leber",
+    "Niere"
+   ]
+  },
+  {
+   "id": "c018",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Welches ist das größte lebende Säugetier?",
+   "options": [
+    "Blauwal",
+    "Afrikanischer Elefant",
+    "Pottwal",
+    "Giraffe"
+   ]
+  },
+  {
+   "id": "c019",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Wofür steht die Formel H₂O?",
+   "options": [
+    "Wasser",
+    "Wasserstoffperoxid",
+    "Kochsalz",
+    "Ozon"
+   ]
+  },
+  {
+   "id": "c020",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Was misst ein Thermometer?",
+   "options": [
+    "Temperatur",
+    "Luftdruck",
+    "Luftfeuchtigkeit",
+    "Windstärke"
+   ]
+  },
+  {
+   "id": "c021",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Wie viele Zähne hat ein Erwachsener normalerweise mit Weisheitszähnen?",
+   "options": [
+    "32",
+    "28",
+    "30",
+    "36"
+   ]
+  },
+  {
+   "id": "c022",
+   "type": "choice",
+   "cat": "Wissenschaft",
+   "q": "Welche Farbe entsteht, wenn man Blau und Gelb mischt?",
+   "options": [
+    "Grün",
+    "Lila",
+    "Orange",
+    "Braun"
+   ]
+  },
+  {
+   "id": "c023",
+   "type": "choice",
+   "cat": "Allgemeinwissen",
+   "q": "In welchem Jahr fiel die Berliner Mauer?",
+   "options": [
+    "1989",
+    "1987",
+    "1990",
+    "1991"
+   ]
+  },
+  {
+   "id": "c024",
+   "type": "choice",
+   "cat": "Allgemeinwissen",
+   "q": "Wer malte die Mona Lisa?",
+   "options": [
+    "Leonardo da Vinci",
+    "Michelangelo",
+    "Raffael",
+    "Botticelli"
+   ]
+  },
+  {
+   "id": "c025",
+   "type": "choice",
+   "cat": "Allgemeinwissen",
+   "q": "Wer schrieb „Faust“?",
+   "options": [
+    "Johann Wolfgang von Goethe",
+    "Friedrich Schiller",
+    "Thomas Mann",
+    "Heinrich Heine"
+   ]
+  },
+  {
+   "id": "c026",
+   "type": "choice",
+   "cat": "Allgemeinwissen",
+   "q": "Wie viele Tage hat ein Schaltjahr?",
+   "options": [
+    "366",
+    "365",
+    "364",
+    "367"
+   ]
+  },
+  {
+   "id": "c027",
+   "type": "choice",
+   "cat": "Allgemeinwissen",
+   "q": "Wie viele Sekunden hat eine Stunde?",
+   "options": [
+    "3600",
+    "360",
+    "6000",
+    "1440"
+   ]
+  },
+  {
+   "id": "c028",
+   "type": "choice",
+   "cat": "Allgemeinwissen",
+   "q": "Wie viele Saiten hat eine normale Gitarre?",
+   "options": [
+    "6",
+    "4",
+    "5",
+    "7"
+   ]
+  },
+  {
+   "id": "c029",
+   "type": "choice",
+   "cat": "Allgemeinwissen",
+   "q": "Wie viele Kerzen hat ein Adventskranz traditionell?",
+   "options": [
+    "4",
+    "3",
+    "5",
+    "6"
+   ]
+  },
+  {
+   "id": "c030",
+   "type": "choice",
+   "cat": "Allgemeinwissen",
+   "q": "Aus welchem Land kommt die Band ABBA?",
+   "options": [
+    "Schweden",
+    "Norwegen",
+    "Dänemark",
+    "Finnland"
+   ]
+  },
+  {
+   "id": "c031",
+   "type": "choice",
+   "cat": "Allgemeinwissen",
+   "q": "Welche Band bestand aus John, Paul, George und Ringo?",
+   "options": [
+    "The Beatles",
+    "The Rolling Stones",
+    "Queen",
+    "The Who"
+   ]
+  },
+  {
+   "id": "c032",
+   "type": "choice",
+   "cat": "Sport",
+   "q": "Wie viele Spieler einer Fußballmannschaft stehen auf dem Feld?",
+   "options": [
+    "11",
+    "10",
+    "9",
+    "12"
+   ]
+  },
+  {
+   "id": "c033",
+   "type": "choice",
+   "cat": "Sport",
+   "q": "Wie lange dauert ein Fußballspiel regulär ohne Nachspielzeit?",
+   "options": [
+    "90 Minuten",
+    "80 Minuten",
+    "100 Minuten",
+    "120 Minuten"
+   ]
+  },
+  {
+   "id": "c034",
+   "type": "choice",
+   "cat": "Sport",
+   "q": "Wer wurde 2014 Fußball-Weltmeister?",
+   "options": [
+    "Deutschland",
+    "Argentinien",
+    "Brasilien",
+    "Spanien"
+   ]
+  },
+  {
+   "id": "c035",
+   "type": "choice",
+   "cat": "Sport",
+   "q": "Wie oft wurde die deutsche Männer-Nationalmannschaft Fußball-Weltmeister?",
+   "options": [
+    "4-mal",
+    "3-mal",
+    "5-mal",
+    "2-mal"
+   ]
+  },
+  {
+   "id": "c036",
+   "type": "choice",
+   "cat": "Sport",
+   "q": "In welcher Sportart gibt es einen „Strike“, wenn alle Pins fallen?",
+   "options": [
+    "Bowling",
+    "Golf",
+    "Billard",
+    "Curling"
+   ]
+  },
+  {
+   "id": "c037",
+   "type": "choice",
+   "cat": "Sport",
+   "q": "Wie viele Ringe hat das olympische Symbol?",
+   "options": [
+    "5",
+    "4",
+    "6",
+    "7"
+   ]
+  },
+  {
+   "id": "c038",
+   "type": "choice",
+   "cat": "Sport",
+   "q": "Wie lang ist ein Marathon?",
+   "options": [
+    "42,195 km",
+    "40 km",
+    "42 km",
+    "45,5 km"
+   ]
+  },
+  {
+   "id": "c039",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Wie viel passt in eine Maß auf dem Oktoberfest?",
+   "options": [
+    "1 Liter",
+    "0,5 Liter",
+    "0,75 Liter",
+    "2 Liter"
+   ]
+  },
+  {
+   "id": "c040",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "In welcher Stadt findet das Oktoberfest statt?",
+   "options": [
+    "München",
+    "Stuttgart",
+    "Nürnberg",
+    "Augsburg"
+   ]
+  },
+  {
+   "id": "c041",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Aus welcher Pflanze wird Tequila hergestellt?",
+   "options": [
+    "Agave",
+    "Kaktus",
+    "Zuckerrohr",
+    "Mais"
+   ]
+  },
+  {
+   "id": "c042",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Welche Zutat stand im ursprünglichen Reinheitsgebot von 1516 noch nicht?",
+   "options": [
+    "Hefe",
+    "Wasser",
+    "Hopfen",
+    "Gerste"
+   ]
+  },
+  {
+   "id": "c043",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Aus welchem Land stammt der Aperol?",
+   "options": [
+    "Italien",
+    "Spanien",
+    "Frankreich",
+    "Österreich"
+   ]
+  },
+  {
+   "id": "c044",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Welcher Cocktail besteht klassisch aus Rum, Limette, Minze, Zucker und Soda?",
+   "options": [
+    "Mojito",
+    "Caipirinha",
+    "Daiquiri",
+    "Piña Colada"
+   ]
+  },
+  {
+   "id": "c045",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Was kommt neben Wein in eine Weinschorle?",
+   "options": [
+    "Mineralwasser",
+    "Cola",
+    "Apfelsaft",
+    "Limonade"
+   ]
+  },
+  {
+   "id": "c046",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Aus welchem Land stammt Sake?",
+   "options": [
+    "Japan",
+    "China",
+    "Korea",
+    "Thailand"
+   ]
+  },
+  {
+   "id": "c047",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Wie viele 0,5-Liter-Flaschen sind in einem üblichen deutschen Bierkasten?",
+   "options": [
+    "20",
+    "24",
+    "12",
+    "25"
+   ]
+  },
+  {
+   "id": "c048",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Welches Spiel spielt man mit Bechern und einem Tischtennisball?",
+   "options": [
+    "Beer Pong",
+    "Flunkyball",
+    "Wikingerschach",
+    "Boccia"
+   ]
+  },
+  {
+   "id": "c049",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Was bedeutet das lateinische „prosit“, aus dem „Prost“ wurde?",
+   "options": [
+    "Es möge nützen",
+    "Auf die Gesundheit",
+    "Trink aus",
+    "Ich lade ein"
+   ]
+  },
+  {
+   "id": "c050",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "In welcher Stadt wurde die Currywurst der Überlieferung nach erfunden?",
+   "options": [
+    "Berlin",
+    "Frankfurt",
+    "Köln",
+    "Dortmund"
+   ]
+  },
+  {
+   "id": "c051",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "In welchem Land ist Ouzo typisch?",
+   "options": [
+    "Griechenland",
+    "Spanien",
+    "Portugal",
+    "Italien"
+   ]
+  },
+  {
+   "id": "c052",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "In welchem Bundesland ist der Äppelwoi zu Hause?",
+   "options": [
+    "Hessen",
+    "Bayern",
+    "Sachsen",
+    "Niedersachsen"
+   ]
+  },
+  {
+   "id": "c053",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Was ist die Hauptzutat von Guacamole?",
+   "options": [
+    "Avocado",
+    "Gurke",
+    "Erbsen",
+    "Limette"
+   ]
+  },
+  {
+   "id": "c054",
+   "type": "choice",
+   "cat": "Party & Getränke",
+   "q": "Aus welchem Land kommt die Pizza ursprünglich?",
+   "options": [
+    "Italien",
+    "USA",
+    "Griechenland",
+    "Frankreich"
+   ]
+  },
+  {
+   "id": "e001",
+   "type": "estimate",
+   "cat": "Geografie",
+   "q": "Wie hoch ist die Zugspitze?",
+   "answer": 2962,
+   "unit": "m",
+   "note": ""
+  },
+  {
+   "id": "e002",
+   "type": "estimate",
+   "cat": "Geografie",
+   "q": "Wie weit ist es von Berlin nach München (Luftlinie)?",
+   "answer": 504,
+   "unit": "km",
+   "note": "ungefähr"
+  },
+  {
+   "id": "e003",
+   "type": "estimate",
+   "cat": "Geografie",
+   "q": "Wie tief ist der Bodensee an der tiefsten Stelle?",
+   "answer": 251,
+   "unit": "m",
+   "note": ""
+  },
+  {
+   "id": "e004",
+   "type": "estimate",
+   "cat": "Geografie",
+   "q": "Wie hoch ist der Kölner Dom?",
+   "answer": 157,
+   "unit": "m",
+   "note": ""
+  },
+  {
+   "id": "e005",
+   "type": "estimate",
+   "cat": "Geografie",
+   "q": "Wie lang ist der Äquator?",
+   "answer": 40075,
+   "unit": "km",
+   "note": ""
+  },
+  {
+   "id": "e006",
+   "type": "estimate",
+   "cat": "Geografie",
+   "q": "Wie viele Länder gehören zur Europäischen Union?",
+   "answer": 27,
+   "unit": "Länder",
+   "note": "Stand 2025"
+  },
+  {
+   "id": "e007",
+   "type": "estimate",
+   "cat": "Geografie",
+   "q": "Wie viele Einwohner hat Deutschland?",
+   "answer": 83.6,
+   "unit": "Millionen",
+   "note": "Ende 2024"
+  },
+  {
+   "id": "e008",
+   "type": "estimate",
+   "cat": "Geschichte",
+   "q": "In welchem Jahr landeten zum ersten Mal Menschen auf dem Mond?",
+   "answer": 1969,
+   "unit": "",
+   "note": ""
+  },
+  {
+   "id": "e009",
+   "type": "estimate",
+   "cat": "Geschichte",
+   "q": "In welchem Jahr wurde die Bundesrepublik Deutschland gegründet?",
+   "answer": 1949,
+   "unit": "",
+   "note": ""
+  },
+  {
+   "id": "e010",
+   "type": "estimate",
+   "cat": "Geschichte",
+   "q": "In welchem Jahr wurde das Oktoberfest zum ersten Mal gefeiert?",
+   "answer": 1810,
+   "unit": "",
+   "note": ""
+  },
+  {
+   "id": "e011",
+   "type": "estimate",
+   "cat": "Geschichte",
+   "q": "In welchem Jahr wurde das erste iPhone vorgestellt?",
+   "answer": 2007,
+   "unit": "",
+   "note": ""
+  },
+  {
+   "id": "e012",
+   "type": "estimate",
+   "cat": "Geschichte",
+   "q": "Wie alt wurde Johann Wolfgang von Goethe?",
+   "answer": 82,
+   "unit": "Jahre",
+   "note": ""
+  },
+  {
+   "id": "e013",
+   "type": "estimate",
+   "cat": "Wissenschaft",
+   "q": "Wie viele Knochen hat ein erwachsener Mensch?",
+   "answer": 206,
+   "unit": "Knochen",
+   "note": ""
+  },
+  {
+   "id": "e014",
+   "type": "estimate",
+   "cat": "Wissenschaft",
+   "q": "Wie schnell ist der Schall in Luft (bei 20 °C)?",
+   "answer": 343,
+   "unit": "m/s",
+   "note": "ungefähr"
+  },
+  {
+   "id": "e015",
+   "type": "estimate",
+   "cat": "Wissenschaft",
+   "q": "Wie viele Tasten hat ein Klavier?",
+   "answer": 88,
+   "unit": "Tasten",
+   "note": ""
+  },
+  {
+   "id": "e016",
+   "type": "estimate",
+   "cat": "Sport",
+   "q": "Wie lang ist ein Fußballfeld bei internationalen Spielen (FIFA-Empfehlung)?",
+   "answer": 105,
+   "unit": "m",
+   "note": ""
+  },
+  {
+   "id": "e017",
+   "type": "estimate",
+   "cat": "Sport",
+   "q": "Wie viele Gramm wiegt ein Tischtennisball?",
+   "answer": 2.7,
+   "unit": "g",
+   "note": ""
+  },
+  {
+   "id": "e018",
+   "type": "estimate",
+   "cat": "Sport",
+   "q": "Wie viele Minuten dauert ein Handballspiel (reine Spielzeit)?",
+   "answer": 60,
+   "unit": "Minuten",
+   "note": ""
+  },
+  {
+   "id": "e019",
+   "type": "estimate",
+   "cat": "Allgemeinwissen",
+   "q": "Wie viele Sterne hat die Flagge der USA?",
+   "answer": 50,
+   "unit": "Sterne",
+   "note": ""
+  },
+  {
+   "id": "e020",
+   "type": "estimate",
+   "cat": "Party & Getränke",
+   "q": "Wie viele Brauereien gibt es in Deutschland?",
+   "answer": 1500,
+   "unit": "Brauereien",
+   "note": "ungefähr"
+  },
+  {
+   "id": "e021",
+   "type": "estimate",
+   "cat": "Geografie",
+   "q": "Wie viele Einwohner hat München?",
+   "answer": 1.5,
+   "unit": "Millionen",
+   "note": "ungefähr"
+  },
+  {
+   "id": "e022",
+   "type": "estimate",
+   "cat": "Party & Getränke",
+   "q": "Wie viel Prozent Alkohol hat ein typisches deutsches Pils?",
+   "answer": 4.9,
+   "unit": "%",
+   "note": "ungefähr"
+  }
+ ]
+}

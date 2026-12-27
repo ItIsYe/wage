@@ -1,12 +1,21 @@
-"""Verzeichnis der Spiele. Neue Spiele tragen sich hier ein (spaeter mit eigener Spiellogik je Modul).
+"""Verzeichnis der Spiele. Ein neues Spiel: Klasse in einem eigenen Modul (Basis engine.Game), hier
+eintragen und in den Oberflaechen (static/host.js, static/play.js) eine Ansicht fuer seine game_id anlegen.
 
 uses_scale: Kombi-Spiel mit der Waage (dann waehlen Spieler eine Person der Waage oder legen eine an).
+options: Einstellungen, die der Pi-Bildschirm vor dem Start anbietet.
 """
 from __future__ import annotations
 
+from .quiz import COUNTS, KINDS, TIMES, Quiz
+
 GAMES = [
-    {"id": "quiz", "title": "Quiz & Schätzfragen", "icon": "❓", "players": "2–10", "uses_scale": False,
-     "available": False, "note": "kommt in Schritt 2"},
+    {"id": "quiz", "title": "Quiz & Schätzfragen", "icon": "❓", "players": "1–10", "uses_scale": False,
+     "available": True, "min_players": 1,
+     "options": [
+         {"key": "count", "label": "Fragen", "choices": [[c, str(c)] for c in COUNTS], "default": 10},
+         {"key": "seconds", "label": "Zeit pro Frage", "choices": [[t, f"{t} s"] for t in TIMES], "default": 20},
+         {"key": "kind", "label": "Art", "choices": [[k, v] for k, v in KINDS.items()], "default": "mixed"},
+     ]},
     {"id": "connect4", "title": "4 gewinnt", "icon": "🔴", "players": "2", "uses_scale": False,
      "available": False, "note": "kommt in Schritt 3"},
     {"id": "tictactoe", "title": "Tic-Tac-Toe", "icon": "❌", "players": "2", "uses_scale": False,
@@ -17,6 +26,12 @@ GAMES = [
      "available": False, "note": "kommt in Schritt 4"},
 ]
 
+FACTORIES = {"quiz": Quiz}
+
 
 def public() -> list[dict]:
     return [dict(g) for g in GAMES]
+
+
+def get(game_id: str) -> dict | None:
+    return next((g for g in GAMES if g["id"] == game_id), None)
