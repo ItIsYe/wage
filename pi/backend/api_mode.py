@@ -1,11 +1,12 @@
 """Betriebsart Waage / Spiele (siehe common/mode.py) und Einstellungen des Spiele-WLANs."""
 from __future__ import annotations
 
+import io
 import json
 import os
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from common import mode as mode_mod
@@ -41,14 +42,16 @@ def _snapshot() -> dict:
         current = mode_mod.get_mode(conn)
         wifi = mode_mod.games_wifi(conn)
         row = cur.execute("SELECT value FROM app_state WHERE key='network_status'").fetchone()
-        since = cur.execute("SELECT value FROM app_state WHERE key=?", (mode_mod.K_MODE_SINCE,)).fetchone()
+        keys = (mode_mod.K_MODE, mode_mod.K_MODE_BOOT, mode_mod.K_MODE_SINCE, mode_mod.K_GAMES_JOIN)
+        values = {r["key"]: r["value"] for r in cur.execute(
+            f"SELECT key, value FROM app_state WHERE key IN ({','.join('?' * len(keys))})", keys)}
     try:
         games_net = (json.loads(row["value"]) if row else {}).get("games") or {}
     except ValueError:
         games_net = {}
     return {
         "mode": current,
-        "since": since["value"] if since else "",
+        "since": values.get(mode_mod.K_MODE_SINCE, ""),
         "games_port": mode_mod.GAMES_PORT,
         "games_wifi": {"ssid": wifi["ssid"], "password": wifi["password"], "ip": wifi["ip"],
                        "band": wifi["band"], "bands": mode_mod.BANDS,
@@ -56,6 +59,8 @@ def _snapshot() -> dict:
         # Zustand laut Netzwerkdienst: active, band, channel, clients, fallback, error
         "games_network": games_net,
         "games_service_ok": _games_service_ok() if current == mode_mod.MODE_GAMES else None,
+        # Raumcode und Spieladresse vom Spieldienst (nur im Spiele-Modus; {} solange er nichts veroeffentlicht hat)
+        "join": mode_mod.published_join(values),
     }
 
 
@@ -67,6 +72,19 @@ def games_mode_active() -> bool:
 @router.get("")
 def get_mode():
     return _snapshot()
+
+
+@router.get("/qr.svg", include_in_schema=False)
+def qr_svg(text: str):
+    """QR-Code fuer die Seite "Spiele" (Spiele-WLAN, Spielseite mit Raumcode)."""
+    if not text or len(text) > 300:
+        raise HTTPException(status_code=400, detail="Text fehlt oder ist zu lang.")
+    import qrcode
+    import qrcode.image.svg
+    img = qrcode.make(text, image_factory=qrcode.image.svg.SvgPathFillImage, border=2)
+    buf = io.BytesIO()
+    img.save(buf)
+    return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "max-age=300"})
 
 
 @router.post("")

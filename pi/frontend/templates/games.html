@@ -17,11 +17,22 @@
     </div>
   </div>
   <div id="games-net-status" class="hint"></div>
+  <div id="games-join" class="games-join" hidden>
+    <div class="games-join-item" id="games-join-wifi">
+      <img id="games-join-wifi-qr" alt="QR-Code Spiele-WLAN">
+      <div><div class="games-join-step">1 · WLAN</div><b id="games-join-ssid">—</b><small>Passwort: <b id="games-join-pw">—</b></small></div>
+    </div>
+    <div class="games-join-item">
+      <img id="games-join-qr" alt="QR-Code Spielseite">
+      <div><div class="games-join-step" id="games-join-step">2 · Mitspielen</div><b class="games-join-code" id="games-join-code">····</b>
+        <small id="games-join-url"></small><small>QR-Code scannen oder Adresse öffnen, Code eingeben, Namen wählen.</small></div>
+    </div>
+  </div>
 </div>
 
 <div class="card">
   <b>📶 Spiele-WLAN</b>
-  <div class="hint">Eigenes WLAN für die Spieler (USB-Stick). Auf dem Spielbildschirm steht ein QR-Code zum Beitreten.</div>
+  <div class="hint">Eigenes WLAN für die Spieler (USB-Stick). QR-Codes zum Beitreten stehen auf dem Spielbildschirm und im Spiele-Modus oben auf dieser Seite.</div>
   <div class="grid two" style="margin-top:10px;margin-bottom:0">
     <div>
       <label for="games-ssid">Name (SSID)</label>

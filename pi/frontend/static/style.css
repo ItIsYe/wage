@@ -342,3 +342,13 @@ pre { white-space: pre-wrap; word-wrap: break-word; background: var(--bg-card2);
 .mode-banner[hidden] { display: none; }
 .mode-banner a { color: #fff; font-weight: 700; margin-left: 6px; }
 .badge.active { background: #7c3aed; }
+
+/* Seite "Spiele": QR-Codes zum Mitspielen */
+.games-join { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+.games-join[hidden], .games-join-item[hidden] { display: none; }
+.games-join-item { display: flex; gap: 12px; align-items: center; background: var(--bg-card2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
+.games-join-item img { width: 132px; height: 132px; background: #fff; border-radius: 8px; padding: 4px; flex-shrink: 0; }
+.games-join-item > div > b { display: block; word-break: break-all; }
+.games-join-item small { display: block; color: var(--text-muted); margin-top: 4px; line-height: 1.3; }
+.games-join-step { font-size: .75rem; text-transform: uppercase; letter-spacing: 1px; font-weight: 800; color: var(--accent); }
+.games-join-code { font-size: 1.6rem; letter-spacing: 4px; font-family: ui-monospace, monospace; }

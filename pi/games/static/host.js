@@ -93,6 +93,40 @@ function endMode() {
   }
 }
 
+// --- Mitspielen waehrend des Spiels: kleine QR-Codes in der unteren Leiste ---------------------
+// Ein fester Knoten, der nach jedem Neuzeichnen in die Leiste gehaengt wird (QR-Bilder laden nicht neu).
+let joinMini = null;
+
+function updateJoinMini(s) {
+  if (!joinMini) {
+    joinMini = document.createElement('div');
+    joinMini.className = 'join-mini';
+    joinMini.innerHTML = `
+      <div class="jm" data-part="wifi"><img data-qr="wifi" alt=""><div><b>1 · WLAN</b><span data-f="ssid"></span><span data-f="pw"></span></div></div>
+      <div class="jm"><img data-qr="join" alt=""><div><b data-f="step">2 · Mitspielen</b><span>Code <b data-f="code"></b></span><span data-f="url"></span></div></div>`;
+  }
+  const j = s.join || {};
+  const w = j.wifi || {};
+  const showWifi = !!(w.active || !w.fallback);
+  const q = (sel) => joinMini.querySelector(sel);
+  const img = (name, src) => { const el = q(`img[data-qr="${name}"]`); if (el.dataset.src !== src) { el.dataset.src = src; el.src = src; } };
+  q('[data-part="wifi"]').style.display = showWifi ? '' : 'none';
+  if (showWifi) {
+    img('wifi', qr(w.qr_text || ''));
+    q('[data-f="ssid"]').textContent = w.ssid || '—';
+    q('[data-f="pw"]').textContent = `PW ${w.password || '—'}`;
+  }
+  img('join', qr(j.url || ''));
+  q('[data-f="step"]').textContent = showWifi ? '2 · Mitspielen' : 'Mitspielen';
+  q('[data-f="code"]').textContent = (s.room || {}).code || '';
+  q('[data-f="url"]').textContent = j.url_short || '';
+}
+
+function placeJoinMini() {
+  const spot = document.querySelector('#game-view .host-bottom .spacer');
+  if (joinMini && spot && joinMini.parentNode !== spot) spot.appendChild(joinMini);
+}
+
 // --- Einstellungen vor dem Start ---------------------------------------------------------------
 function chooseGame(id) {
   const g = (lastState && lastState.games || []).find((x) => x.id === id);
@@ -170,6 +204,7 @@ function renderFinal(ranking, subtitle) {
   const rest = r.slice(3).map((x) => `<li><span>${x.place}. ${esc(x.name)}</span><b>${fmt(x.points)}</b></li>`).join('');
   $('game-view').innerHTML = `
     <div class="host-top"><h1>🏆 Endstand</h1><div class="spacer"></div><span class="muted">${esc(subtitle || '')}</span></div>
+    <div></div>
     <div class="final"><div class="podiums">${podium}</div>${rest ? `<ol class="rest">${rest}</ol>` : ''}</div>
     <div class="host-bottom"><div class="spacer"></div>
       <button onclick="send({action:'end_game'})">Zurück zur Lobby</button></div>`;
@@ -429,6 +464,7 @@ function renderWheel(g) {
   const spinBtn = `<button ${g.phase === 'spin' ? 'disabled' : ''} onclick="send({action:'game',cmd:'spin'})">${g.phase === 'ready' ? 'Drehen' : 'Nochmal drehen'}</button>`;
   $('wheel-bottom').innerHTML = `<button class="secondary" onclick="send({action:'end_game'})">Spiel beenden</button>
     <div class="spacer"></div>${g.phase === 'go' ? '<button class="secondary" onclick="send({action:\'game\',cmd:\'skip\'})">Überspringen</button>' : ''}${spinBtn}`;
+  placeJoinMini();
   tickWait();
 }
 
@@ -693,6 +729,8 @@ function render(s) {
     else if (s.game_id === 'slf') renderSlf(s.game);
     else if (s.game_id === 'draw') renderDraw(s.game);
     else if (s.game_id === 'ships') renderShips(s.game);
+    updateJoinMini(s);
+    placeJoinMini();
   } else {
     wheelKey = '';
     drawKey = '';

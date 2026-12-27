@@ -853,3 +853,30 @@ def test_service_publishes_light_and_join(games):
             time.sleep(0.02)
         light = state("games_light")
         assert light["effect"] == "countdown" and light["end"] > time.time() and light["duration"] > 0
+
+
+def test_mode_api_shows_join_and_qr(games, client):
+    gc, service = games
+    code = service.hub.room.code
+    for _ in range(100):
+        j = client.get("/api/v1/mode").json()["join"]
+        if j and j.get("code") == code:
+            break
+        time.sleep(0.02)
+    assert j["code"] == code and j["url"].endswith(f"?code={code}") and j["wifi_qr"].startswith("WIFI:")
+    r = client.get("/api/v1/mode/qr.svg", params={"text": j["url"]})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml") and b"<svg" in r.content
+    assert client.get("/api/v1/mode/qr.svg", params={"text": ""}).status_code == 400
+    client.post("/api/v1/mode", json={"mode": "scale"})
+    assert client.get("/api/v1/mode").json()["join"] is None
+
+
+def test_published_join_ignores_old_round():
+    from datetime import datetime, timezone
+    boot = mode_mod.current_boot_id()
+    since = datetime.now(timezone.utc).isoformat()
+    base = {"pi_mode": "games", "pi_mode_boot": boot, "pi_mode_since": since}
+    assert mode_mod.published_join(base) == {}
+    assert mode_mod.published_join({**base, "games_join": json.dumps({"code": "ABCD", "at": time.time()})})["code"] == "ABCD"
+    assert mode_mod.published_join({**base, "games_join": json.dumps({"code": "ABCD", "at": time.time() - 60})}) == {}
+    assert mode_mod.published_join({**base, "pi_mode_boot": "anderer-start", "games_join": "{}"}) is None

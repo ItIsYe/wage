@@ -8,32 +8,14 @@ Die Daten schreibt der Spieldienst nach app_state "games_join" (games/service.py
 """
 from __future__ import annotations
 
-import json
 
 PAGE_SECONDS = 4
 
 
 def current_join(values: dict) -> dict | None:
-    """Beitrittsdaten aus app_state-Werten; None ausserhalb des Spiele-Modus.
-
-    Daten aus einer frueheren Spiele-Runde (vor pi_mode_since) zaehlen nicht: {} (Spieldienst noch nicht bereit)."""
-    import time
-
-    from common.mode import K_MODE_SINCE, MODE_GAMES, effective_mode
-    from common.runtime import seconds_since
-
-    if effective_mode(values) != MODE_GAMES:
-        return None
-    try:
-        join = json.loads(values.get("games_join") or "{}")
-    except ValueError:
-        return {}
-    if not isinstance(join, dict) or not join.get("code"):
-        return {}
-    age = seconds_since(values.get(K_MODE_SINCE))
-    if age is not None and float(join.get("at", 0)) < time.time() - age - 2:
-        return {}
-    return join
+    """Beitrittsdaten aus app_state-Werten; None ausserhalb des Spiele-Modus, {} solange der Spieldienst nichts hat."""
+    from common.mode import published_join
+    return published_join(values)
 
 
 def pages(join: dict) -> list[str]:

@@ -1664,6 +1664,33 @@ function renderGamesPage(m) {
     else if (!IS_KIOSK) text += ' Das Spiel läuft auf dem Pi-Bildschirm.';
   }
   byId('games-net-status').innerHTML = text;
+  renderGamesJoin(on, m);
+}
+
+// QR-Codes zum Mitspielen (Spiele-WLAN und Spielseite mit Raumcode), solange der Spiele-Modus laeuft
+function renderGamesJoin(on, m) {
+  const box = byId('games-join');
+  if (!box) return;
+  const j = m.join || {};
+  box.hidden = !on || !j.code;
+  if (box.hidden) return;
+  const setQr = (id, text) => {
+    const img = byId(id);
+    const src = `/api/v1/mode/qr.svg?text=${encodeURIComponent(text)}`;
+    if (img.dataset.src !== src) { img.dataset.src = src; img.src = src; }
+  };
+  const g = m.games_network || {};
+  const showWifi = !!(g.active || !g.fallback);
+  byId('games-join-wifi').hidden = !showWifi;
+  if (showWifi) {
+    setQr('games-join-wifi-qr', j.wifi_qr || m.games_wifi.qr_text);
+    byId('games-join-ssid').textContent = j.ssid || m.games_wifi.ssid;
+    byId('games-join-pw').textContent = j.password || m.games_wifi.password;
+  }
+  setQr('games-join-qr', j.url);
+  byId('games-join-step').textContent = showWifi ? '2 · Mitspielen' : 'Mitspielen (Haus-WLAN)';
+  byId('games-join-code').textContent = j.code;
+  byId('games-join-url').textContent = j.url_short || '';
 }
 
 async function checkPiMode() {

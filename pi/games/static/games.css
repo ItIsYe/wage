@@ -336,3 +336,12 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .play .sgrid { width: 100%; }
 .play .sgrid.mini { width: 60%; margin: 0 auto; }
 .play .sgrid.mini2 { width: 70%; margin: 0 auto; }
+
+/* --- Mitspielen waehrend des Spiels (untere Leiste) ----------------------------------------- */
+.host-bottom .spacer:has(.join-mini) { display: flex; justify-content: center; min-width: 0; }
+.join-mini { display: flex; gap: 16px; align-items: center; }
+.join-mini .jm { display: flex; align-items: center; gap: 8px; }
+.join-mini img { width: 76px; height: 76px; background: #fff; border-radius: 6px; padding: 2px; flex-shrink: 0; }
+.join-mini .jm div { display: flex; flex-direction: column; font-size: .76rem; color: var(--muted); line-height: 1.3; white-space: nowrap; }
+.join-mini .jm div > b { color: var(--accent2); font-size: .7rem; text-transform: uppercase; letter-spacing: 1px; }
+.join-mini [data-f="code"] { color: var(--text); font-size: 1rem; letter-spacing: 2px; }
