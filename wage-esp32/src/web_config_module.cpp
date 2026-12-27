@@ -154,7 +154,6 @@ static String renderConfigPage(const RuntimeConfig& c, const String& errorMsg = 
   h += F("<p><b>Pending:</b> "); h += (pendingConfigValid ? F("ja") : F("nein")); h += F("</p>");
   h += F("<p><b>Hinweis:</b> Netzwerk / WLAN-Aenderungen werden gespeichert und erst nach Neustart aktiv.</p></div>");
   if (errorMsg.length()) { h += F("<div class='err'><b>Fehler:</b> "); h += htmlEscape(errorMsg); h += F("</div>"); }
-  if (resetRequested) { h += F("<div class='err'><b>Reset:</b> Reset wartet auf sicheren Zustand</div>"); }
   if (state == State::TIMING) { h += F("<div class='err'><b>Info:</b> Reset wird erst nach der Messung ausgefuehrt</div>"); }
   if (resetStatusMsg.length()) { h += F("<div class='err'><b>Status:</b> "); h += htmlEscape(resetStatusMsg); h += F("</div>"); }
   h += F("<form method='POST' action='/reset-error'><button type='submit'>Fehlerreset / Neu nullen</button></form>");
@@ -779,7 +778,7 @@ void webConfigSetup() {
   // /reset-error (Konfigseite) und /reset (Seite "Waage aktiv") loesen denselben Reset aus
   auto resetHandler = [](){
     resetRequested = true;
-    resetStatusMsg = "Reset angefordert. Wird sicher ausgefuehrt.";
+    resetStatusMsg = "Reset angefordert. Nullung folgt sofort.";
     server.sendHeader("Location","/");
     server.send(303);
   };

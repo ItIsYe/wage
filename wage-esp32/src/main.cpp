@@ -563,27 +563,15 @@ static void applyPendingConfigIfAllowed(){
   webClearPendingConfig();
 }
 
+// Fehlerreset / Neu nullen aus dem Webinterface: greift immer und sofort, egal was die Waage anzeigt.
+// (516ed73 wartete auf eine leere Waage - bei verrutschtem Nullpunkt, also genau wenn der Reset
+// gebraucht wird, wartete er ewig.) Einzige Ausnahme: eine gerade laufende Messung wird nicht
+// abgebrochen, der Reset folgt direkt danach.
 static void handleResetRequestIfAllowed(uint32_t now){
   (void)now;
   if (!webIsResetRequested()) return;
-  const bool canResetNow = (
-    state == State::IDLE_WAIT_GLASS ||
-    state == State::STANDBY ||
-    state == State::WAIT_EMPTY_AFTER_RESULT ||
-    state == State::ERROR_RECOVER
-  );
-  if (!canResetNow) {
-    webSetResetStatusMsg("Reset wartet auf sicheren Zustand.");
-    return;
-  }
-  // Die Nullung erfolgt sofort. Steht noch ein Glas auf der Waage, waere der Nullpunkt falsch
-  // (frueher moeglich in "Bitte leeren" und im Fehlerzustand).
-  if (!isStable && state != State::IDLE_WAIT_GLASS && state != State::STANDBY) {
-    webSetResetStatusMsg("Reset wartet auf ruhige Waage.");
-    return;
-  }
-  if (absFilt >= activeConfig.emptyThresholdG) {
-    webSetResetStatusMsg("Reset wartet: bitte Waage leeren.");
+  if (state == State::TIMING) {
+    webSetResetStatusMsg("Reset folgt direkt nach der Messung.");
     return;
   }
 
