@@ -218,6 +218,14 @@ def _save_wifi(s: net.NetworkSettings, apply: bool) -> str | None:
     """WLAN-Liste speichern; betrifft die Aenderung das ausgewaehlte WLAN, sofort uebernehmen lassen
     (nur Liste und Auswahl - der AP und vorgemerkte AP-Aenderungen bleiben unberuehrt)."""
     request_id = _new_request_id(":wifi") if apply else None
+    if request_id:
+        # Eine noch nicht fertige "Jetzt anwenden"-Anforderung (z.B. Umzug der Waage) nicht ueberschreiben -
+        # sonst ginge die vorgemerkte Aenderung am Waage-WLAN verloren. Eine andere WLAN-Auswahl schon.
+        st = _state()
+        pending = st.get("network_apply_request", "")
+        if pending and pending != st.get("network_apply_done") and not pending.endswith(":wifi"):
+            raise HTTPException(status_code=409, detail="Gerade wird eine Netzwerkänderung angewendet – "
+                                                        "bitte warten, bis sie fertig ist.")
     try:
         with db_cursor() as (conn, _):
             net.save(conn, s)
