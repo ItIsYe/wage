@@ -89,3 +89,84 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .play .status { font-size: .85rem; color: var(--muted); margin-top: 10px; text-align: center; }
 .pulse { animation: pulse 1.8s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .45; } }
+
+/* --- Lobby: Punkte ------------------------------------------------------------------------- */
+.player .score { font-size: .78rem; font-weight: 800; color: var(--accent2); margin-left: 2px; }
+
+/* --- Einstellungen vor dem Start ---------------------------------------------------------- */
+.setup-box { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px 24px; min-width: 560px; text-align: left; }
+.setup-box h2 { margin: 0 0 14px; font-size: 1.4rem; }
+.setup-row { display: flex; align-items: center; gap: 14px; margin: 12px 0; }
+.setup-label { width: 130px; color: var(--muted); font-size: .95rem; }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg button { background: var(--card2); border: 1px solid var(--border); color: var(--text); padding: 10px 16px; }
+.seg button.on { background: var(--accent); border-color: var(--accent); }
+.setup-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+#setup .setup-box { font-size: 1rem; }
+
+/* --- Spiel auf dem Pi-Bildschirm ---------------------------------------------------------- */
+.game-host { grid-template-rows: auto auto 1fr auto; }
+.game-host[hidden], .host[hidden] { display: none; }
+.timer { font-size: 1.6rem; font-weight: 900; min-width: 74px; text-align: center; padding: 4px 12px; border-radius: 12px; background: var(--card2); margin-left: 12px; }
+.timer.hurry { background: var(--err); }
+.answered { color: var(--muted); font-size: .95rem; }
+.tbar { height: 6px; background: var(--card2); border-radius: 3px; overflow: hidden; }
+#tbar-fill { height: 100%; width: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width .2s linear; }
+.quiz-main { display: grid; grid-template-columns: 1fr; gap: 14px; min-height: 0; }
+.quiz-main.with-side { grid-template-columns: 1fr 280px; }
+.quiz-q { display: flex; flex-direction: column; gap: 14px; min-height: 0; justify-content: center; }
+.qtext { font-size: 2rem; font-weight: 800; line-height: 1.25; text-align: center; padding: 0 10px; }
+.with-side .qtext { font-size: 1.4rem; }
+.options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.opt { border-radius: 14px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; font-size: 1.5rem; font-weight: 800; min-height: 100px; position: relative; color: #fff; }
+.opt .shape { font-size: 1.4rem; opacity: .9; }
+.opt .otext { flex: 1; }
+.opt .count { background: rgba(0, 0, 0, .3); border-radius: 999px; padding: 2px 12px; font-size: 1.1rem; }
+.opt.c0 { background: #dc2626; } .opt.c1 { background: #2563eb; } .opt.c2 { background: #ca8a04; } .opt.c3 { background: #16a34a; }
+.opt.dim { opacity: .3; }
+.opt.right { outline: 4px solid #fff; box-shadow: 0 0 24px rgba(255, 255, 255, .35); }
+.estimate-hint, .estimate-answer { text-align: center; font-size: 2rem; font-weight: 900; }
+.estimate-hint small, .estimate-answer small { display: block; font-size: 1rem; color: var(--muted); font-weight: 600; margin-top: 6px; }
+.estimate-answer { font-size: 3rem; color: #fde68a; }
+.estimate-answer small:first-child { margin: 0 0 4px; }
+.round-side { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; overflow: hidden; }
+.round-side h2 { margin: 0 0 6px; font-size: .8rem; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+.round-side ul, .final ol { list-style: none; padding: 0; margin: 0; }
+.round-side li, .final li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 1rem; }
+.round-side li i { color: var(--muted); font-style: normal; font-size: .85rem; }
+.round-side b.plus { color: var(--ok); }
+.final { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 0; }
+.podiums { display: flex; align-items: flex-end; gap: 12px; }
+.podium { width: 190px; text-align: center; }
+.podium .pname { font-size: 1.3rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.podium .ppts { color: var(--accent2); font-weight: 800; margin: 2px 0 6px; }
+.podium .pstep { border-radius: 12px 12px 0 0; font-size: 2.2rem; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+.podium.p1 .pstep { height: 170px; background: linear-gradient(#facc15, #a16207); }
+.podium.p2 .pstep { height: 125px; background: linear-gradient(#cbd5e1, #64748b); }
+.podium.p3 .pstep { height: 90px; background: linear-gradient(#fdba74, #9a3412); }
+.podium.empty { visibility: hidden; }
+.final .rest { width: 420px; }
+
+/* --- Spiel auf dem Handy ----------------------------------------------------------------- */
+.play .qsmall { font-size: 1.05rem; font-weight: 700; line-height: 1.3; }
+.play .qmeta { font-size: .8rem; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; }
+.play .ptbar { height: 5px; background: var(--card2); border-radius: 3px; overflow: hidden; margin: 8px 0 12px; }
+.play .ptbar > div { height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width .2s linear; }
+.answers { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.answers button { min-height: 64px; border-radius: 14px; font-size: 1.15rem; display: flex; align-items: center; gap: 12px; text-align: left; color: #fff; }
+.answers button .shape { font-size: 1.3rem; }
+.answers .c0 { background: #dc2626; } .answers .c1 { background: #2563eb; } .answers .c2 { background: #ca8a04; } .answers .c3 { background: #16a34a; }
+.answers button.picked { outline: 4px solid #fff; }
+.answers button:disabled:not(.picked) { opacity: .3; }
+.est-row { display: flex; gap: 8px; align-items: center; }
+.est-row input { font-size: 1.5rem; text-align: center; }
+.est-row .unit { color: var(--muted); font-weight: 700; white-space: nowrap; }
+.result { text-align: center; padding: 18px 8px; border-radius: var(--radius); }
+.result .big { font-size: 1.8rem; font-weight: 900; }
+.result.good { background: rgba(34, 197, 94, .18); border: 1px solid rgba(34, 197, 94, .5); }
+.result.bad { background: rgba(239, 68, 68, .15); border: 1px solid rgba(239, 68, 68, .45); }
+.result.none { background: var(--card2); }
+.result .sub { color: var(--muted); margin-top: 6px; }
+.mine { text-align: center; color: var(--muted); margin-top: 12px; }
+.mine b { color: var(--text); }
+.place-big { font-size: 3rem; font-weight: 900; text-align: center; }

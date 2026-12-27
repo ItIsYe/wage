@@ -171,7 +171,14 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   Das Haus-WLAN ist so lange getrennt. Kann der Stick kein eigenes WLAN, bleibt er im Haus-WLAN und die Spieler
   kommen darüber. Aus dem Waage-WLAN wird niemand ins Spiel gelassen.
 - **Waage**: misst im Spiele-Modus weiter, Läufe werden gespeichert. Nach einem Neustart des Pi ist er wieder Waage.
-- Die Spiele selbst folgen schrittweise: Quiz & Schätzfragen, 4 gewinnt / Tic-Tac-Toe, Glücksrad & Waagen-Duell.
+- **Quiz & Schätzfragen**: Einstellungen vor dem Start (5/10/15/20 Fragen, 15/20/30 s, gemischt/nur Auswahl/nur
+  Schätzen). Auswahlfrage: richtig 500 Punkte + bis zu 500 fürs Tempo. Schätzfrage: nach Nähe 1000/750/500/300,
+  danach 200; exakt getroffen +250. Die Frage endet früher, wenn alle geantwortet haben; die Auflösung geht nach
+  12 s von selbst weiter. Punkte kommen beim Zurückkehren in die Gesamtwertung des Raums.
+  Fragenkatalog: `pi/games/data/quiz_de.json` (bei Auswahlfragen steht die richtige Antwort vorn).
+- Neues Spiel: Klasse auf Basis von `games/engine.py`, Eintrag in `games/catalog.py`, Ansicht in
+  `games/static/host.js` und `play.js`.
+- Es folgen: 4 gewinnt / Tic-Tac-Toe, Glücksrad & Waagen-Duell.
 
 ## LED-Status
 

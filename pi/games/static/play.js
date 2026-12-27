@@ -22,8 +22,14 @@ function save(s) {
   } catch (_) { /* privater Modus: dann eben ohne automatischen Wiedereintritt */ }
 }
 
+const fmt = (n) => Number(n || 0).toLocaleString('de-DE');
+const SHAPES = ['▲', '◆', '●', '■'];
+let deadline = 0;
+let durationMs = 1;
+let viewKey = '';          // aktuelle Frage/Phase: Eingaben nur bei Wechsel neu aufbauen
+
 function show(view) {
-  ['view-join', 'view-lobby', 'view-closed'].forEach((v) => { $(v).hidden = v !== view; });
+  ['view-join', 'view-lobby', 'view-game', 'view-closed'].forEach((v) => { $(v).hidden = v !== view; });
 }
 function status(text) { $('status').textContent = text || ''; }
 
@@ -48,12 +54,113 @@ function showClosed(title, text) {
   status('');
 }
 
+function sendGame(msg) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: 'game', ...msg }));
+}
+
+function answerChoice(i) {
+  sendGame({ answer: i });
+  document.querySelectorAll('.answers button').forEach((b, k) => {
+    b.disabled = true;
+    b.classList.toggle('picked', k === i);
+  });
+  const w = $('q-wait');
+  if (w) w.textContent = 'Antwort gespeichert – warte auf die anderen …';
+}
+
+function answerEstimate(ev) {
+  ev.preventDefault();
+  const input = $('est-input');
+  const value = input.value.trim();
+  if (!value) return;
+  sendGame({ estimate: value });
+  input.disabled = true;
+  $('est-btn').disabled = true;
+  $('q-wait').textContent = 'Schätzung gespeichert – warte auf die anderen …';
+}
+
+function renderQuiz(g, you) {
+  const view = $('view-game');
+  const key = `${g.phase}:${g.index || ''}`;
+  const me = g.me || {};
+  const mine = me.place && (me.points || g.phase !== 'question' || g.index > 1) ? `<div class="mine">Platz <b>${me.place}</b> von ${me.of} · <b>${fmt(me.points)}</b> Punkte</div>` : '';
+  if (g.phase === 'final') {
+    viewKey = key;
+    view.innerHTML = `<div class="qmeta"><span>Quiz vorbei</span></div>
+      <div class="place-big">${me.place === 1 ? '🏆 ' : ''}Platz ${me.place || '–'}</div>
+      <div class="mine"><b>${fmt(me.points)}</b> Punkte</div>
+      <ul>${(g.ranking || []).map((r) => `<li class="${r.name === you.name ? 'me' : ''}"><span style="flex:1">${r.place}. ${esc(r.name)}</span><b>${fmt(r.points)}</b></li>`).join('')}</ul>
+      <div class="status">Gleich geht es am Bildschirm weiter.</div>`;
+    return;
+  }
+  deadline = Date.now() + (g.remaining_ms || 0);
+  durationMs = g.duration_ms || 1;
+  if (g.phase === 'question') {
+    if (key === viewKey) return;     // Eingabe nicht bei jedem Update neu aufbauen
+    viewKey = key;
+    let input;
+    if (g.type === 'choice') {
+      input = `<div class="answers">${g.options.map((o, i) => `
+        <button class="c${i} ${g.answered && g.my_answer === i ? 'picked' : ''}" ${g.answered ? 'disabled' : ''}
+          onclick="answerChoice(${i})"><span class="shape">${SHAPES[i]}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
+    } else {
+      input = `<form class="est-row" onsubmit="answerEstimate(event)">
+        <input id="est-input" inputmode="decimal" autocomplete="off" placeholder="Zahl" ${g.answered ? `disabled value="${esc(g.my_answer)}"` : ''}>
+        ${g.unit ? `<span class="unit">${esc(g.unit)}</span>` : ''}
+        <button id="est-btn" ${g.answered ? 'disabled' : ''}>OK</button></form>`;
+    }
+    view.innerHTML = `<div class="qmeta"><span>Frage ${g.index}/${g.total}</span><span id="p-timer"></span></div>
+      <div class="qsmall">${esc(g.question)}</div>
+      <div class="ptbar"><div id="p-tbar"></div></div>
+      ${input}
+      <div class="status" id="q-wait">${g.answered ? 'Antwort gespeichert – warte auf die anderen …' : ''}</div>${mine}`;
+    const est = $('est-input');
+    if (est && !g.answered) est.focus();
+    tickTimer();
+    return;
+  }
+  // Aufloesung
+  viewKey = key;
+  let cls = 'none';
+  let big = 'Keine Antwort';
+  if (g.my_points !== null && g.my_points !== undefined) {
+    if (g.type === 'choice') {
+      cls = g.my_correct ? 'good' : 'bad';
+      big = g.my_correct ? `Richtig! +${fmt(g.my_points)}` : 'Leider falsch';
+    } else {
+      cls = g.my_points >= 750 ? 'good' : (g.my_points > 0 ? 'none' : 'bad');
+      big = `+${fmt(g.my_points)}`;
+    }
+  }
+  const yours = g.type === 'estimate' && g.answered ? `<div class="sub">Deine Schätzung: ${esc(g.my_answer)} ${esc(g.unit || '')}</div>` : '';
+  view.innerHTML = `<div class="qmeta"><span>Frage ${g.index}/${g.total}</span></div>
+    <div class="result ${cls}"><div class="big">${big}</div>
+      <div class="sub">Richtig: <b>${esc(g.correct_text)}</b></div>${yours}</div>${mine}`;
+}
+
+function tickTimer() {
+  const bar = $('p-tbar');
+  const t = $('p-timer');
+  if (!bar) return;
+  const left = Math.max(0, deadline - Date.now());
+  bar.style.width = `${(left / durationMs) * 100}%`;
+  if (t) t.textContent = `${Math.ceil(left / 1000)} s`;
+}
+setInterval(tickTimer, 200);
+
 function render(s) {
   if (!s.you || !s.room) return;
+  if (s.game_id && s.game) {
+    show('view-game');
+    if (s.game_id === 'quiz') renderQuiz(s.game, s.you);
+    status(`Raum ${s.room.code} · ${s.you.name}`);
+    return;
+  }
+  viewKey = '';
   show('view-lobby');
   $('hello').textContent = `Hallo ${s.you.name}!`;
   $('lobby-players').innerHTML = s.room.players.map((p) => `
-    <li class="${p.id === s.you.id ? 'me' : ''}"><span class="dot ${p.connected ? '' : 'off'}"></span>${esc(p.name)}</li>`).join('');
+    <li class="${p.id === s.you.id ? 'me' : ''}"><span class="dot ${p.connected ? '' : 'off'}"></span><span style="flex:1">${esc(p.name)}</span>${p.score ? `<b>${fmt(p.score)}</b>` : ''}</li>`).join('');
   status(`Raum ${s.room.code} · ${s.room.players.length}/${s.room.max} Spieler`);
 }
 

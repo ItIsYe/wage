@@ -29,6 +29,7 @@ from common.runtime import get_pi_addresses
 from backend.database import get_connection, utc_now_iso
 
 from . import catalog
+from .engine import Game
 from .rooms import JoinError, Room
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -37,6 +38,7 @@ UI_PORT = int(os.getenv("WAGE_PI_UI_PORT", "8000"))
 # Spielleitung nur vom Pi-Bildschirm aus; zum Ausprobieren am Laptop: WAGE_GAMES_HOST_ANY=1
 HOST_ANY = os.getenv("WAGE_GAMES_HOST_ANY", "") == "1"
 WATCH_SECONDS = 2.0
+TICK_SECONDS = 0.25        # Takt fuer Countdowns der Spiele
 ACTIVITY_SECONDS = 60.0
 LOCAL = ("127.0.0.1", "::1", "localhost")
 
@@ -127,6 +129,9 @@ class Hub:
 
     def __init__(self):
         self.room: Room | None = None
+        self.game: Game | None = None
+        self.game_id = ""
+        self.last_result: dict | None = None      # Endstand des letzten Spiels (fuer spaetere Kombi-Spiele)
         self.hosts: set[WebSocket] = set()
         self.sockets: dict[str, WebSocket] = {}     # Spieler-ID -> Verbindung
         self.lock = asyncio.Lock()
@@ -139,12 +144,70 @@ class Hub:
             await ws.send_text(json.dumps(msg, ensure_ascii=False))
 
     def host_state(self) -> dict:
+        now = time.monotonic()
         return {"type": "state", "mode": self.mode, "room": self.room.public() if self.room else None,
-                "join": self.join, "games": catalog.public()}
+                "join": self.join, "games": catalog.public(),
+                "game_id": self.game_id if self.game else "",
+                "game": self.game.host_view(now) if self.game else None}
 
     def player_state(self, player_id: str) -> dict:
         p = self.room.players.get(player_id) if self.room else None
-        return {"type": "state", "you": p.public() if p else None, "room": self.room.public() if self.room else None}
+        return {"type": "state", "you": p.public() if p else None, "room": self.room.public() if self.room else None,
+                "game_id": self.game_id if self.game else "",
+                "game": self.game.player_view(player_id, time.monotonic()) if (self.game and p) else None}
+
+    # Spiele
+    async def start_game(self, game_id: str, options: dict) -> str | None:
+        """Spiel starten; Fehlermeldung fuer den Bildschirm oder None."""
+        info = catalog.get(game_id)
+        if not info or not info.get("available") or game_id not in catalog.FACTORIES:
+            return "Dieses Spiel kommt in einem der nächsten Schritte."
+        async with self.lock:
+            if not self.room:
+                return "Kein Raum offen."
+            if self.room.connected_count() < info.get("min_players", 1):
+                return f"Für {info['title']} braucht es mindestens {info.get('min_players', 1)} Spieler."
+            self.game = catalog.FACTORIES[game_id](self.room, options or {}, now=time.monotonic())
+            self.game_id = game_id
+            self.room.phase = "game"
+        await self.broadcast()
+        return None
+
+    async def end_game(self) -> None:
+        """Zurueck zur Lobby; Punkte des Spiels kommen in die Gesamtwertung des Raums."""
+        async with self.lock:
+            game, self.game = self.game, None
+            if game and self.room:
+                for pid, pts in game.points().items():
+                    if pid in self.room.players:
+                        self.room.players[pid].score += pts
+                self.last_result = {"game_id": self.game_id, "points": game.points()}
+                self.room.phase = "lobby"
+            self.game_id = ""
+        await self.broadcast()
+
+    async def game_action(self, player_id: str | None, msg: dict) -> None:
+        async with self.lock:
+            game = self.game
+            if not game:
+                return
+            now = time.monotonic()
+            changed = game.on_host(msg, now) if player_id is None else game.on_player(player_id, msg, now)
+        if changed:
+            await self.broadcast()
+
+    async def ticker(self) -> None:
+        while True:
+            try:
+                changed = False
+                async with self.lock:
+                    if self.game:
+                        changed = self.game.tick(time.monotonic())
+                if changed:
+                    await self.broadcast()
+            except Exception as e:  # ein fehlerhaftes Spiel darf den Dienst nicht anhalten
+                print(f"games tick: {e}", flush=True)
+            await asyncio.sleep(TICK_SECONDS)
 
     async def broadcast(self) -> None:
         for ws in list(self.hosts):
@@ -157,6 +220,7 @@ class Hub:
         async with self.lock:
             old = self.room
             self.room = Room()
+            self.game, self.game_id = None, ""
             sockets, self.sockets = self.sockets, {}
             self.join = await asyncio.to_thread(join_info, self.room.code)
         if old:
@@ -169,6 +233,7 @@ class Hub:
     async def close_room(self, message: str) -> None:
         async with self.lock:
             sockets, self.sockets, self.room = self.sockets, {}, None
+            self.game, self.game_id = None, ""
         for ws in sockets.values():
             await self._send(ws, {"type": "closed", "message": message})
             with contextlib.suppress(Exception):
@@ -217,11 +282,12 @@ hub = Hub()
 
 @contextlib.asynccontextmanager
 async def lifespan(_app: FastAPI):
-    task = asyncio.create_task(hub.watch())
+    tasks = [asyncio.create_task(hub.watch()), asyncio.create_task(hub.ticker())]
     try:
         yield
     finally:
-        task.cancel()
+        for task in tasks:
+            task.cancel()
 
 
 app = FastAPI(title="wage-pi-games", lifespan=lifespan)
@@ -329,7 +395,8 @@ async def ws_play(ws: WebSocket, token: str = ""):
             if msg.get("action") == "leave":
                 await hub.kick(player.id)
                 return
-            # weitere Aktionen kommen mit den Spielen
+            if msg.get("action") == "game":
+                await hub.game_action(player.id, msg)
     except (WebSocketDisconnect, ValueError, RuntimeError):
         pass
     finally:
@@ -364,7 +431,13 @@ async def ws_host(ws: WebSocket):
                 await asyncio.to_thread(write_scale_mode)
                 # der Waechter schliesst den Raum und schickt den Bildschirm zur Waage zurueck
             elif action == "start_game":
-                await hub._send(ws, {"type": "notice", "message": "Dieses Spiel kommt in einem der nächsten Schritte."})
+                error = await hub.start_game(str(msg.get("game", "")), msg.get("options") or {})
+                if error:
+                    await hub._send(ws, {"type": "notice", "message": error})
+            elif action == "game":
+                await hub.game_action(None, msg)
+            elif action == "end_game":
+                await hub.end_game()
     except (WebSocketDisconnect, ValueError, RuntimeError):
         pass
     finally:

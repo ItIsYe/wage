@@ -169,3 +169,132 @@ def test_games_blocks_scale_wifi_and_remote_host(games, monkeypatch):
     monkeypatch.setattr(service, "HOST_ANY", False)
     with gc.websocket_connect("/ws/host") as host:
         assert _recv(host, "denied")
+
+
+# --- Quiz ---------------------------------------------------------------------------------------
+QUESTIONS = [
+    {"id": "c1", "type": "choice", "cat": "Test", "q": "Hauptstadt von Australien?",
+     "options": ["Canberra", "Sydney", "Melbourne", "Perth"]},
+    {"id": "e1", "type": "estimate", "cat": "Test", "q": "Wie hoch ist die Zugspitze?", "answer": 2962, "unit": "m"},
+]
+
+
+def _quiz_room(n=3):
+    r = Room("QUIZ")
+    ps = [r.join("QUIZ", f"P{i}") for i in range(n)]
+    for p in ps:
+        p.connected = True
+    return r, ps
+
+
+def test_quiz_choice_scoring_and_early_reveal():
+    import random
+    from games.quiz import Quiz
+    r, (a, b, c) = _quiz_room()
+    q = Quiz(r, {"count": "5", "seconds": "20", "kind": "choice"}, now=100.0, questions=QUESTIONS,
+             rng=random.Random(1))
+    assert q.count == 5 and len(q.rounds) == 1 and q.phase == "question"
+    right = q.rounds[0]["correct"]
+    assert q.rounds[0]["shown"][right] == "Canberra"
+    wrong = (right + 1) % 4
+    assert q.on_player(a.id, {"answer": right}, 100.0)          # sofort richtig: volle Punkte
+    assert not q.on_player(a.id, {"answer": wrong}, 101.0)      # nur eine Antwort
+    assert not q.on_player(b.id, {"answer": 7}, 101.0)          # ungueltig
+    assert q.on_player(b.id, {"answer": right}, 110.0)          # nach halber Zeit
+    assert not q.tick(111.0)                                    # c fehlt noch
+    assert q.on_player(c.id, {"answer": wrong}, 112.0)
+    assert q.tick(112.1) and q.phase == "reveal"                # alle haben geantwortet -> aufloesen
+    assert q.round_points == {a.id: 1000, b.id: 750, c.id: 0}
+    hv = q.host_view(112.1)
+    assert hv["counts"][right] == 2 and hv["correct_text"] == "Canberra" and hv["round"][0]["name"] == "P0"
+    pv = q.player_view(c.id, 112.1)
+    assert pv["my_correct"] is False and pv["my_points"] == 0 and pv["me"]["place"] == 3
+    assert q.tick(112.1 + 12) and q.phase == "final" and q.finished
+    assert [x["name"] for x in q.host_view(130)["ranking"]] == ["P0", "P1", "P2"]
+    assert q.points() == {a.id: 1000, b.id: 750, c.id: 0}
+
+
+def test_quiz_estimate_ranking_ties_and_timeout():
+    import random
+    from games.quiz import Quiz
+    r, (a, b, c) = _quiz_room()
+    c.connected = False                                         # getrennt: wird nicht erwartet
+    q = Quiz(r, {"kind": "estimate", "seconds": "15"}, now=0.0, questions=QUESTIONS, rng=random.Random(2))
+    assert q.on_player(a.id, {"estimate": "2.962"}, 1.0)        # deutsch mit Tausenderpunkt, exakt
+    assert not q.on_player(b.id, {"estimate": "viel"}, 1.0)
+    assert not q.tick(5.0)
+    assert q.tick(15.1) and q.phase == "reveal"                 # Zeit abgelaufen
+    assert q.round_points == {a.id: 1000 + 250}
+    assert q.host_view(16)["correct_text"] == "2.962 m"
+    # Gleichstand: gleiche Punkte
+    q2 = Quiz(r, {"kind": "estimate"}, now=0.0, questions=QUESTIONS, rng=random.Random(2))
+    c.connected = True
+    q2.on_player(a.id, {"estimate": 3000}, 1)
+    q2.on_player(b.id, {"estimate": "2924"}, 1)
+    q2.on_player(c.id, {"estimate": "5000"}, 1)
+    q2.tick(2)
+    assert q2.round_points == {a.id: 1000, b.id: 1000, c.id: 500}
+
+
+def test_quiz_host_skip_and_catalog_valid():
+    import random
+    from games.quiz import Quiz, load_questions
+    r, (a, _, _) = _quiz_room()
+    q = Quiz(r, {"kind": "mixed", "count": "5"}, now=0.0, questions=QUESTIONS, rng=random.Random(3))
+    assert q.on_host({"cmd": "next"}, 1.0) and q.phase == "reveal"     # vorzeitig aufloesen
+    assert q.on_host({"cmd": "next"}, 2.0) and q.phase == "question" and q.index == 1
+    # Startkatalog: Pflichtfelder, eindeutige IDs, Auswahlfragen mit 4 verschiedenen Antworten
+    qs = load_questions()
+    assert len(qs) >= 60 and len({x["id"] for x in qs}) == len(qs)
+    for x in qs:
+        assert x["q"] and x["type"] in ("choice", "estimate")
+        if x["type"] == "choice":
+            assert len(x["options"]) == 4 and len(set(x["options"])) == 4
+        else:
+            assert isinstance(x["answer"], (int, float))
+    mixed = Quiz(r, {"count": "20"}, now=0.0, rng=random.Random(4))
+    kinds = [x["type"] for x in mixed.rounds]
+    assert len(kinds) == 20 and 3 <= kinds.count("estimate") <= 7
+
+
+def test_quiz_through_service(games):
+    gc, service = games
+    code = service.hub.room.code
+    t1 = gc.post("/api/join", json={"code": code, "name": "Anna"}).json()["token"]
+    t2 = gc.post("/api/join", json={"code": code, "name": "Ben"}).json()["token"]
+    with gc.websocket_connect("/ws/host") as host, \
+            gc.websocket_connect(f"/ws/play?token={t1}") as p1, gc.websocket_connect(f"/ws/play?token={t2}") as p2:
+        _recv(p1, "state"), _recv(p2, "state")
+        host.send_text(json.dumps({"action": "start_game", "game": "tictactoe"}))
+        assert "nächsten Schritte" in _recv(host, "notice")["message"]
+        host.send_text(json.dumps({"action": "start_game", "game": "quiz",
+                                   "options": {"count": 5, "seconds": 15, "kind": "choice"}}))
+        st = _recv(host, "state")
+        while st["game_id"] != "quiz":
+            st = _recv(host, "state")
+        assert st["game"]["phase"] == "question" and st["game"]["total"] == 5 and len(st["game"]["options"]) == 4
+        assert st["room"]["phase"] == "game"
+        # beide antworten richtig -> Aufloesung
+        right = service.hub.game.rounds[0]["correct"]
+        for ws in (p1, p2):
+            pv = _recv(ws, "state")
+            while not pv.get("game"):
+                pv = _recv(ws, "state")
+            ws.send_text(json.dumps({"action": "game", "answer": right}))
+        st = _recv(host, "state")
+        while st["game"]["phase"] != "reveal":
+            st = _recv(host, "state")
+        assert st["game"]["answered"] == 2 and len(st["game"]["round"]) == 2
+        # Pi-Bildschirm: weiter, dann Spiel beenden -> Punkte in die Gesamtwertung
+        host.send_text(json.dumps({"action": "game", "cmd": "next"}))
+        st = _recv(host, "state")
+        while st["game"]["phase"] != "question":
+            st = _recv(host, "state")
+        assert st["game"]["index"] == 2
+        host.send_text(json.dumps({"action": "end_game"}))
+        st = _recv(host, "state")
+        while st["game_id"]:
+            st = _recv(host, "state")
+        assert st["room"]["phase"] == "lobby"
+        scores = {p["name"]: p["score"] for p in st["room"]["players"]}
+        assert sum(scores.values()) == sum(service.hub.last_result["points"].values()) and max(scores.values()) >= 500

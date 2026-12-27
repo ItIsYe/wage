@@ -1,0 +1,49 @@
+"""Grundlage fuer alle Spiele: der Spieldienst (service.py) startet ein Spiel, reicht Aktionen von
+Bildschirm und Handys weiter, ruft regelmaessig tick() auf (Countdowns) und verschickt die Ansichten.
+
+Ein neues Spiel erbt von Game, traegt sich in catalog.py ein und liefert eigene Ansichten; die
+Oberflaechen (static/host.js, static/play.js) zeigen sie je nach game_id an.
+Alle Methoden laufen unter der Sperre des Spieldiensts - kein eigenes Locking noetig.
+"""
+from __future__ import annotations
+
+import time
+
+from .rooms import Room
+
+
+class Game:
+    id = ""
+    title = ""
+    min_players = 1
+
+    def __init__(self, room: Room, options: dict | None = None, now: float | None = None):
+        self.room = room
+        self.options = options or {}
+        self.finished = False
+
+    # --- Ereignisse: True = Ansicht hat sich geaendert (Spieldienst verschickt den neuen Stand) ----
+    def on_player(self, player_id: str, msg: dict, now: float) -> bool:
+        return False
+
+    def on_host(self, msg: dict, now: float) -> bool:
+        return False
+
+    def tick(self, now: float) -> bool:
+        return False
+
+    # --- Ansichten --------------------------------------------------------------------------
+    def host_view(self, now: float) -> dict:
+        return {}
+
+    def player_view(self, player_id: str, now: float) -> dict:
+        return {}
+
+    # --- Ende -------------------------------------------------------------------------------
+    def points(self) -> dict[str, int]:
+        """Punkte dieses Spiels je Spieler-ID; werden beim Zurueckkehren zur Lobby gutgeschrieben."""
+        return {}
+
+
+def monotonic() -> float:
+    return time.monotonic()
