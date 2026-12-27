@@ -1032,6 +1032,80 @@ function renderRelay(g) {
   tickTimer();
 }
 
+// --- Werwolf -------------------------------------------------------------------------------------------
+const WW_ROLE = { wolf: 'Werwolf', seer: 'Seherin', witch: 'Hexe', hunter: 'Jäger', villager: 'Dorfbewohner' };
+const WW_ICON = { wolf: '🐺', seer: '🔮', witch: '🧪', hunter: '🏹', villager: '🧑‍🌾' };
+const WW_HOW = { wolf: 'von den Werwölfen geholt', poison: 'vergiftet', vote: 'vom Dorf verbannt', hunter: 'vom Jäger mitgenommen' };
+
+function wwDeaths(list) {
+  return (list || []).map((d) => `<div class="ww-death"><span class="ww-ic">${WW_ICON[d.role]}</span><b>${esc(d.name)}</b>
+    <span>${WW_ROLE[d.role]} · ${WW_HOW[d.how] || ''}</span></div>`).join('');
+}
+
+function renderWerwolf(g) {
+  if (g.phase === 'final') {
+    const wolves = (g.roles || []).filter((r) => r.role === 'wolf').map((r) => r.name);
+    renderFinal(g.ranking, `${g.winner === 'village' ? '🏡 Das Dorf gewinnt' : '🐺 Die Werwölfe gewinnen'} · Werwölfe: ${wolves.join(', ')}`);
+    return;
+  }
+  const night = g.phase === 'night' || g.phase === 'witch' || g.phase === 'roles';
+  const timed = ['night', 'witch', 'hunter', 'vote'].includes(g.phase);
+  const label = night ? `Nacht ${Math.max(1, g.night)}` : `Tag ${g.day || 1}`;
+  const top = `<div class="host-top"><h1>🐺 Werwolf</h1><span class="muted">${label} · ${g.alive.length} leben</span><div class="spacer"></div>
+    ${timed ? '<div class="timer" id="timer">–</div>' : ''}</div>`;
+  if (timed) {
+    deadline = Date.now() + (g.remaining_ms || 0);
+    durationMs = g.duration_ms || 1;
+  }
+  revealDeadline = 0;
+  const dead = g.dead.length ? `<div class="ww-dead">💀 ${g.dead.map((d) => `${esc(d.name)} (${WW_ROLE[d.role]})`).join(' · ')}</div>` : '';
+  const alive = `<div class="wwe-tiles">${g.alive.map((p) => `<span class="wwe-tile ${p.connected ? '' : 'off'}">${esc(p.name)}</span>`).join('')}</div>`;
+  let main;
+  let right = '';
+  if (g.phase === 'roles') {
+    const n = g.counts.players;
+    const villagers = Math.max(0, n - g.counts.wolves - 3);
+    main = `<div class="wwe-main"><div class="big-line">📱 Schaut euch eure Rolle an – und verratet sie nicht!</div>
+      <div class="muted">Im Spiel: ${g.counts.wolves} Werw${g.counts.wolves === 1 ? 'olf' : 'ölfe'} · Seherin · Hexe · Jäger${villagers ? ` · ${villagers} Dorfbewohner` : ''}</div>
+      <div class="muted">${g.seen}/${g.expected} haben ihre Rolle gesehen</div></div>`;
+    right = '<button onclick="send({action:\'game\',cmd:\'night\'})">🌙 Die Nacht beginnt</button>';
+  } else if (g.phase === 'night') {
+    main = `<div class="wwe-main"><div class="ww-moon">🌙</div><div class="big-line">Es ist Nacht im Dorf …</div>
+      <div class="muted">📱 Alle tippen jetzt am Handy – so sieht niemand, wer Werwolf ist.</div><div class="muted">${g.acted}/${g.expected} fertig</div>${dead}</div>`;
+    right = '<button class="secondary" onclick="send({action:\'game\',cmd:\'next\'})">Weiter</button>';
+  } else if (g.phase === 'witch') {
+    main = `<div class="wwe-main"><div class="ww-moon">🧪</div><div class="big-line">Die Nacht geht zu Ende …</div>
+      <div class="muted">📱 Alle tippen „Weiter“ – die Hexe entscheidet heimlich.</div><div class="muted">${g.acted}/${g.expected} fertig</div></div>`;
+    right = '<button class="secondary" onclick="send({action:\'game\',cmd:\'next\'})">Weiter</button>';
+  } else if (g.phase === 'dawn') {
+    main = `<div class="wwe-main"><div class="ww-moon">☀️</div><div class="big-line">Das Dorf erwacht …</div>
+      ${g.recent.length ? wwDeaths(g.recent) : '<div class="big-line">Niemand ist gestorben!</div>'}</div>`;
+    right = '<button onclick="send({action:\'game\',cmd:\'next\'})">Weiter</button>';
+  } else if (g.phase === 'hunter') {
+    main = `<div class="wwe-main"><div class="ww-moon">🏹</div><div class="big-line">${esc(g.hunter_name)} war der Jäger …</div>
+      <div class="muted">📱 … und nimmt jetzt jemanden mit.</div>${wwDeaths(g.recent)}</div>`;
+    right = '<button class="secondary" onclick="send({action:\'game\',cmd:\'next\'})">Niemanden</button>';
+  } else if (g.phase === 'day') {
+    main = `<div class="wwe-main"><div class="big-line">☀️ Diskutiert! Wer ist ein Werwolf?</div>${wwDeaths(g.recent)}${alive}${dead}</div>`;
+    right = '<button onclick="send({action:\'game\',cmd:\'vote\'})">Abstimmen</button>';
+  } else if (g.phase === 'vote') {
+    main = `<div class="wwe-main"><div class="big-line">📱 Wer soll das Dorf verlassen?</div>
+      <div class="muted">${g.answered}/${g.expected} abgestimmt · Mehrheit scheidet aus, bei Gleichstand niemand</div>
+      ${progressTiles(g.alive.map((p) => ({ name: p.name, done: g.voted.includes(p.name), connected: p.connected })))}</div>`;
+    right = '<button class="secondary" onclick="send({action:\'game\',cmd:\'next\'})">Auswerten</button>';
+  } else {
+    const v = g.verdict || {};
+    const head = v.out ? `<div class="big-line">${esc(v.out.name)} muss gehen …</div><div class="uc-role ${v.out.role === 'wolf' ? 'undercover' : 'civil'}">${WW_ICON[v.out.role]} ${WW_ROLE[v.out.role]}</div>`
+      : `<div class="big-line">${v.tie ? `Gleichstand (${esc(v.names.join(', '))})` : 'Keine Stimmen'} – niemand muss gehen</div>`;
+    const counts = (v.counts || []).map((c) => `<span class="wwe-tile">${esc(c.name)}: ${c.votes}</span>`).join('');
+    main = `<div class="wwe-main">${head}<div class="wwe-tiles">${counts}</div></div>`;
+    right = '<button onclick="send({action:\'game\',cmd:\'next\'})">Weiter</button>';
+  }
+  $('game-view').innerHTML = `${top}${timed ? '<div class="tbar"><div id="tbar-fill"></div></div>' : '<div></div>'}<div class="ww-wrap ${night ? 'night' : ''}">${main}</div>
+    <div class="host-bottom">${endButton('Spiel')}<div class="spacer"></div>${right}</div>`;
+  tickTimer();
+}
+
 // --- Zustand ------------------------------------------------------------------------------------
 function render(s) {
   lastState = s;
@@ -1059,6 +1133,7 @@ function render(s) {
     else if (s.game_id === 'tabu') renderTabu(s.game);
     else if (s.game_id === 'potato') renderPotato(s.game);
     else if (s.game_id === 'relay') renderRelay(s.game);
+    else if (s.game_id === 'werwolf') renderWerwolf(s.game);
     updateJoinMini(s);
     placeJoinMini();
   } else {

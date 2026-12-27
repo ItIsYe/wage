@@ -1283,3 +1283,92 @@ def test_led_bomb_speeds_up():
     swings = lambda xs: sum(1 for i in range(1, len(xs) - 1) if xs[i] > xs[i - 1] and xs[i] >= xs[i + 1])
     assert swings(late) > swings(early)
     assert frame({"effect": "boom"}, 3, 10, flash_started=10)[0][0] > 200
+
+
+# --- Partyspiele 4: Werwolf ----------------------------------------------------------------------------
+def _ww(n=6, seed=11):
+    import random
+    from games.werwolf import Werwolf
+    r, ps = _room4(n)
+    g = Werwolf(r, {}, now=0.0, rng=random.Random(seed))
+    by_role = {}
+    for pid, role in g.role.items():
+        by_role.setdefault(role, []).append(pid)
+    return r, ps, g, by_role
+
+
+def _night_all(g, by_role, wolf_target, seer_target, t):
+    for pid in list(g.alive):
+        if g.phase != "night":
+            break
+        role = g.role[pid]
+        if role == "wolf":
+            g.on_player(pid, {"target": wolf_target}, t)
+        elif role == "seer":
+            g.on_player(pid, {"target": seer_target}, t)
+        else:
+            g.on_player(pid, {"target": next(x for x in g.alive if x != pid)}, t)
+
+
+def test_werwolf_deal_and_secrecy():
+    from games.werwolf import deal
+    assert sorted(deal(5)) == sorted(["wolf", "seer", "witch", "hunter", "villager"])
+    assert deal(7).count("wolf") == 2 and deal(10).count("villager") == 5
+    r, ps, g, by_role = _ww(6)
+    assert g.phase == "roles" and len(by_role["wolf"]) == 1
+    villager = by_role["villager"][0]
+    pv = g.player_view(villager, 0)
+    assert pv["my_role"] == "villager" and "pack" not in pv and "checks" not in pv
+    assert "role" not in json.dumps(g.host_view(0)["alive"])                 # Bildschirm verraet nichts
+    assert g.on_player(villager, {"seen": True}, 0) and g.host_view(0)["seen"] == 1
+
+
+def test_werwolf_night_witch_day_vote_village_wins():
+    from games.werwolf import WIN_POINTS
+    r, ps, g, by_role = _ww(6)
+    wolf, seer, witch, hunter = by_role["wolf"][0], by_role["seer"][0], by_role["witch"][0], by_role["hunter"][0]
+    villager = by_role["villager"][0]
+    assert g.on_host({"cmd": "night"}, 1) and g.phase == "night"
+    assert not g.on_player(wolf, {"target": wolf}, 2)                        # nicht sich selbst
+    _night_all(g, by_role, villager, wolf, 2)
+    assert g.phase == "witch" and g.victim == villager
+    sv = g.player_view(seer, 2)
+    assert sv["checks"][-1] == {"name": r.players[wolf].name, "wolf": True, "night": 1}
+    wv = g.player_view(witch, 2)
+    assert wv["victim_name"] == r.players[villager].name and wv["heal_left"]
+    assert g.on_player(witch, {"witch": "heal"}, 3) and not g.heal_left
+    for pid in g.alive:
+        if pid != witch:
+            g.on_player(pid, {"done": True}, 3)
+    assert g.phase == "witch"
+    g.on_player(witch, {"witch": "done"}, 3)
+    assert g.phase == "dawn" and g.recent == [] and villager in g.alive    # geheilt
+    g.on_host({"cmd": "next"}, 4)
+    assert g.phase == "day" and g.day_no == 1
+    g.on_host({"cmd": "vote"}, 5)
+    for pid in g.alive:
+        g.on_player(pid, {"target": wolf if pid != wolf else seer}, 6)
+    assert g.phase == "verdict" and g.verdict["out"]["role"] == "wolf"
+    g.on_host({"cmd": "next"}, 7)
+    assert g.phase == "final" and g.winner == "village"
+    assert g.points()[seer] == WIN_POINTS and wolf not in g.points()
+    assert {x["role"] for x in g.player_view(wolf, 7)["roles"]} >= {"wolf", "seer", "witch", "hunter"}
+
+
+def test_werwolf_hunter_and_poison_and_wolves_win():
+    r, ps, g, by_role = _ww(5, seed=3)
+    wolf, seer, witch, hunter = by_role["wolf"][0], by_role["seer"][0], by_role["witch"][0], by_role["hunter"][0]
+    villager = by_role["villager"][0]
+    g.on_host({"cmd": "night"}, 1)
+    _night_all(g, by_role, hunter, villager, 2)
+    assert g.phase == "witch"
+    assert g.on_player(witch, {"witch": "poison", "target": villager}, 3)
+    assert not g.on_player(witch, {"witch": "poison", "target": seer}, 3)     # Gift nur einmal
+    g.on_host({"cmd": "next"}, 4)                                            # Zeit abgelaufen
+    assert g.phase == "dawn" and {d["name"] for d in g.recent} == {r.players[hunter].name, r.players[villager].name}
+    g.on_host({"cmd": "next"}, 5)
+    assert g.phase == "hunter" and g.player_view(hunter, 5)["i_am_hunter"]
+    assert not g.on_player(seer, {"target": wolf}, 6)                        # nur der Jaeger
+    assert g.on_player(hunter, {"target": seer}, 6)                          # trifft die Seherin
+    # uebrig: Werwolf + Hexe -> Werwoelfe nicht mehr in der Unterzahl
+    assert g.phase == "final" and g.winner == "wolves" and g.points() == {wolf: 500}

@@ -238,6 +238,13 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   Abwechselnd misst jeder einmal (oder zweimal); es gewinnt das Team mit der besseren **Durchschnittszeit**
   (fair bei ungleich großen Teams): je 500 Punkte, die schnellste Einzelzeit +200. „Überspringen“, wenn jemand
   nicht kann (zählt dann nicht).
+- **Werwolf** (5–10 Spieler): der Pi ist Erzähler, die Rollen stehen geheim am Handy (antippen): Werwölfe (1, ab
+  7 Spielern 2), Seherin, Hexe, Jäger, Rest Dorfbewohner. **Nacht**: alle tippen gleichzeitig – Werwölfe wählen ein
+  Opfer (sehen die Wahl des Rudels), die Seherin prüft einen Spieler, alle anderen geben einen Verdacht ab, der
+  nicht zählt (so verrät niemand durch Tippen seine Rolle). Danach heilt oder vergiftet die Hexe (je einmal), die
+  anderen tippen „Weiter“. **Morgen**: Tote werden mit Rolle verkündet; stirbt der Jäger, nimmt er jemanden mit.
+  **Tag**: Diskussion am Tisch, dann „Abstimmen“ am Handy (Mehrheit scheidet aus, Gleichstand niemand). Das Dorf
+  gewinnt ohne Werwölfe, die Werwölfe, sobald sie nicht mehr in der Unterzahl sind; je 500 Punkte. LEDs nachts blau.
 - **LEDs im Spiele-Modus** (Helligkeit „Spiele“ unter **Konfiguration → 3) LED-Konfiguration**): Lobby lila-türkiser
   Verlauf; läuft die Zeit (Frage, Zug, Malen, Schreiben), zeigt jeder Streifen einen Balken, der kürzer wird
   (grün → gelb → rot, die letzten 5 s blinkend); kurzer weißer Blitz bei Auflösung/Rundenende; Glücksrad =

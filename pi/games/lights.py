@@ -26,6 +26,10 @@ def light_for(game_id: str, view: dict | None, now: float) -> dict:
                 "end": round(now + view.get("fuse_left_ms", 0) / 1000, 1)}
     if game_id == "potato" and phase == "boom":
         return {"effect": "boom", "key": f"boom:{view.get('round')}"}
+    if game_id == "werwolf" and phase in ("night", "witch", "roles"):
+        return {"effect": "night"}
+    if game_id == "werwolf" and phase in ("dawn", "verdict"):
+        return {"effect": "flash", "key": f"{phase}:{view.get('night')}:{view.get('day')}"}
     if view.get("at_scale"):                       # jemand muss an die Waage (Kombi-Spiele)
         return {"effect": "scale"}
     if phase in COUNTDOWN_PHASES and view.get("remaining_ms") and view.get("duration_ms"):

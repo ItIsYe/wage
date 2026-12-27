@@ -473,3 +473,17 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .tb-team.on { box-shadow: 0 0 0 2px rgba(255, 255, 255, .25); }
 .rl-row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 1.05rem; }
 .rl-avg { float: right; color: #fde68a; font-size: 1rem; }
+
+/* --- Werwolf --------------------------------------------------------------------------------- */
+.ww-wrap { display: flex; min-height: 0; border-radius: 20px; transition: background .6s; }
+.ww-wrap > .wwe-main { flex: 1; }
+.ww-wrap.night { background: radial-gradient(circle at 50% 30%, rgba(30, 58, 138, .45), rgba(2, 6, 23, .2)); }
+.ww-moon { font-size: 3.6rem; line-height: 1; }
+.ww-death { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 8px 16px; font-size: 1.15rem; }
+.ww-death span:last-child { color: var(--muted); }
+.ww-ic { font-size: 1.8rem; }
+.ww-dead { color: var(--muted); font-size: .95rem; max-width: 900px; }
+.ww-card .show { flex-direction: column; gap: 6px; }
+.ww-card.shown .show { display: flex; font-size: 1.6rem; }
+.ww-card small, .ww-card .sub { display: block; font-size: .9rem; font-weight: 400; color: var(--muted); }
+.wide.ok { background: var(--ok); }

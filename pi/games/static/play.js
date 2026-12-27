@@ -997,6 +997,100 @@ function renderRelayPhone(g, you) {
   view.innerHTML = `${head}${body}${g.phase === 'teams' ? '' : `<ul>${avgs}</ul>`}`;
 }
 
+// --- Werwolf ---------------------------------------------------------------------------------------------
+const WW_ROLE = { wolf: 'Werwolf', seer: 'Seherin', witch: 'Hexe', hunter: 'Jäger', villager: 'Dorfbewohner' };
+const WW_ICON = { wolf: '🐺', seer: '🔮', witch: '🧪', hunter: '🏹', villager: '🧑‍🌾' };
+const WW_TEXT = {
+  wolf: 'Nachts wählst du mit dem Rudel ein Opfer. Tagsüber: unauffällig bleiben!',
+  seer: 'Jede Nacht darfst du bei einem Spieler sehen, ob er ein Werwolf ist.',
+  witch: 'Du hast einen Heiltrank und einen Gifttrank – jeden einmal.',
+  hunter: 'Wenn du stirbst, nimmst du jemanden mit.',
+  villager: 'Finde mit den anderen die Werwölfe!',
+};
+let wwShow = false;
+
+function wwToggle() { wwShow = !wwShow; const el = $('ww-card'); if (el) el.classList.toggle('shown', wwShow); }
+function wwPick(id) { sendGame({ target: id }); }
+
+function wwButtons(list, picked, fn) {
+  return `<div class="vote-list">${list.map((p) => `<button class="secondary ${picked === p.id ? 'picked' : ''}" onclick="${fn}('${esc(p.id)}')">${esc(p.name)}</button>`).join('')}</div>`;
+}
+
+function renderWerwolfPhone(g, you) {
+  const view = $('view-game');
+  if (g.phase === 'final') {
+    wwShow = false;
+    const won = g.my_role && ((g.my_role === 'wolf') === (g.winner === 'wolves'));
+    view.innerHTML = `<div class="qmeta"><span>🐺 Werwolf vorbei</span></div>
+      <div class="result ${won ? 'good' : 'bad'}"><div class="big">${g.winner === 'village' ? '🏡 Das Dorf gewinnt' : '🐺 Die Werwölfe gewinnen'}</div>
+      ${g.my_role ? `<div class="sub">Du warst ${WW_ROLE[g.my_role]}${won ? ' · +500' : ''}</div>` : ''}</div>
+      <ul>${g.roles.map((r) => `<li class="${r.name === you.name ? 'me' : ''}"><span style="flex:1">${r.alive ? '' : '💀 '}${esc(r.name)}</span><b>${WW_ICON[r.role]} ${WW_ROLE[r.role]}</b></li>`).join('')}</ul>`;
+    return;
+  }
+  const timed = ['night', 'witch', 'hunter', 'vote'].includes(g.phase);
+  const head = `<div class="qmeta"><span>🐺 ${g.phase === 'night' || g.phase === 'witch' || g.phase === 'roles' ? `Nacht ${Math.max(1, g.night)}` : `Tag ${g.day || 1}`}</span>${timed ? '<span id="p-timer"></span>' : ''}</div>`;
+  if (!g.playing) { view.innerHTML = `${head}<div class="turn-line">Du schaust zu.</div>`; return; }
+  if (timed) {
+    deadline = Date.now() + (g.remaining_ms || 0);
+    durationMs = g.duration_ms || 1;
+  }
+  const r = g.my_role;
+  const pack = r === 'wolf' && g.pack && g.pack.length ? `<div class="sub">Dein Rudel: ${esc(g.pack.join(', '))}</div>` : '';
+  const checks = r === 'seer' && g.checks && g.checks.length
+    ? `<div class="sub">${g.checks.map((c) => `${esc(c.name)}: ${c.wolf ? '🐺 Werwolf' : '✓ kein Werwolf'}`).join('<br>')}</div>` : '';
+  const card = `<button id="ww-card" class="uc-word ww-card ${wwShow ? 'shown' : ''}" onclick="wwToggle()"><span class="hide">Antippen: deine Rolle</span>
+    <span class="show">${WW_ICON[r]} ${WW_ROLE[r]}<small>${WW_TEXT[r]}</small>${pack}${checks}</span></button>`;
+  const others = g.alive.filter((p) => p.id !== g.me);
+  let body = '';
+  if (!g.my_alive && g.phase !== 'hunter') {
+    body = '<div class="result bad"><div class="big">💀 Du bist tot</div><div class="sub">Bitte nichts mehr verraten!</div></div>';
+  } else if (g.phase === 'roles') {
+    body = g.my_acted || g.seen_me ? '' : '<button class="wide" onclick="sendGame({seen:true}); this.disabled=true; this.textContent=\'Gleich wird es Nacht …\'">Verstanden</button>';
+  } else if (g.phase === 'night') {
+    if (r === 'wolf') {
+      const votes = (g.wolf_votes || []).map((v) => `${esc(v.wolf)} → ${esc(v.target)}`).join(' · ');
+      body = `<div class="qsmall">🐺 Wen holt das Rudel?</div>${wwButtons(others.filter((p) => !(g.pack || []).includes(p.name)), g.my_target, 'wwPick')}
+        ${votes ? `<div class="status">${votes}</div>` : ''}`;
+    } else if (r === 'seer' && !g.my_acted) {
+      body = `<div class="qsmall">🔮 Wen willst du prüfen?</div>${wwButtons(others, null, 'wwPick')}`;
+    } else if (r === 'seer') {
+      const c = g.checks[g.checks.length - 1];
+      body = `<div class="result ${c.wolf ? 'bad' : 'good'}"><div class="big">${esc(c.name)}</div><div class="sub">${c.wolf ? '🐺 ist ein Werwolf!' : '✓ ist kein Werwolf'}</div></div>`;
+    } else if (!g.my_acted) {
+      body = `<div class="qsmall">Wen verdächtigst du?</div><div class="status" style="text-align:left">Zählt nicht – nur damit alle gleich lang tippen.</div>${wwButtons(others, null, 'wwPick')}`;
+    } else {
+      body = '<div class="turn-line">Danke – warte auf den Morgen …</div>';
+    }
+  } else if (g.phase === 'witch') {
+    if (r === 'witch' && !g.my_acted) {
+      const victim = g.victim_name ? `Die Werwölfe haben <b>${esc(g.victim_name)}</b> gewählt.` : 'Die Werwölfe haben niemanden gewählt.';
+      const heal = g.heal_left && g.victim_name && !g.healed ? `<button class="wide ok" onclick="sendGame({witch:'heal'})">💚 ${esc(g.victim_name)} heilen</button>` : (g.healed ? '<div class="status">💚 Geheilt</div>' : '');
+      const poison = g.poison_left && !g.poisoned
+        ? `<div class="qsmall" style="margin-top:12px">☠️ Vergiften?</div><div class="vote-list">${others.map((p) => `<button class="secondary" onclick="if(confirm('${esc(p.name)} vergiften?')) sendGame({witch:'poison', target:'${esc(p.id)}'})">${esc(p.name)}</button>`).join('')}</div>`
+        : (g.poisoned ? `<div class="status">☠️ ${esc(g.poisoned)} vergiftet</div>` : '');
+      body = `<div class="turn-line">🧪 ${victim}</div>${heal}${poison}<button class="wide" onclick="sendGame({witch:'done'})">Fertig</button>`;
+    } else if (!g.my_acted) {
+      body = '<div class="turn-line">Die Nacht geht zu Ende …</div><button class="wide" onclick="sendGame({done:true})">Weiter</button>';
+    } else {
+      body = '<div class="turn-line">Warte auf den Morgen …</div>';
+    }
+  } else if (g.phase === 'hunter') {
+    body = g.i_am_hunter
+      ? `<div class="qsmall">🏹 Du stirbst – wen nimmst du mit?</div>${wwButtons(g.alive, null, 'wwPick')}`
+      : '<div class="turn-line">🏹 Der Jäger wählt, wen er mitnimmt …</div>';
+  } else if (g.phase === 'vote') {
+    body = `<div class="qsmall">Wer soll gehen?</div>${wwButtons(others, g.my_vote, 'wwPick')}`;
+  } else if (g.phase === 'dawn' || g.phase === 'day') {
+    const d = (g.recent || []).map((x) => `${esc(x.name)} (${WW_ROLE[x.role]})`).join(', ');
+    body = `<div class="turn-line">${d ? `💀 ${d}` : 'Niemand ist gestorben'}</div>${g.phase === 'day' ? '<div class="status">Diskutiert am Tisch – gleich wird abgestimmt.</div>' : ''}`;
+  } else {
+    const v = g.verdict || {};
+    body = `<div class="turn-line">${v.out ? `<b>${esc(v.out.name)}</b> muss gehen – war ${WW_ROLE[v.out.role]}` : 'Niemand muss gehen'}</div>`;
+  }
+  view.innerHTML = `${head}${card}${timed ? '<div class="ptbar"><div id="p-tbar"></div></div>' : ''}${body}`;
+  tickTimer();
+}
+
 function tickTimer() {
   const bar = $('p-tbar');
   const t = $('p-timer');
@@ -1026,6 +1120,7 @@ function render(s) {
     else if (s.game_id === 'tabu') renderTabuPhone(s.game, s.you);
     else if (s.game_id === 'potato') renderPotatoPhone(s.game, s.you);
     else if (s.game_id === 'relay') renderRelayPhone(s.game, s.you);
+    else if (s.game_id === 'werwolf') renderWerwolfPhone(s.game, s.you);
     status(`Raum ${s.room.code} · ${s.you.name}`);
     return;
   }

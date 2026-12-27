@@ -14,6 +14,7 @@ from .party2 import BLUFF_ROUNDS, BLUFF_TIMES, TABU_ROUNDS, TABU_TIMES, UC_COUNT
 from .quiz import COUNTS, KINDS, TIMES, Quiz
 from .scale_games import BET_ROUNDS, RELAY_RUNS, WHEEL_POOLS, Relay, ScaleDuel, TimeBet, Wheel
 from .ships import SIZES as SHIP_SIZES, Battleship
+from .werwolf import Werwolf
 from .slf import CATEGORY_SETS, ROUNDS as SLF_ROUNDS, TIMES as SLF_TIMES, StadtLandFluss
 
 # Duelle: zwei Spieler auswaehlen (sonst zufaellig), 1 Runde oder Best of 3
@@ -75,6 +76,8 @@ GAMES = [
          {"key": "rounds", "label": "Runden", "choices": [[r, str(r)] for r in POTATO_ROUNDS], "default": 5},
          {"key": "fuse", "label": "Zündschnur", "choices": [[k, v[0]] for k, v in FUSES.items()], "default": "mid"},
      ]},
+    {"id": "werwolf", "title": "Werwolf", "icon": "🐺", "players": "5–10", "uses_scale": False,
+     "available": True, "min_players": 5, "options": []},
     {"id": "connect4", "title": "4 gewinnt", "icon": "🔴", "players": "2", "uses_scale": False,
      "available": True, "min_players": 2, "options": _DUEL_OPTIONS},
     {"id": "tictactoe", "title": "Tic-Tac-Toe", "icon": "❌", "players": "2", "uses_scale": False,
@@ -103,7 +106,8 @@ GAMES = [
 FACTORIES = {"quiz": Quiz, "slf": StadtLandFluss, "draw": Montagsmaler, "connect4": ConnectFour,
              "tictactoe": TicTacToe, "ships": Battleship, "wheel": Wheel, "scale_duel": ScaleDuel,
              "wwe": WhoWouldRather, "buzzer": Buzzer, "timebet": TimeBet,
-             "bluff": BluffQuiz, "undercover": Undercover, "tabu": Tabu, "potato": HotPotato, "relay": Relay}
+             "bluff": BluffQuiz, "undercover": Undercover, "tabu": Tabu, "potato": HotPotato, "relay": Relay,
+             "werwolf": Werwolf}
 
 
 def public() -> list[dict]:
