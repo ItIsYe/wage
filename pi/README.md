@@ -229,6 +229,15 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   „Weiter“; das andere Team sieht dieselbe Karte und drückt „Tabu!“. Erraten +1, Tabu −1. Der Bildschirm zeigt die
   aktuelle Karte nicht (das ratende Team schaut hin). Am Ende 100 Punkte je Teampunkt für jedes Mitglied.
   60/90/120 s pro Zug, jeder 1× oder 2×. Karten: `pi/games/data/tabu_de.json`.
+- **Heiße Kartoffel**: jede Runde eine Kategorie mit Anfangsbuchstaben (z. B. „Tier mit B“). Wer die Bombe hat,
+  tippt ein Wort; der Pi prüft Anfangsbuchstaben und ob es schon genannt wurde, dann springt die Bombe zufällig
+  weiter. Ob es zur Kategorie passt, entscheidet die Runde („Letztes Wort ungültig“ am Bildschirm schickt die Bombe
+  zurück). Die Zündschnur ist zufällig (kurz 20–40 s, mittel 30–60 s, lang 45–90 s), die LEDs pulsieren immer
+  schneller. Beim Knall geht der Halter leer aus, alle anderen +100, dazu +20 je Wort. 3/5/8 Runden.
+- **Team-Staffel** (Kombi mit der Waage): Personen zuordnen, dann zwei Teams (zufällig, „Neu mischen“).
+  Abwechselnd misst jeder einmal (oder zweimal); es gewinnt das Team mit der besseren **Durchschnittszeit**
+  (fair bei ungleich großen Teams): je 500 Punkte, die schnellste Einzelzeit +200. „Überspringen“, wenn jemand
+  nicht kann (zählt dann nicht).
 - **LEDs im Spiele-Modus** (Helligkeit „Spiele“ unter **Konfiguration → 3) LED-Konfiguration**): Lobby lila-türkiser
   Verlauf; läuft die Zeit (Frage, Zug, Malen, Schreiben), zeigt jeder Streifen einen Balken, der kürzer wird
   (grün → gelb → rot, die letzten 5 s blinkend); kurzer weißer Blitz bei Auflösung/Rundenende; Glücksrad =

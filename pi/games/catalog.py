@@ -9,9 +9,10 @@ from __future__ import annotations
 from .board import MODES as DUEL_MODES, ConnectFour, TicTacToe
 from .draw import TIMES as DRAW_TIMES, TURNS as DRAW_TURNS, Montagsmaler
 from .party import BUZZ_ROUNDS, WWE_ROUNDS, WWE_TIMES, Buzzer, WhoWouldRather
+from .potato import FUSES, POTATO_ROUNDS, HotPotato
 from .party2 import BLUFF_ROUNDS, BLUFF_TIMES, TABU_ROUNDS, TABU_TIMES, UC_COUNTS, BluffQuiz, Tabu, Undercover
 from .quiz import COUNTS, KINDS, TIMES, Quiz
-from .scale_games import BET_ROUNDS, WHEEL_POOLS, ScaleDuel, TimeBet, Wheel
+from .scale_games import BET_ROUNDS, RELAY_RUNS, WHEEL_POOLS, Relay, ScaleDuel, TimeBet, Wheel
 from .ships import SIZES as SHIP_SIZES, Battleship
 from .slf import CATEGORY_SETS, ROUNDS as SLF_ROUNDS, TIMES as SLF_TIMES, StadtLandFluss
 
@@ -68,6 +69,12 @@ GAMES = [
          {"key": "seconds", "label": "Zeit pro Zug", "choices": [[t, f"{t} s"] for t in TABU_TIMES], "default": 90},
          {"key": "rounds", "label": "Erklären", "choices": [[k, v] for k, v in TABU_ROUNDS.items()], "default": 1},
      ]},
+    {"id": "potato", "title": "Heiße Kartoffel", "icon": "💣", "players": "2–10", "uses_scale": False,
+     "available": True, "min_players": 2,
+     "options": [
+         {"key": "rounds", "label": "Runden", "choices": [[r, str(r)] for r in POTATO_ROUNDS], "default": 5},
+         {"key": "fuse", "label": "Zündschnur", "choices": [[k, v[0]] for k, v in FUSES.items()], "default": "mid"},
+     ]},
     {"id": "connect4", "title": "4 gewinnt", "icon": "🔴", "players": "2", "uses_scale": False,
      "available": True, "min_players": 2, "options": _DUEL_OPTIONS},
     {"id": "tictactoe", "title": "Tic-Tac-Toe", "icon": "❌", "players": "2", "uses_scale": False,
@@ -88,12 +95,15 @@ GAMES = [
     {"id": "timebet", "title": "Zeit-Wette", "icon": "⏱️", "players": "2–10", "uses_scale": True,
      "available": True, "min_players": 2,
      "options": [{"key": "rounds", "label": "Läufe", "choices": [[r, str(r)] for r in BET_ROUNDS], "default": 5}]},
+    {"id": "relay", "title": "Team-Staffel", "icon": "🏃", "players": "2–10", "uses_scale": True,
+     "available": True, "min_players": 2,
+     "options": [{"key": "runs", "label": "Messen", "choices": [[k, v] for k, v in RELAY_RUNS.items()], "default": 1}]},
 ]
 
 FACTORIES = {"quiz": Quiz, "slf": StadtLandFluss, "draw": Montagsmaler, "connect4": ConnectFour,
              "tictactoe": TicTacToe, "ships": Battleship, "wheel": Wheel, "scale_duel": ScaleDuel,
              "wwe": WhoWouldRather, "buzzer": Buzzer, "timebet": TimeBet,
-             "bluff": BluffQuiz, "undercover": Undercover, "tabu": Tabu}
+             "bluff": BluffQuiz, "undercover": Undercover, "tabu": Tabu, "potato": HotPotato, "relay": Relay}
 
 
 def public() -> list[dict]:
