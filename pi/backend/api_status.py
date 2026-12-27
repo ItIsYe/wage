@@ -5,7 +5,7 @@ import time
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from common.runtime import get_pi_ip, seconds_since
+from common.runtime import get_pi_addresses, seconds_since
 
 from .config import OFFLINE_THRESHOLD_SECONDS
 from .database import db_cursor
@@ -26,7 +26,7 @@ def _build_status() -> dict:
     with db_cursor() as (_, cur):
         # Nur benötigte Keys laden statt alle
         needed = ("active_person_id","last_run_id","last_run_received_at","last_event",
-                  "led_status","oled_status")
+                  "led_status","oled_status","network_status")
         app = {r["key"]: r["value"] for r in cur.execute(
             f"SELECT key,value FROM app_state WHERE key IN ({','.join('?'*len(needed))})",
             needed
@@ -41,7 +41,8 @@ def _build_status() -> dict:
     age = seconds_since(last_contact)
     online = age is not None and age <= OFFLINE_THRESHOLD_SECONDS
 
-    ip = get_pi_ip()
+    addresses = _pi_addresses(app.get("network_status"))
+    ip = addresses[0]["ip"] if addresses else "127.0.0.1"
     net = load_network_settings()
     # Die Waage erreicht den Pi immer ueber dessen AP (alle Modi betreiben den AP)
     api_target_for_esp = f"http://{net.ap_ip}:8000/api/v1/runs"
@@ -52,6 +53,8 @@ def _build_status() -> dict:
         "database_status": "ok",
         "pi_ip": ip,
         "pi_url": f"http://{ip}:8000",
+        # Alle Adressen je Netz (LAN, WLAN ueber den Stick, Waage-WLAN); die erste steht im QR-Code
+        "pi_addresses": addresses,
         "active_person": dict(active_person) if active_person else None,
         "last_run": dict(last_run) if last_run else None,
         "recent_runs": last_runs,
@@ -70,6 +73,20 @@ def _build_status() -> dict:
     }
     _status_cache = result
     _status_cache_at = time.monotonic()
+    return result
+
+
+def _pi_addresses(network_status_json: str | None) -> list[dict]:
+    """Adressen des Pi mit URL; beim WLAN ueber den Stick mit dessen Netzwerknamen."""
+    ssid = ""
+    try:
+        ssid = (json.loads(network_status_json or "{}").get("stick") or {}).get("ssid") or ""
+    except (ValueError, AttributeError):
+        pass
+    result = []
+    for a in get_pi_addresses():
+        label = f"WLAN „{ssid}“" if a["kind"] == "wifi" and ssid else a["label"]
+        result.append({**a, "label": label, "url": f"http://{a['ip']}:8000"})
     return result
 
 

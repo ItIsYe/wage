@@ -141,8 +141,18 @@ async def _proxy(path: str, request: Request):
             )
             + b"</nav></header>"
         )
+        # Die ESP-Seiten begrenzen den <body> auf 480-760 px Breite. Damit die Navigation wie auf den
+        # Pi-Seiten ueber die volle Breite geht (sonst war sie z.B. auf dem Pi-Bildschirm abgeschnitten,
+        # "OTA-Update" nicht zu sehen), wandert die body-Regel auf einen Rahmen um den ESP-Inhalt.
+        content, wrapped = re.subn(rb"<style>\s*body\{", b"<style>body{margin:0;padding:0}.wage-esp{", content, count=1)
+        wrap_open = b"<div class='wage-esp'>" if wrapped else b""
         # Navigation hinter das (erste) <body ...> einfügen, Attribute des Tags bleiben erhalten
-        content = re.sub(rb"(<body[^>]*>)", lambda m: m.group(1) + nav, content, count=1)
+        content = re.sub(rb"(<body[^>]*>)", lambda m: m.group(1) + nav + wrap_open, content, count=1)
+        if wrapped:
+            if re.search(rb"</body>", content, flags=re.IGNORECASE):
+                content = re.sub(rb"(</body>)", lambda m: b"</div>" + m.group(1), content, count=1, flags=re.IGNORECASE)
+            else:
+                content += b"</div>"
         # Bildschirmtastatur des Pi auch auf den ESP-Seiten (im Kiosk gibt es sonst keine Tastatur)
         keyboard = b"<link rel='stylesheet' href='/static/keyboard.css?v=13'><script src='/static/keyboard.js?v=13'></script>"
         if re.search(rb"</body>", content, flags=re.IGNORECASE):

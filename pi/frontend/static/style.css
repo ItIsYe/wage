@@ -298,6 +298,13 @@ tr:hover td { background: rgba(255,255,255,.02); }
 
 /* === Misc === */
 .hint { font-size: 0.8rem; color: var(--text-muted); margin-top: 6px; }
+.hint a { color: #60a5fa; }
+.addr-list { margin: 8px 0 2px; }
+.addr-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.addr-row:last-child { border-bottom: 0; }
+.addr-label { min-width: 150px; color: var(--text-muted); font-size: 0.85rem; }
+.addr-qr { font-size: 0.7rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--bg-card2); border: 1px solid var(--border); }
+.addr-row a { color: #60a5fa; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
 .long-text { overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
 .nm-connection-details { margin-top: 8px; }
 .nm-connection-details summary { cursor: pointer; overflow-wrap: anywhere; color: var(--text-muted); font-size: 0.85rem; }
@@ -321,8 +328,10 @@ pre { white-space: pre-wrap; word-wrap: break-word; background: var(--bg-card2);
 @media (max-width: 720px) {
   main { padding: 14px; }
   .kpi { font-size: 1.4rem; }
-  .pw-field { flex-direction: column; align-items: stretch; }
-  .pw-field > button { width: 100%; }
+  /* Eingabefeld ueber die volle Breite, Knoepfe nebeneinander darunter (vorher: in Spaltenrichtung
+     galt flex-basis 200px als Hoehe - grosse Luecke unter dem Passwortfeld) */
+  .pw-field > div { flex: 1 1 100%; }
+  .pw-field > button { flex: 1 1 0; }
   .grid.two-fixed { grid-template-columns: 1fr; }
   .slider-row { flex-direction: column; align-items: stretch; }
   .slider-row label { min-width: unset; }

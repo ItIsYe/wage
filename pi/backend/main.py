@@ -44,6 +44,18 @@ app.mount("/static", StaticFiles(directory=str(PI_ROOT / "frontend" / "static"))
 templates = Jinja2Templates(directory=str(PI_ROOT / "frontend" / "templates"))
 
 
+_FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+            '<text y=".9em" font-size="90">\u2696</text></svg>')
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    """Symbol fuer den Browser-Tab; die Waage-Seiten ueber den Proxy fragen sonst ins Leere (404)."""
+    from fastapi.responses import Response
+    return Response(content=_FAVICON, media_type="image/svg+xml",
+                    headers={"Cache-Control": "max-age=86400"})
+
+
 @app.get("/api/v1/health")
 def health():
     db_ok = True

@@ -11,8 +11,6 @@ import time
 from datetime import datetime, timezone
 
 _IP_CACHE_TTL = 30.0  # Sekunden
-_ip_cache: str = ""
-_ip_cache_at: float = 0.0
 
 
 def parse_ts(value: str | None) -> datetime | None:
@@ -43,32 +41,81 @@ def seconds_since_latest(*values: str | None) -> float | None:
     return min(ages) if ages else None
 
 
-def get_pi_ip() -> str:
-    """Erste nicht-lokale IPv4-Adresse des Pi (nmcli, sonst hostname -I). 30 s gecacht."""
-    global _ip_cache, _ip_cache_at
-    if _ip_cache and (time.monotonic() - _ip_cache_at) < _IP_CACHE_TTL:
-        return _ip_cache
-    candidates: list[str] = []
+# Verbindungsname des Waage-WLANs (AP) im NetworkManager, siehe network/profiles.py AP_ID
+AP_CONNECTION = "wage-net-ap"
+# Reihenfolge fuer "die" Adresse (QR-Code auf dem OLED): Handys und Laptops sind meist im Hausnetz,
+# das Waage-WLAN erreicht nur, wer sich dort einbucht
+_KIND_ORDER = {"lan": 0, "wifi": 1, "ap": 2, "other": 3}
+_KIND_LABEL = {"lan": "LAN", "wifi": "WLAN", "ap": "Waage-WLAN"}
+_addr_cache: list[dict] = []
+_addr_cache_at: float = 0.0
+
+
+def _parse_nmcli_devices(out: str) -> list[dict]:
+    """Ausgabe von nmcli -t -f GENERAL.DEVICE,GENERAL.TYPE,GENERAL.CONNECTION,IP4.ADDRESS device show."""
+    devices: list[dict] = []
+    for line in out.splitlines():
+        key, _, value = line.partition(":")
+        value = value.replace("\\:", ":").strip()
+        if key == "GENERAL.DEVICE":
+            devices.append({"device": value, "type": "", "connection": "", "ips": []})
+        elif devices and key == "GENERAL.TYPE":
+            devices[-1]["type"] = value
+        elif devices and key == "GENERAL.CONNECTION":
+            devices[-1]["connection"] = value
+        elif devices and key.startswith("IP4.ADDRESS") and value:
+            devices[-1]["ips"].append(value.split("/")[0])
+    result = []
+    for d in devices:
+        if d["type"] == "loopback":
+            continue
+        if d["type"] == "ethernet":
+            kind = "lan"
+        elif d["type"] == "wifi":
+            kind = "ap" if d["connection"] == AP_CONNECTION else "wifi"
+        else:
+            kind = "other"
+        for ip in d["ips"]:
+            if not ip.startswith("127."):
+                result.append({"kind": kind, "label": _KIND_LABEL.get(kind, d["device"]),
+                               "device": d["device"], "ip": ip})
+    result.sort(key=lambda a: _KIND_ORDER[a["kind"]])  # stabil: innerhalb einer Art bleibt die nmcli-Reihenfolge
+    return result
+
+
+def get_pi_addresses() -> list[dict]:
+    """IPv4-Adressen des Pi je Netz ({kind, label, device, ip}), sortiert: LAN, WLAN ueber den Stick,
+    Waage-WLAN, Rest. 30 s gecacht. Ohne NetworkManager: hostname -I (Art unbekannt)."""
+    global _addr_cache, _addr_cache_at
+    if _addr_cache and (time.monotonic() - _addr_cache_at) < _IP_CACHE_TTL:
+        return list(_addr_cache)
+    addrs: list[dict] = []
     try:
-        out = subprocess.check_output(["nmcli", "-t", "-f", "IP4.ADDRESS", "device", "show"], text=True, timeout=3)
-        for line in out.splitlines():
-            if line.startswith("IP4.ADDRESS"):
-                addr = line.split(":")[-1].split("/")[0].strip()
-                if addr:
-                    candidates.append(addr)
+        out = subprocess.check_output(
+            ["nmcli", "-t", "-f", "GENERAL.DEVICE,GENERAL.TYPE,GENERAL.CONNECTION,IP4.ADDRESS", "device", "show"],
+            text=True, timeout=3)
+        addrs = _parse_nmcli_devices(out)
     except (OSError, subprocess.SubprocessError):
         pass
-    if not candidates:
+    if not addrs:
         try:
             out = subprocess.check_output(["hostname", "-I"], text=True, timeout=3)
-            candidates = out.split()
+            addrs = [{"kind": "other", "label": "IP", "device": "", "ip": a}
+                     for a in out.split() if "." in a and not a.startswith("127.")]
         except (OSError, subprocess.SubprocessError):
             pass
-    for addr in candidates:
-        if not addr.startswith("127."):
-            _ip_cache, _ip_cache_at = addr, time.monotonic()
-            return addr
-    return "127.0.0.1"
+    if addrs:
+        _addr_cache, _addr_cache_at = addrs, time.monotonic()
+    return list(addrs)
+
+
+def get_pi_ip() -> str:
+    """Die passendste IPv4-Adresse des Pi fuer Handy/Browser (siehe get_pi_addresses), sonst 127.0.0.1.
+
+    Vorher war es die erste Adresse in der Ausgabe von nmcli - ohne LAN-Kabel je nach Startreihenfolge
+    der WLAN-Adapter auch die des Waage-WLANs, die vom Hausnetz aus nicht erreichbar ist."""
+    addrs = get_pi_addresses()
+    return addrs[0]["ip"] if addrs else "127.0.0.1"
 
 
 class ServiceStop(SystemExit):

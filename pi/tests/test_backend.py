@@ -588,3 +588,79 @@ def test_scale_restart(client, monkeypatch):
         cur.execute("INSERT INTO app_state(key, value) VALUES('esp_ota_active_until', '2999-01-01T00:00:00+00:00')")
     assert "Firmware-Update" in client.post("/api/v1/scale/restart").json()["message"]
     assert posted == []
+
+
+NMCLI_DEVICES = """GENERAL.DEVICE:wlan0
+GENERAL.TYPE:wifi
+GENERAL.CONNECTION:wage-wlan-home
+IP4.ADDRESS[1]:192.168.1.150/24
+
+GENERAL.DEVICE:wlan1
+GENERAL.TYPE:wifi
+GENERAL.CONNECTION:wage-net-ap
+IP4.ADDRESS[1]:192.168.50.1/24
+
+GENERAL.DEVICE:eth0
+GENERAL.TYPE:ethernet
+GENERAL.CONNECTION:Kabelgebundene Verbindung 1
+IP4.ADDRESS[1]:192.168.1.112/24
+
+GENERAL.DEVICE:lo
+GENERAL.TYPE:loopback
+GENERAL.CONNECTION:lo
+IP4.ADDRESS[1]:127.0.0.1/8
+"""
+
+
+def test_pi_addresses_prefer_home_network():
+    from common import runtime
+    from network.profiles import AP_ID
+    assert runtime.AP_CONNECTION == AP_ID
+    addrs = runtime._parse_nmcli_devices(NMCLI_DEVICES)
+    assert [(a["kind"], a["ip"]) for a in addrs] == [("lan", "192.168.1.112"), ("wifi", "192.168.1.150"), ("ap", "192.168.50.1")]
+    # Ohne LAN-Kabel: nicht die Adresse des Waage-WLANs, auch wenn der AP-Adapter zuerst kommt
+    no_lan = "\n".join(NMCLI_DEVICES.split("\n")[5:10] + NMCLI_DEVICES.split("\n")[0:5])
+    assert runtime._parse_nmcli_devices(no_lan)[0]["ip"] == "192.168.1.150"
+
+
+def test_status_lists_all_addresses(client, monkeypatch):
+    import json as _json
+    from backend import api_status
+    from common import runtime
+    monkeypatch.setattr(api_status, "get_pi_addresses", lambda: runtime._parse_nmcli_devices(NMCLI_DEVICES))
+    from backend.database import db_cursor
+    with db_cursor() as (_, cur):
+        cur.execute("INSERT INTO app_state(key, value) VALUES('network_status', ?)",
+                    (_json.dumps({"stick": {"ssid": "Home Wlan"}}),))
+    api_status._status_cache = {}
+    s = client.get("/api/v1/status").json()
+    assert s["pi_url"] == "http://192.168.1.112:8000"
+    assert [(a["label"], a["url"]) for a in s["pi_addresses"]] == [
+        ("LAN", "http://192.168.1.112:8000"), ("WLAN „Home Wlan“", "http://192.168.1.150:8000"),
+        ("Waage-WLAN", "http://192.168.50.1:8000")]
+
+
+def test_esp_proxy_nav_full_width(client, monkeypatch):
+    import httpx
+    from backend import api_esp_proxy
+
+    page = (b"<!doctype html><html><head><style>body{font-family:Arial;max-width:760px;margin:12px auto;}</style>"
+            b"</head><body><h2>Waage Config</h2></body></html>")
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def request(self, **k):
+            return httpx.Response(200, headers={"content-type": "text/html"}, content=page)
+    monkeypatch.setattr(api_esp_proxy.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(api_esp_proxy, "_get_esp_ip", lambda: "127.0.0.1")
+    html = client.get("/esp-proxy/").text
+    assert "body{margin:0;padding:0}.wage-esp{font-family:Arial;max-width:760px" in html
+    nav_end = html.index("</nav></header>")
+    assert html.index("<div class='wage-esp'><h2>Waage Config</h2></div>") > nav_end
+
+
+def test_favicon(client):
+    r = client.get("/favicon.ico")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")

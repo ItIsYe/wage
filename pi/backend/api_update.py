@@ -57,7 +57,7 @@ def _network_mode() -> str:
 
 
 def _has_internet() -> bool:
-    """Prüft ob Internet verfügbar ist (eth0 mit Default-Route oder Client-Modus)."""
+    """Prüft ob Internet verfügbar ist (Default-Route über LAN oder den USB-WLAN-Stick)."""
     import subprocess
     try:
         result = subprocess.run(
@@ -285,7 +285,7 @@ def update_status():
             state = _read_state(["last_update_status", "last_update_at", "last_update_ui_state", "last_update_ui_message", "last_update_progress_step", "last_update_progress_percent"])
 
     if not _has_internet():
-        return _response_payload(mode, state, "", "", [], [], sorted(PROTECTED_RUNTIME_FILES), ui_state="blocked", ui_message="Kein Internet verfügbar. Bitte LAN-Kabel einstecken.")
+        return _response_payload(mode, state, "", "", [], [], sorted(PROTECTED_RUNTIME_FILES), ui_state="blocked", ui_message="Kein Internet verfügbar. Bitte LAN-Kabel einstecken oder den USB-WLAN-Stick mit einem WLAN mit Internet verbinden.")
     _ensure_repo_and_git()
     _fetch_origin_target(force=False)
     local_commit, remote_commit, changed, obsolete, protected = _calculate_update_status()
