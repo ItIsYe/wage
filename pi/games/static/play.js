@@ -276,6 +276,336 @@ function renderScaleDuelPhone(g) {
   view.innerHTML = `<div class="qmeta"><span>Waagen-Duell</span>${g.playing ? '<span>Du spielst mit</span>' : ''}</div>${body}${times}`;
 }
 
+// --- gemeinsames Ende -------------------------------------------------------------------------------
+function renderFinalPhone(title, ranking, you) {
+  const me = (ranking || []).find((r) => r.name === you.name) || {};
+  $('view-game').innerHTML = `<div class="qmeta"><span>${esc(title)} vorbei</span></div>
+    <div class="place-big">${me.place === 1 ? '🏆 ' : ''}Platz ${me.place || '–'}</div>
+    <div class="mine"><b>${fmt(me.points)}</b> Punkte</div>
+    <ul>${(ranking || []).map((r) => `<li class="${r.name === you.name ? 'me' : ''}"><span style="flex:1">${r.place}. ${esc(r.name)}</span><b>${fmt(r.points)}</b></li>`).join('')}</ul>
+    <div class="status">Gleich geht es am Bildschirm weiter.</div>`;
+}
+
+// --- Stadt-Land-Fluss --------------------------------------------------------------------------------
+let slfTimer = null;
+
+function slfSend() {
+  const vals = [...document.querySelectorAll('.slf-in')].map((i) => i.value);
+  sendGame({ answers: vals });
+  const all = vals.every((v) => v.trim());
+  const b = $('slf-stop');
+  if (b) b.disabled = !all || b.dataset.locked === '1';
+}
+
+function slfInput() {
+  clearTimeout(slfTimer);
+  // kurz vor Schluss sofort schicken, sonst gesammelt
+  slfTimer = setTimeout(slfSend, deadline - Date.now() < 3000 ? 0 : 300);
+  const all = [...document.querySelectorAll('.slf-in')].every((i) => i.value.trim());
+  const b = $('slf-stop');
+  if (b) b.disabled = !all || b.dataset.locked === '1';
+}
+
+function slfStop() {
+  slfSend();
+  sendGame({ stop: true });
+}
+
+function renderSlfPhone(g, you) {
+  const view = $('view-game');
+  if (g.phase === 'final') { viewKey = ''; renderFinalPhone('Stadt-Land-Fluss', g.ranking, you); return; }
+  const me = g.me || {};
+  if (g.phase === 'write') {
+    deadline = Date.now() + (g.remaining_ms || 0);
+    durationMs = g.duration_ms || 1;
+    const key = `slf:write:${g.round}`;
+    if (key !== viewKey) {
+      viewKey = key;
+      view.innerHTML = `<div class="qmeta"><span>Runde ${g.round}/${g.rounds}</span><span id="p-timer"></span></div>
+        <div class="slf-pletter">${esc(g.letter)}</div>
+        <div class="ptbar"><div id="p-tbar"></div></div>
+        <div id="slf-stopped" class="slf-pstop" hidden></div>
+        <form onsubmit="event.preventDefault()" autocomplete="off">
+          ${g.categories.map((c, i) => `<label>${esc(c)}</label>
+            <input class="slf-in" maxlength="40" autocapitalize="words" spellcheck="false" value="${esc(g.my_answers[i] || '')}" oninput="slfInput()">`).join('')}
+        </form>
+        <button class="wide" id="slf-stop" onclick="slfStop()" disabled>✋ Stopp!</button>`;
+      slfInput();
+    }
+    const st = $('slf-stopped');
+    if (g.stopped_by) {
+      st.hidden = false;
+      st.textContent = `✋ ${g.stopped_by} hat Stopp gerufen – schnell fertig schreiben!`;
+      $('slf-stop').dataset.locked = '1';
+      $('slf-stop').disabled = true;
+    }
+    tickTimer();
+    return;
+  }
+  if (viewKey.startsWith('slf:write')) slfSend();        // letzte Eingaben sicher schicken
+  viewKey = `slf:${g.phase}:${g.round}:${g.review_index || 0}`;
+  if (g.phase === 'review') {
+    const rows = g.entries.map((e) => `<li class="${e.name === you.name ? 'me' : ''}"><span style="flex:1">${esc(e.name)}</span>
+      <span class="${e.valid ? '' : 'strike'}">${esc(e.answer || '—')}</span>${e.double ? ' <small class="muted">doppelt</small>' : ''}</li>`).join('');
+    view.innerHTML = `<div class="qmeta"><span>Runde ${g.round}/${g.rounds} · Buchstabe ${esc(g.letter)}</span></div>
+      <div class="qsmall">Prüfen: ${esc(g.category)}</div><ul>${rows}</ul>
+      <div class="status">Die Spielleitung am Bildschirm entscheidet, was gilt.</div>`;
+    return;
+  }
+  view.innerHTML = `<div class="qmeta"><span>Runde ${g.round}/${g.rounds}</span></div>
+    <div class="result ${me.round ? 'good' : 'none'}"><div class="big">+${fmt(me.round)}</div><div class="sub">Punkte in dieser Runde</div></div>
+    <div class="mine">Platz <b>${me.place}</b> von ${me.of} · <b>${fmt(me.points)}</b> Punkte</div>`;
+}
+
+// --- Montagsmaler --------------------------------------------------------------------------------------
+const PALETTE = ['#111827', '#ef4444', '#2563eb', '#16a34a', '#facc15', '#f97316', '#9333ea', '#ffffff'];
+const WIDTHS = [4, 10, 28];
+let strokes = [];
+let pen = { c: 0, w: 1 };
+let strokeId = 0;
+let pending = [];
+let drawing = false;
+let flushTimer = null;
+let myGuesses = [];
+
+function paint(cv, list) {
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  list.forEach((st) => paintStroke(cv, st, 0));
+}
+
+function paintStroke(cv, st, from) {
+  const ctx = cv.getContext('2d');
+  const sx = cv.width / 1000;
+  const sy = cv.height / 1000;
+  ctx.strokeStyle = PALETTE[st.c] || '#111827';
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.lineWidth = (WIDTHS[st.w] || 10) * sx;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const p = st.p;
+  if (p.length === 2) {
+    ctx.beginPath(); ctx.arc(p[0] * sx, p[1] * sy, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill();
+    return;
+  }
+  const start = Math.max(0, from - 2);
+  ctx.beginPath();
+  ctx.moveTo(p[start] * sx, p[start + 1] * sy);
+  for (let i = start + 2; i < p.length; i += 2) ctx.lineTo(p[i] * sx, p[i + 1] * sy);
+  ctx.stroke();
+}
+
+function flushStroke() {
+  if (!pending.length) return;
+  sendGame({ stroke: { id: strokeId, c: pen.c, w: pen.w, p: pending } });
+  pending = [];
+}
+
+function canvasPoint(cv, ev) {
+  const r = cv.getBoundingClientRect();
+  return [Math.round(((ev.clientX - r.left) / r.width) * 1000), Math.round(((ev.clientY - r.top) / r.height) * 1000)];
+}
+
+function setupDrawCanvas(cv) {
+  cv.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    cv.setPointerCapture(ev.pointerId);
+    drawing = true;
+    strokeId += 1;
+    const pt = canvasPoint(cv, ev);
+    strokes.push({ id: strokeId, c: pen.c, w: pen.w, p: [...pt] });
+    pending = [...pt];
+    paintStroke(cv, strokes[strokes.length - 1], 0);
+    clearInterval(flushTimer);
+    flushTimer = setInterval(flushStroke, 70);
+  });
+  cv.addEventListener('pointermove', (ev) => {
+    if (!drawing) return;
+    const st = strokes[strokes.length - 1];
+    const pt = canvasPoint(cv, ev);
+    const n = st.p.length;
+    if (Math.abs(st.p[n - 2] - pt[0]) + Math.abs(st.p[n - 1] - pt[1]) < 4) return;
+    st.p.push(...pt);
+    pending.push(...pt);
+    paintStroke(cv, st, n);
+  });
+  const up = () => {
+    if (!drawing) return;
+    drawing = false;
+    clearInterval(flushTimer);
+    flushStroke();
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+}
+
+function setPen(key, value) {
+  pen[key] = value;
+  document.querySelectorAll(`[data-pen="${key}"]`).forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === value));
+}
+
+function drawUndo() { strokes.pop(); paint($('p-canvas'), strokes); sendGame({ undo: true }); }
+function drawClear() { if (confirm('Alles löschen?')) { strokes = []; paint($('p-canvas'), strokes); sendGame({ clear: true }); } }
+function drawChoose(i) { sendGame({ choose: i }); }
+
+function sendGuess(ev) {
+  ev.preventDefault();
+  const input = $('guess-in');
+  const text = input.value.trim();
+  if (!text) return;
+  sendGame({ guess: text });
+  myGuesses.push(text);
+  input.value = '';
+  input.focus();
+}
+
+function phoneDrawEvent(e) {
+  if (e.kind === 'close') {
+    const f = $('guess-note');
+    if (f) { f.textContent = `„${e.text}“ ist knapp daneben!`; f.className = 'guess-note close'; }
+    return;
+  }
+  const cv = $('p-canvas');
+  if (!cv || cv.dataset.mine === '1') return;          // der Maler malt selbst
+  if (e.kind === 'clear') { strokes = []; paint(cv, strokes); }
+  else if (e.kind === 'undo') { strokes.pop(); paint(cv, strokes); }
+  else if (e.kind === 'stroke') {
+    let st = strokes[strokes.length - 1];
+    let from = 0;
+    if (e.start || !st || st.id !== e.id) { st = { id: e.id, c: e.c || 0, w: e.w === undefined ? 1 : e.w, p: [] }; strokes.push(st); }
+    else from = st.p.length;
+    st.p.push(...e.p);
+    paintStroke(cv, st, from);
+  }
+}
+
+function renderDrawPhone(g, you) {
+  const view = $('view-game');
+  if (g.phase === 'final') { viewKey = ''; renderFinalPhone('Montagsmaler', g.ranking, you); return; }
+  deadline = Date.now() + (g.remaining_ms || 0);
+  durationMs = g.duration_ms || 1;
+  const key = `draw:${g.turn}:${g.phase}`;
+  const head = `<div class="qmeta"><span>Bild ${g.turn}/${g.turns}</span><span id="p-timer"></span></div>`;
+  if (g.phase === 'choose') {
+    if (key === viewKey) { tickTimer(); return; }
+    viewKey = key;
+    myGuesses = [];
+    view.innerHTML = g.is_drawer
+      ? `${head}<div class="qsmall">Du malst! Such dir ein Wort aus:</div><div class="ptbar"><div id="p-tbar"></div></div>
+         <div class="answers">${g.choices.map((w, i) => `<button class="c${i + 1}" onclick="drawChoose(${i})">${esc(w)}</button>`).join('')}</div>`
+      : `${head}<div class="turn-line">✏️ <b>${esc(g.drawer_name)}</b> sucht sich ein Wort aus …</div><div class="ptbar"><div id="p-tbar"></div></div>`;
+    tickTimer();
+    return;
+  }
+  if (g.phase === 'draw') {
+    if (key !== viewKey) {
+      viewKey = key;
+      strokes = (g.strokes || []).map((st) => ({ ...st, p: [...st.p] }));
+      strokeId = Math.max(0, ...strokes.map((st) => st.id || 0)) + 1000;
+      if (g.is_drawer) {
+        view.innerHTML = `${head}<div class="draw-word">Male: <b>${esc(g.word)}</b></div>
+          <div class="ptbar"><div id="p-tbar"></div></div>
+          <canvas id="p-canvas" class="p-canvas" width="800" height="600" data-mine="1"></canvas>
+          <div class="tools">${PALETTE.map((c, i) => `<button class="sw ${i === pen.c ? 'on' : ''}" data-pen="c" data-v="${i}" style="background:${c}" onclick="setPen('c',${i})"></button>`).join('')}</div>
+          <div class="tools">${WIDTHS.map((w, i) => `<button class="secondary wbtn ${i === pen.w ? 'on' : ''}" data-pen="w" data-v="${i}" onclick="setPen('w',${i})"><i style="width:${6 + i * 7}px;height:${6 + i * 7}px"></i></button>`).join('')}
+            <span style="flex:1"></span><button class="secondary" onclick="drawUndo()">↶</button><button class="secondary" onclick="drawClear()">🗑</button></div>
+          <div class="status" id="p-guessed"></div>`;
+        const cv = $('p-canvas');
+        paint(cv, strokes);
+        setupDrawCanvas(cv);
+      } else {
+        view.innerHTML = `${head}<div class="hint-p" id="p-hint"></div>
+          <div class="ptbar"><div id="p-tbar"></div></div>
+          <canvas id="p-canvas" class="p-canvas small" width="800" height="600"></canvas>
+          <form class="est-row" onsubmit="sendGuess(event)"><input id="guess-in" placeholder="Was ist das?" autocomplete="off" autocapitalize="off" maxlength="40"><button>Raten</button></form>
+          <div class="guess-note" id="guess-note"></div>`;
+        paint($('p-canvas'), strokes);
+      }
+    }
+    if (!g.is_drawer) {
+      $('p-hint').textContent = g.hint;
+      if (g.my_points) {
+        const f = $('guess-note');
+        f.textContent = `✓ Richtig! +${fmt(g.my_points)}`;
+        f.className = 'guess-note right';
+        const inp = $('guess-in');
+        if (inp) inp.disabled = true;
+      }
+    } else {
+      $('p-guessed').textContent = g.guessed.length ? `✓ ${g.guessed.join(', ')}` : `${g.guessers} raten …`;
+    }
+    tickTimer();
+    return;
+  }
+  // Aufloesung
+  viewKey = key;
+  const mine = g.is_drawer ? (g.drawer_points ? `+${fmt(g.drawer_points)} als Maler` : 'Keiner hat es erraten')
+    : (g.my_points ? `Richtig! +${fmt(g.my_points)}` : 'Leider nicht erraten');
+  view.innerHTML = `${head}<div class="result ${g.my_points || (g.is_drawer && g.drawer_points) ? 'good' : 'none'}">
+      <div class="sub">Das Wort war</div><div class="big">${esc(g.word)}</div><div class="sub">${mine}</div></div>
+    <div class="mine"><b>${fmt(g.total)}</b> Punkte gesamt</div>`;
+}
+
+// --- Schiffe versenken ---------------------------------------------------------------------------------
+function shipGridPhone(n, board, fleetCells, tap, cls) {
+  const sunk = new Set((board.sunk || []).flat());
+  const ships = new Set(fleetCells || []);
+  let cells = '';
+  for (let i = 0; i < n * n; i += 1) {
+    const shot = board.shots[String(i)];
+    let c = 'sea';
+    if (ships.has(i)) c += ' ship';
+    if (sunk.has(i)) c += ' sunk';
+    if (shot === true) c += ' hit';
+    else if (shot === false) c += ' miss';
+    const can = tap && shot === undefined;
+    cells += `<div class="${c} ${can ? 'can' : ''}" ${can ? `onclick="sendGame({shot:${i}})"` : ''}></div>`;
+  }
+  return `<div class="sgrid ${cls || ''}" style="--n:${n}">${cells}</div>`;
+}
+
+function renderShipsPhone(g, you) {
+  const view = $('view-game');
+  const names = Object.fromEntries(g.players.map((p) => [p.id, p.name]));
+  deadline = Date.now() + (g.remaining_ms || 0);
+  durationMs = g.duration_ms || 1;
+  const head = `<div class="qmeta"><span>Schiffe versenken</span><span id="p-timer"></span></div>`;
+  const seat = g.seat;
+  if (seat === null || seat === undefined) {
+    // Zuschauer
+    let line = g.phase === 'place' ? 'Die Flotten werden aufgestellt …' : g.phase === 'final' ? `🏆 ${esc(names[g.winner])} gewinnt` : `${esc(names[g.turn])} schießt`;
+    view.innerHTML = `${head}<div class="turn-line">${line}</div>
+      ${g.phase === 'place' ? '' : g.players.map((p, i) => `<div class="sbhead"><b>${esc(p.name)}</b> schießt</div>${shipGridPhone(g.n, g.boards[i], g.fleets ? g.fleets[1 - i].flat() : null, false, 'mini2')}`).join('')}`;
+    tickTimer();
+    return;
+  }
+  const meP = g.players[seat];
+  const enemy = 1 - seat;
+  const incoming = g.boards[enemy];          // Schuesse des Gegners auf mein Feld
+  if (g.phase === 'place') {
+    view.innerHTML = `${head}<div class="qsmall">Deine Flotte</div>
+      <div class="ptbar"><div id="p-tbar"></div></div>
+      ${shipGridPhone(g.n, { shots: {}, sunk: [] }, g.my_fleet.flat(), false, '')}
+      ${meP.ready ? '<div class="turn-line">✓ Bereit – warte auf den Gegner …</div>'
+        : '<div class="tools"><button class="secondary" style="flex:1" onclick="sendGame({shuffle:true})">🎲 Neu würfeln</button><button style="flex:1" onclick="sendGame({ready:true})">Bereit</button></div>'}`;
+    tickTimer();
+    return;
+  }
+  let line;
+  if (g.phase === 'final') line = g.winner === meP.id ? '🏆 Du hast gewonnen!' : `${esc(names[g.winner])} gewinnt`;
+  else if (g.your_turn) line = `<b>Du bist dran!</b>${g.last && g.last.by === seat && g.last.hit ? ' Treffer – nochmal!' : ''}`;
+  else line = `${esc(names[g.turn])} schießt …`;
+  if (g.your_turn) vibrateOnce(`ships:${Object.keys(g.boards[seat].shots).length}:${Object.keys(incoming.shots).length}`);
+  view.innerHTML = `${head}<div class="turn-line ${g.your_turn ? 'go' : ''}">${line}</div>
+    ${g.your_turn ? '<div class="ptbar"><div id="p-tbar"></div></div>' : ''}
+    <div class="sbhead">Gegner (${esc(names[g.players[enemy].id])}) · noch ${g.boards[seat].left} Schiff${g.boards[seat].left === 1 ? '' : 'e'}</div>
+    ${shipGridPhone(g.n, g.boards[seat], g.fleets ? g.fleets[enemy].flat() : null, g.your_turn, '')}
+    <div class="sbhead">Deine Flotte</div>
+    ${shipGridPhone(g.n, incoming, g.my_fleet.flat(), false, 'mini')}`;
+  tickTimer();
+}
+
 function tickTimer() {
   const bar = $('p-tbar');
   const t = $('p-timer');
@@ -294,6 +624,9 @@ function render(s) {
     else if (DUEL[s.game_id]) renderDuel(s.game, s.game_id);
     else if (s.game_id === 'wheel') renderWheelPhone(s.game);
     else if (s.game_id === 'scale_duel') renderScaleDuelPhone(s.game);
+    else if (s.game_id === 'slf') renderSlfPhone(s.game, s.you);
+    else if (s.game_id === 'draw') renderDrawPhone(s.game, s.you);
+    else if (s.game_id === 'ships') renderShipsPhone(s.game, s.you);
     status(`Raum ${s.room.code} · ${s.you.name}`);
     return;
   }
@@ -314,6 +647,7 @@ function connect() {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
     if (msg.type === 'state') render(msg);
+    else if (msg.type === 'game_event') phoneDrawEvent(msg.event);
     else if (msg.type === 'invalid') { save(null); showJoin(msg.message === 'Bitte (neu) beitreten.' ? '' : msg.message); }
     else if (msg.type === 'closed') showClosed('Runde vorbei', msg.message);
     else if (msg.type === 'kicked') showClosed('Entfernt', msg.message);

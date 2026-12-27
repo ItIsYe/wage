@@ -7,8 +7,11 @@ options: Einstellungen, die der Pi-Bildschirm vor dem Start anbietet (type "play
 from __future__ import annotations
 
 from .board import MODES as DUEL_MODES, ConnectFour, TicTacToe
+from .draw import TIMES as DRAW_TIMES, TURNS as DRAW_TURNS, Montagsmaler
 from .quiz import COUNTS, KINDS, TIMES, Quiz
 from .scale_games import WHEEL_POOLS, ScaleDuel, Wheel
+from .ships import SIZES as SHIP_SIZES, Battleship
+from .slf import CATEGORY_SETS, ROUNDS as SLF_ROUNDS, TIMES as SLF_TIMES, StadtLandFluss
 
 # Duelle: zwei Spieler auswaehlen (sonst zufaellig), 1 Runde oder Best of 3
 _DUEL_OPTIONS = [
@@ -24,10 +27,30 @@ GAMES = [
          {"key": "seconds", "label": "Zeit pro Frage", "choices": [[t, f"{t} s"] for t in TIMES], "default": 20},
          {"key": "kind", "label": "Art", "choices": [[k, v] for k, v in KINDS.items()], "default": "mixed"},
      ]},
+    {"id": "slf", "title": "Stadt-Land-Fluss", "icon": "🌍", "players": "1–10", "uses_scale": False,
+     "available": True, "min_players": 1,
+     "options": [
+         {"key": "categories", "label": "Kategorien", "choices": [[k, v[0]] for k, v in CATEGORY_SETS.items()],
+          "default": "classic"},
+         {"key": "rounds", "label": "Runden", "choices": [[r, str(r)] for r in SLF_ROUNDS], "default": 3},
+         {"key": "seconds", "label": "Zeit pro Runde", "choices": [[t, f"{t} s"] for t in SLF_TIMES], "default": 90},
+     ]},
+    {"id": "draw", "title": "Montagsmaler", "icon": "🎨", "players": "2–10", "uses_scale": False,
+     "available": True, "min_players": 2,
+     "options": [
+         {"key": "turns", "label": "Malen", "choices": [[k, v] for k, v in DRAW_TURNS.items()], "default": 1},
+         {"key": "seconds", "label": "Zeit pro Bild", "choices": [[t, f"{t} s"] for t in DRAW_TIMES], "default": 90},
+     ]},
     {"id": "connect4", "title": "4 gewinnt", "icon": "🔴", "players": "2", "uses_scale": False,
      "available": True, "min_players": 2, "options": _DUEL_OPTIONS},
     {"id": "tictactoe", "title": "Tic-Tac-Toe", "icon": "❌", "players": "2", "uses_scale": False,
      "available": True, "min_players": 2, "options": _DUEL_OPTIONS},
+    {"id": "ships", "title": "Schiffe versenken", "icon": "🚢", "players": "2", "uses_scale": False,
+     "available": True, "min_players": 2,
+     "options": [
+         {"key": "players", "label": "Spieler", "type": "players", "count": 2},
+         {"key": "size", "label": "Feld", "choices": [[k, v[0]] for k, v in SHIP_SIZES.items()], "default": 8},
+     ]},
     {"id": "wheel", "title": "Glücksrad", "icon": "🎡", "players": "1–10", "uses_scale": True,
      "available": True, "min_players": 1,
      "options": [{"key": "pool", "label": "Aufs Rad", "choices": [[k, v] for k, v in WHEEL_POOLS.items()],
@@ -37,7 +60,8 @@ GAMES = [
      "options": [{"key": "players", "label": "Spieler", "type": "players", "count": 2}]},
 ]
 
-FACTORIES = {"quiz": Quiz, "connect4": ConnectFour, "tictactoe": TicTacToe, "wheel": Wheel, "scale_duel": ScaleDuel}
+FACTORIES = {"quiz": Quiz, "slf": StadtLandFluss, "draw": Montagsmaler, "connect4": ConnectFour,
+             "tictactoe": TicTacToe, "ships": Battleship, "wheel": Wheel, "scale_duel": ScaleDuel}
 
 
 def public() -> list[dict]:
