@@ -9,6 +9,7 @@ from __future__ import annotations
 from .board import MODES as DUEL_MODES, ConnectFour, TicTacToe
 from .draw import TIMES as DRAW_TIMES, TURNS as DRAW_TURNS, Montagsmaler
 from .party import BUZZ_ROUNDS, WWE_ROUNDS, WWE_TIMES, Buzzer, WhoWouldRather
+from .party2 import BLUFF_ROUNDS, BLUFF_TIMES, TABU_ROUNDS, TABU_TIMES, UC_COUNTS, BluffQuiz, Tabu, Undercover
 from .quiz import COUNTS, KINDS, TIMES, Quiz
 from .scale_games import BET_ROUNDS, WHEEL_POOLS, ScaleDuel, TimeBet, Wheel
 from .ships import SIZES as SHIP_SIZES, Battleship
@@ -51,6 +52,22 @@ GAMES = [
     {"id": "buzzer", "title": "Reaktions-Buzzer", "icon": "⚡", "players": "1–10", "uses_scale": False,
      "available": True, "min_players": 1,
      "options": [{"key": "rounds", "label": "Runden", "choices": [[r, str(r)] for r in BUZZ_ROUNDS], "default": 10}]},
+    {"id": "bluff", "title": "Bluff-Quiz", "icon": "🤥", "players": "2–10", "uses_scale": False,
+     "available": True, "min_players": 2,
+     "options": [
+         {"key": "rounds", "label": "Fragen", "choices": [[r, str(r)] for r in BLUFF_ROUNDS], "default": 8},
+         {"key": "seconds", "label": "Zeit zum Lügen", "choices": [[t, f"{t} s"] for t in BLUFF_TIMES], "default": 60},
+     ]},
+    {"id": "undercover", "title": "Undercover", "icon": "🕵️", "players": "4–10", "uses_scale": False,
+     "available": True, "min_players": 4,
+     "options": [{"key": "undercover", "label": "Undercover", "choices": [[k, v] for k, v in UC_COUNTS.items()],
+                  "default": 1}]},
+    {"id": "tabu", "title": "Tabu", "icon": "🤐", "players": "4–10", "uses_scale": False,
+     "available": True, "min_players": 4,
+     "options": [
+         {"key": "seconds", "label": "Zeit pro Zug", "choices": [[t, f"{t} s"] for t in TABU_TIMES], "default": 90},
+         {"key": "rounds", "label": "Erklären", "choices": [[k, v] for k, v in TABU_ROUNDS.items()], "default": 1},
+     ]},
     {"id": "connect4", "title": "4 gewinnt", "icon": "🔴", "players": "2", "uses_scale": False,
      "available": True, "min_players": 2, "options": _DUEL_OPTIONS},
     {"id": "tictactoe", "title": "Tic-Tac-Toe", "icon": "❌", "players": "2", "uses_scale": False,
@@ -75,7 +92,8 @@ GAMES = [
 
 FACTORIES = {"quiz": Quiz, "slf": StadtLandFluss, "draw": Montagsmaler, "connect4": ConnectFour,
              "tictactoe": TicTacToe, "ships": Battleship, "wheel": Wheel, "scale_duel": ScaleDuel,
-             "wwe": WhoWouldRather, "buzzer": Buzzer, "timebet": TimeBet}
+             "wwe": WhoWouldRather, "buzzer": Buzzer, "timebet": TimeBet,
+             "bluff": BluffQuiz, "undercover": Undercover, "tabu": Tabu}
 
 
 def public() -> list[dict]:

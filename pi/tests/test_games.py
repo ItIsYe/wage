@@ -1036,3 +1036,156 @@ def test_buzzer_through_service_ping_and_go(games):
         p1.send_text(json.dumps({"action": "game", "buzz": True}))
         st = _wait_phase(p1, "result")
         assert st["game"]["mine"]["place"] == 1 and st["game"]["mine"]["ms"] >= 0
+
+
+# --- Partyspiele 2: Bluff-Quiz, Undercover, Tabu ----------------------------------------------------
+def _room4(n=4):
+    r = Room("ABCD")
+    ps = [r.join("ABCD", f"P{i}") for i in range(n)]
+    for p in ps:
+        p.connected = True
+    return r, ps
+
+
+def test_bluff_data_and_close_answers():
+    from games.party2 import _load, too_close
+    qs = _load("bluff_de.json", "questions")
+    assert len(qs) >= 40 and all(q["q"] and q["a"] and len(q["alt"]) >= 2 for q in qs)
+    for q in qs:                       # die Pi-Luegen duerfen nicht die Wahrheit sein
+        assert not any(too_close(a, q["a"]) for a in q["alt"]), q
+    assert too_close("die leber", "Die Leber") and too_close("Leberr", "Die Leber") and not too_close("Milz", "Die Leber")
+
+
+def test_bluff_round_scoring():
+    import random
+    from games.party2 import FOOL_POINTS, TRUTH_POINTS, BluffQuiz
+    r, (a, b, c) = _quiz_room()
+    qs = [{"q": "Wie viele Herzen hat ein Oktopus?", "a": "Drei", "alt": ["Zwei", "Acht"]}] * 6
+    g = BluffQuiz(r, {"rounds": 5, "seconds": 60}, now=0.0, questions=qs, rng=random.Random(5))
+    assert g.phase == "write"
+    assert not g.on_player(a.id, {"lie": "drei"}, 1)              # zu nah an der Wahrheit
+    assert g.pop_events() == [{"kind": "notice", "to": [a.id], "text": "Das ist (fast) die richtige Antwort – denk dir etwas anderes aus!"}]
+    assert g.on_player(a.id, {"lie": "Vier"}, 1) and g.on_player(b.id, {"lie": "vier"}, 1)   # gleiche Luege
+    assert g.on_player(c.id, {"lie": "Neun"}, 2)
+    assert g.phase == "vote"
+    texts = [o["text"] for o in g.options]
+    assert "Drei" in texts and len(g.options) == 4                 # Wahrheit, Vier, Neun + eine vom Pi
+    four = next(i for i, o in enumerate(g.options) if o["text"] == "Vier")
+    nine = next(i for i, o in enumerate(g.options) if o["text"] == "Neun")
+    truth = next(i for i, o in enumerate(g.options) if o["truth"])
+    assert sorted(g.options[four]["authors"]) == sorted([a.id, b.id])
+    assert not g.on_player(a.id, {"pick": four}, 3)                # eigene Luege gesperrt
+    assert g.player_view(a.id, 3)["mine"] == [four]
+    assert g.on_player(a.id, {"pick": nine}, 3) and g.on_player(b.id, {"pick": truth}, 3)
+    assert g.on_player(c.id, {"pick": four}, 4)
+    assert g.phase == "reveal"
+    assert g.points() == {c.id: FOOL_POINTS, b.id: TRUTH_POINTS + FOOL_POINTS, a.id: FOOL_POINTS}
+    v = g.player_view(b.id, 4)
+    assert v["my_right"] and v["truth"] == "Drei"
+    rev = g.host_view(4)["options"]
+    assert next(o for o in rev if o["truth"])["voters"] == ["P1"]
+
+
+def test_undercover_flow_and_wins():
+    import random
+    from games.party2 import UC_CIVIL_WIN, UC_UNDERCOVER_WIN, Undercover, _load
+    assert len(_load("undercover_de.json", "pairs")) >= 50
+    r, ps = _room4(5)
+    g = Undercover(r, {"undercover": 1}, now=0.0, pairs=[["Kaffee", "Tee"]], rng=random.Random(6))
+    uc = next(iter(g.undercover))
+    civ = [p.id for p in ps if p.id != uc]
+    assert g.phase == "hints" and len(g.alive) == 5
+    words = {g.player_view(p.id, 0)["word"] for p in ps}
+    assert words == {"Kaffee", "Tee"}
+    pv = g.player_view(civ[0], 0)
+    other_word = g.words["undercover"]
+    assert other_word not in json.dumps(pv, ensure_ascii=False) and "role" not in json.dumps(pv)   # geheim
+    assert g.on_host({"cmd": "vote"}, 1) and g.phase == "vote"
+    assert not g.on_player(civ[0], {"vote": civ[0]}, 1)                     # nicht fuer sich selbst
+    # Runde 1: Buerger civ[0] fliegt raus
+    for pid in civ[1:] + [uc]:
+        g.on_player(pid, {"vote": civ[0]}, 2)
+    assert g.phase == "vote"
+    g.on_player(civ[0], {"vote": uc}, 2)
+    assert g.phase == "reveal" and g.last["out"]["role"] == "civil" and g.winner is None
+    assert g.tick(20) and g.phase == "hints" and g.round == 2 and civ[0] not in g.alive
+    assert not g.player_view(civ[0], 20)["alive"]
+    # Runde 2: Gleichstand -> niemand fliegt
+    g.on_host({"cmd": "vote"}, 21)
+    g.on_player(civ[1], {"vote": uc}, 22)
+    g.on_player(uc, {"vote": civ[1]}, 22)
+    g.on_host({"cmd": "next"}, 23)
+    assert g.last["out"] is None and g.last["tie"]
+    g.on_host({"cmd": "next"}, 24)
+    # Runde 3: Undercover fliegt -> Buerger gewinnen
+    g.on_host({"cmd": "vote"}, 25)
+    for pid in civ[1:]:
+        g.on_player(pid, {"vote": uc}, 26)
+    g.on_player(uc, {"vote": civ[1]}, 26)
+    assert g.winner == "civil"
+    g.on_host({"cmd": "next"}, 27)
+    assert g.phase == "final" and g.finished
+    assert g.points() == {pid: UC_CIVIL_WIN for pid in civ}
+    f = g.player_view(uc, 27)
+    assert f["my_role"] == "undercover" and f["words"]["undercover"] in ("Kaffee", "Tee")
+    # Undercover gewinnt, sobald nicht mehr in der Unterzahl
+    r2, ps2 = _room4(4)
+    g2 = Undercover(r2, {}, now=0.0, pairs=[["A", "B"]], rng=random.Random(1))
+    uc2 = next(iter(g2.undercover))
+    civ2 = [p.id for p in ps2 if p.id != uc2]
+    for out in civ2[:2]:
+        g2.on_host({"cmd": "vote"}, 0)
+        for pid in g2.alive:
+            g2.on_player(pid, {"vote": out if pid != out else uc2}, 1)
+        g2.on_host({"cmd": "next"}, 2)
+        if g2.phase == "reveal":
+            g2.on_host({"cmd": "next"}, 3)
+    assert g2.winner == "undercover" and g2.points() == {uc2: UC_UNDERCOVER_WIN}
+
+
+def test_tabu_teams_turns_and_scoring():
+    import random
+    from games.party2 import TEAM_POINTS, Tabu, _load
+    cards = _load("tabu_de.json", "cards")
+    assert len(cards) >= 80 and all(len(c["t"]) == 5 for c in cards)
+    r, ps = _room4(5)
+    g = Tabu(r, {"seconds": 60, "rounds": 1}, now=0.0, cards=cards, rng=random.Random(8))
+    assert g.phase == "teams" and sorted(len(t) for t in g.teams) == [2, 3]
+    before = [list(t) for t in g.teams]
+    for _ in range(5):
+        g.on_host({"cmd": "shuffle"}, 0)
+        if g.teams != before:
+            break
+    assert g.teams != before and sorted(sum(g.teams, [])) == sorted(p.id for p in ps)
+    assert g.on_host({"cmd": "start"}, 0) and g.phase == "ready" and len(g.turns) == 6
+    team, ex = g.explainer()
+    other = g.teams[1 - team][0]
+    mate = next((pid for pid in g.teams[team] if pid != ex), None)
+    assert not g.on_player(other, {"go": True}, 1)                  # nur der Erklaerer startet
+    assert g.on_player(ex, {"go": True}, 1) and g.phase == "play"
+    assert g.player_view(ex, 1)["role"] == "explainer" and g.player_view(ex, 1)["card"]
+    assert g.player_view(other, 1)["role"] == "watcher" and g.player_view(other, 1)["card"]
+    if mate:
+        assert g.player_view(mate, 1)["role"] == "guesser" and "card" not in g.player_view(mate, 1)
+    assert "card" not in g.host_view(1)                             # Bildschirm zeigt die Karte nicht
+    w1 = g.card["w"]
+    assert g.on_player(ex, {"card": "right"}, 2) and g.card["w"] != w1
+    assert not g.on_player(ex, {"card": "tabu"}, 2)                 # Tabu nur vom anderen Team
+    assert not g.on_player(other, {"card": "tabu", "w": w1}, 3)      # alte Karte zaehlt nicht
+    assert g.on_player(other, {"card": "tabu", "w": g.card["w"]}, 3)
+    assert g.on_player(ex, {"card": "right"}, 4) and g.on_player(ex, {"card": "skip"}, 4)
+    assert g.score[team] == 1 and [x["result"] for x in g.log] == ["right", "tabu", "right", "skip"]
+    assert g.tick(61) and g.phase == "summary" and g.history[-1]["right"] == 2
+    # Abwesende werden uebersprungen; danach Endstand
+    r.players[g.turns[1][1]].connected = False
+    g.on_host({"cmd": "next"}, 62)
+    assert g.turn_index == 2
+    while g.phase != "final":
+        if g.phase == "ready":
+            g.on_host({"cmd": "go"}, 70)
+        elif g.phase == "play":
+            g.on_host({"cmd": "skip_turn"}, 71)
+        else:
+            g.on_host({"cmd": "next"}, 72)
+    f = g.host_view(80)
+    assert f["winner"] == team and g.points()[ex] == TEAM_POINTS and g.points()[other] == 0

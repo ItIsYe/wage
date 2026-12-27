@@ -215,6 +215,20 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
 - **Zeit-Wette** (Kombi mit der Waage): reihum muss einer an die Waage (jeder einmal, bevor jemand zweimal dran
   ist), alle anderen tippen vorher seine Zeit (Bestzeit und letzte Zeit stehen als Hinweis dabei). Nächster
   Tipp 300, zweiter 200, dritter 100; auf 0,1 s genau +200. „Anderer Läufer“, wenn jemand nicht kann. 3/5/10 Läufe.
+- **Bluff-Quiz**: kuriose Frage, jeder schreibt am Handy eine glaubhafte falsche Antwort (wer aus Versehen die
+  richtige schreibt, muss sich etwas anderes ausdenken), dann wählen alle die echte Antwort (die eigene Lüge ist
+  gesperrt). Richtig 500, je reingefallenem Mitspieler 250 für den Lügner. Bei wenigen Spielern mischt der Pi
+  eigene Lügen dazu. 5/8/12 Fragen, 45/60/90 s zum Lügen. Fragen: `pi/games/data/bluff_de.json`.
+- **Undercover** (ab 4 Spielern): alle sehen am Handy (antippen) dasselbe geheime Wort, die Undercover ein
+  ähnliches. Reihum sagt jeder **laut** ein Hinweiswort (Reihenfolge auf dem Bildschirm), dann „Abstimmen“ –
+  wer die meisten Stimmen hat, fliegt raus und seine Rolle wird gezeigt (Gleichstand: niemand). Bürger gewinnen,
+  wenn alle Undercover raus sind (je 300), die Undercover, sobald sie nicht mehr in der Unterzahl sind (je 500).
+  1 oder 2 Undercover (2 ab 7 Spielern). Wortpaare: `pi/games/data/undercover_de.json`.
+- **Tabu** (ab 4 Spielern): zwei Teams, zufällig aufgeteilt, vor dem Start „Neu mischen“. Reihum erklärt einer
+  (startet am Handy), sein Team rät laut. Der Erklärer sieht Begriff und verbotene Wörter und tippt „Erraten“ /
+  „Weiter“; das andere Team sieht dieselbe Karte und drückt „Tabu!“. Erraten +1, Tabu −1. Der Bildschirm zeigt die
+  aktuelle Karte nicht (das ratende Team schaut hin). Am Ende 100 Punkte je Teampunkt für jedes Mitglied.
+  60/90/120 s pro Zug, jeder 1× oder 2×. Karten: `pi/games/data/tabu_de.json`.
 - **LEDs im Spiele-Modus** (Helligkeit „Spiele“ unter **Konfiguration → 3) LED-Konfiguration**): Lobby lila-türkiser
   Verlauf; läuft die Zeit (Frage, Zug, Malen, Schreiben), zeigt jeder Streifen einen Balken, der kürzer wird
   (grün → gelb → rot, die letzten 5 s blinkend); kurzer weißer Blitz bei Auflösung/Rundenende; Glücksrad =

@@ -1,0 +1,364 @@
+{
+ "questions": [
+  {
+   "q": "Wie viele Herzen hat ein Oktopus?",
+   "a": "Drei",
+   "alt": [
+    "Zwei",
+    "Acht"
+   ]
+  },
+  {
+   "q": "Welche Farbe hat das Blut eines Hummers?",
+   "a": "Blau",
+   "alt": [
+    "Grün",
+    "Gelb"
+   ]
+  },
+  {
+   "q": "Welches Tier umkreiste 1957 als erstes Lebewesen die Erde?",
+   "a": "Die Hündin Laika",
+   "alt": [
+    "Ein Schimpanse namens Ham",
+    "Eine Katze namens Félicette"
+   ]
+  },
+  {
+   "q": "Wofür wurde Luftpolsterfolie ursprünglich erfunden?",
+   "a": "Als Tapete",
+   "alt": [
+    "Als Schwimmhilfe",
+    "Als Isolierung für Raumanzüge"
+   ]
+  },
+  {
+   "q": "Welches Getränk wurde ursprünglich in Apotheken als Arznei verkauft?",
+   "a": "Coca-Cola",
+   "alt": [
+    "Apfelschorle",
+    "Eistee"
+   ]
+  },
+  {
+   "q": "Wie viele Zeitzonen hat Frankreich (mit Überseegebieten)?",
+   "a": "Zwölf",
+   "alt": [
+    "Drei",
+    "Sieben"
+   ]
+  },
+  {
+   "q": "Welches Fabeltier ist das Nationaltier Schottlands?",
+   "a": "Das Einhorn",
+   "alt": [
+    "Der Drache",
+    "Der Greif"
+   ]
+  },
+  {
+   "q": "Wie heißt die Hauptstadt von Australien?",
+   "a": "Canberra",
+   "alt": [
+    "Sydney",
+    "Melbourne"
+   ]
+  },
+  {
+   "q": "Welches Organ des Menschen kann zu großen Teilen nachwachsen?",
+   "a": "Die Leber",
+   "alt": [
+    "Die Milz",
+    "Die Niere"
+   ]
+  },
+  {
+   "q": "Wie lange dauerte der kürzeste Krieg der Geschichte (1896, Großbritannien gegen Sansibar)?",
+   "a": "38 Minuten",
+   "alt": [
+    "Drei Tage",
+    "Neun Stunden"
+   ]
+  },
+  {
+   "q": "Welches gelbe Obst ist botanisch gesehen eine Beere?",
+   "a": "Die Banane",
+   "alt": [
+    "Die Quitte",
+    "Die Ananas"
+   ]
+  },
+  {
+   "q": "Welche Tiere schlafen mit nur einer Gehirnhälfte?",
+   "a": "Delfine",
+   "alt": [
+    "Pinguine",
+    "Faultiere"
+   ]
+  },
+  {
+   "q": "Wie viele Knochen hat ein erwachsener Mensch?",
+   "a": "206",
+   "alt": [
+    "312",
+    "158"
+   ]
+  },
+  {
+   "q": "Welches ist das einzige Säugetier, das richtig fliegen kann?",
+   "a": "Die Fledermaus",
+   "alt": [
+    "Das Flughörnchen",
+    "Der Flugdrache"
+   ]
+  },
+  {
+   "q": "In welchem Land wurde das Papiergeld erfunden?",
+   "a": "China",
+   "alt": [
+    "Italien",
+    "Ägypten"
+   ]
+  },
+  {
+   "q": "Welches Metall ist bei Zimmertemperatur flüssig?",
+   "a": "Quecksilber",
+   "alt": [
+    "Zinn",
+    "Natrium"
+   ]
+  },
+  {
+   "q": "Welche Farbe hat die Haut eines Eisbären?",
+   "a": "Schwarz",
+   "alt": [
+    "Rosa",
+    "Weiß"
+   ]
+  },
+  {
+   "q": "Was hat eine Schnecke zu Tausenden auf ihrer Zunge?",
+   "a": "Zähne",
+   "alt": [
+    "Geschmacksknospen",
+    "Härchen"
+   ]
+  },
+  {
+   "q": "Welches Landtier ist am längsten trächtig (rund 22 Monate)?",
+   "a": "Der Elefant",
+   "alt": [
+    "Das Nashorn",
+    "Die Giraffe"
+   ]
+  },
+  {
+   "q": "Welches Land hat die meisten Inseln der Welt?",
+   "a": "Schweden",
+   "alt": [
+    "Indonesien",
+    "Griechenland"
+   ]
+  },
+  {
+   "q": "Wie lange braucht das Licht der Sonne bis zur Erde?",
+   "a": "Etwa acht Minuten",
+   "alt": [
+    "Etwa eine Sekunde",
+    "Etwa zwei Stunden"
+   ]
+  },
+  {
+   "q": "Welcher Planet dreht sich andersherum als die Erde um sich selbst?",
+   "a": "Die Venus",
+   "alt": [
+    "Der Mars",
+    "Der Jupiter"
+   ]
+  },
+  {
+   "q": "Aus welchem Erdteil stammt die Kartoffel ursprünglich?",
+   "a": "Südamerika",
+   "alt": [
+    "Asien",
+    "Afrika"
+   ]
+  },
+  {
+   "q": "Aus wie vielen Flächen besteht ein klassischer Fußball?",
+   "a": "32",
+   "alt": [
+    "24",
+    "40"
+   ]
+  },
+  {
+   "q": "Was erfand Levi Strauss zusammen mit Jacob Davis?",
+   "a": "Die Jeans",
+   "alt": [
+    "Den Reißverschluss",
+    "Die Latzhose"
+   ]
+  },
+  {
+   "q": "Welches Tier macht würfelförmigen Kot?",
+   "a": "Der Wombat",
+   "alt": [
+    "Der Koala",
+    "Das Gürteltier"
+   ]
+  },
+  {
+   "q": "Welcher Himmelskörper gilt seit 2006 nicht mehr als Planet?",
+   "a": "Pluto",
+   "alt": [
+    "Ceres",
+    "Neptun"
+   ]
+  },
+  {
+   "q": "Welche Stadt war von 1949 bis 1990 Hauptstadt der Bundesrepublik?",
+   "a": "Bonn",
+   "alt": [
+    "Frankfurt",
+    "Köln"
+   ]
+  },
+  {
+   "q": "Was trinken Koalas fast nie, weil sie es aus Blättern bekommen?",
+   "a": "Wasser",
+   "alt": [
+    "Milch",
+    "Nektar"
+   ]
+  },
+  {
+   "q": "Wie heißen die Hörner einer Giraffe?",
+   "a": "Ossikone",
+   "alt": [
+    "Giraffite",
+    "Hornzapfen"
+   ]
+  },
+  {
+   "q": "Die Schweiz hat offiziell keine Hauptstadt. Wie heißt Bern stattdessen?",
+   "a": "Bundesstadt",
+   "alt": [
+    "Kantonshauptort",
+    "Regierungssitz-Stadt"
+   ]
+  },
+  {
+   "q": "Welcher Vogel kann rückwärts fliegen?",
+   "a": "Der Kolibri",
+   "alt": [
+    "Der Spatz",
+    "Die Schwalbe"
+   ]
+  },
+  {
+   "q": "Wie viele Arme hat ein Seestern meistens?",
+   "a": "Fünf",
+   "alt": [
+    "Sechs",
+    "Acht"
+   ]
+  },
+  {
+   "q": "Welches Tier erzeugt Stromstöße von mehreren hundert Volt?",
+   "a": "Der Zitteraal",
+   "alt": [
+    "Der Kugelfisch",
+    "Der Hecht"
+   ]
+  },
+  {
+   "q": "Wer erfand in Europa den Buchdruck mit beweglichen Lettern?",
+   "a": "Johannes Gutenberg",
+   "alt": [
+    "Martin Luther",
+    "Albrecht Dürer"
+   ]
+  },
+  {
+   "q": "Wie viele Beine hat ein Schmetterling?",
+   "a": "Sechs",
+   "alt": [
+    "Vier",
+    "Acht"
+   ]
+  },
+  {
+   "q": "Wie viele Spieler einer Rugby-Union-Mannschaft stehen auf dem Feld?",
+   "a": "15",
+   "alt": [
+    "11",
+    "13"
+   ]
+  },
+  {
+   "q": "Welche Sprache hat weltweit die meisten Muttersprachler?",
+   "a": "Chinesisch",
+   "alt": [
+    "Englisch",
+    "Spanisch"
+   ]
+  },
+  {
+   "q": "Was meldete Carl Benz 1886 zum Patent an?",
+   "a": "Das Automobil",
+   "alt": [
+    "Den Dieselmotor",
+    "Das Motorrad"
+   ]
+  },
+  {
+   "q": "Wie heißt der höchste Berg Deutschlands?",
+   "a": "Die Zugspitze",
+   "alt": [
+    "Der Watzmann",
+    "Der Feldberg"
+   ]
+  },
+  {
+   "q": "Welches Tier kann (fast) nicht rückwärts laufen und ist im Wappen Australiens?",
+   "a": "Das Känguru",
+   "alt": [
+    "Der Koala",
+    "Das Schnabeltier"
+   ]
+  },
+  {
+   "q": "Welche Form haben die Waben der Honigbiene?",
+   "a": "Sechseckig",
+   "alt": [
+    "Rund",
+    "Achteckig"
+   ]
+  },
+  {
+   "q": "Was sammeln Eichhörnchen und vergessen viele Verstecke davon wieder?",
+   "a": "Nüsse",
+   "alt": [
+    "Pilze",
+    "Kiefernzapfen"
+   ]
+  },
+  {
+   "q": "Welches Instrument hat normalerweise 88 Tasten?",
+   "a": "Das Klavier",
+   "alt": [
+    "Die Orgel",
+    "Das Akkordeon"
+   ]
+  },
+  {
+   "q": "Wie viele Minuten dauert ein reguläres Handballspiel?",
+   "a": "60",
+   "alt": [
+    "80",
+    "90"
+   ]
+  }
+ ]
+}
