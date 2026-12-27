@@ -68,6 +68,28 @@ def explain(output: str) -> str:
     return last or "Unbekannter Fehler"
 
 
+def parse_phy_info(text: str) -> dict:
+    """Auswertung von "iw phy <phy> info" (siehe phy_caps)."""
+    ap = False
+    in_modes = False
+    ch36 = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Supported interface modes"):
+            in_modes = True
+            continue
+        if in_modes:
+            if stripped.startswith("* "):
+                if stripped[2:].strip() == "AP":
+                    ap = True
+                continue
+            in_modes = False
+        if "[36]" in stripped and "MHz" in stripped:
+            low = stripped.lower()
+            ch36 = "disabled" not in low and "no ir" not in low and "radar" not in low
+    return {"ap": ap, "ch36": ch36}
+
+
 class Nmcli:
     def __init__(self, nmcli: str = "nmcli", iw: str = "iw"):
         self.nmcli = nmcli
@@ -148,6 +170,18 @@ class Nmcli:
             if m and mac:
                 result[mac] = int(m.group(1))
         return result
+
+    def phy_caps(self, ifname: str) -> dict:
+        """Kann der Adapter ein eigenes WLAN aufmachen (AP), und darf er auf Kanal 36 (5 GHz) senden?
+
+        {"ap": True/False/None, "ch36": True/False}; None = unbekannt (iw fehlt o.ae.)."""
+        try:
+            with open(f"/sys/class/net/{ifname}/phy80211/name", encoding="ascii") as f:
+                phy = f.read().strip()
+            p = subprocess.run([self.iw, "phy", phy, "info"], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return {"ap": None, "ch36": False}
+        return parse_phy_info(p.stdout) if p.returncode == 0 else {"ap": None, "ch36": False}
 
     def internet(self, ifname: str) -> bool:
         """Kommt man ueber dieses Interface ins Internet? (ein Ping an zwei bekannte Ziele)"""

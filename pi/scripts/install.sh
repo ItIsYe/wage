@@ -20,7 +20,7 @@ pip install -r "$ROOT/requirements.txt"
 mkdir -p "$ROOT/data" "$ROOT/logs"
 
 bash "$ROOT/scripts/create_services.sh"
-sudo systemctl enable wage-pi-backend wage-pi-network wage-pi-oled wage-pi-leds wage-pi-kiosk wage-pi-screen-save wage-pi-hw-mgmt
+sudo systemctl enable wage-pi-backend wage-pi-network wage-pi-games wage-pi-oled wage-pi-leds wage-pi-kiosk wage-pi-screen-save wage-pi-hw-mgmt
 
 # Netzwerk (AP fuer die Waage, WLAN-Liste fuer den USB-Stick): Dienst wage-pi-network
 sudo systemctl start wage-pi-network || true
@@ -32,7 +32,7 @@ CRON_JOB="*/5 * * * * /bin/bash $ROOT/scripts/firmware_sync_cron.sh >> $ROOT/log
 echo "Cronjob eingerichtet: ESP-Firmware-Sync alle 5 Minuten"
 
 echo "Installation abgeschlossen"
-echo "Start: sudo systemctl start wage-pi-backend wage-pi-network wage-pi-oled wage-pi-leds"
+echo "Start: sudo systemctl start wage-pi-backend wage-pi-network wage-pi-games wage-pi-oled wage-pi-leds"
 echo "Web:  http://<pi-ip>:8000"
 
 # sudo-Rechte für Update, Dienste, Netzwerk und Herunterfahren (geprüft mit visudo,

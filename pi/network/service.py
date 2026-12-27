@@ -22,6 +22,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from common import mode as mode_mod
+
 from . import settings as settings_mod
 from .nm import Nmcli
 from .reconcile import Context, Reconciler
@@ -137,6 +139,19 @@ class Store:
         except ValueError:
             return False
 
+    def games(self) -> dict | None:
+        """Spiele-Modus: Daten des Spiele-WLANs und eine Kennung dieses Spiele-Modus; sonst None."""
+        with self.conn() as c:
+            values = mode_mod._read(c)
+            if mode_mod.effective_mode(values) != mode_mod.MODE_GAMES:
+                return None
+            wifi = mode_mod.games_wifi(c)
+        return {**wifi, "session": values.get(mode_mod.K_MODE_SINCE, "")}
+
+    def mode_key(self) -> str:
+        values = self.get(*mode_mod.KEYS[:3])
+        return f"{mode_mod.effective_mode(values)}|{values.get(mode_mod.K_MODE_SINCE, '')}"
+
     def ota_active(self) -> bool:
         until = self.get(K_OTA_UNTIL).get(K_OTA_UNTIL, "")
         try:
@@ -183,7 +198,7 @@ class Service:
 
     def run_once(self, s: NetworkSettings, force_connect: bool = False) -> dict:
         ctx = Context(settings=s, scale_ip=self.store.scale_ip(s), ota_active=self.store.ota_active(),
-                      force_connect=force_connect, state=self.state)
+                      force_connect=force_connect, state=self.state, games=self.store.games())
         status = self.reconciler.run(ctx)
         status["events"] = list(self.events)
         status["applied_at"] = self.store.get(K_LAST_AT).get(K_LAST_AT, "")
@@ -335,7 +350,9 @@ class Service:
         self.store.put({K_ACTION: json.dumps({"id": action_id, "type": action.get("type")}), K_ACTION_DONE: ""})
         ctx = Context(settings=self.applied_settings(), state=self.state)
         try:
-            if action.get("type") == "test":
+            if self.store.games() is not None:
+                result = {"ok": False, "message": "Im Spiele-Modus ist der USB-Stick belegt – Test erst danach."}
+            elif action.get("type") == "test":
                 net = settings_mod.WifiNetwork.from_dict(action.get("network") or {})
                 result = self.reconciler.test_network(ctx, net)
             else:
@@ -351,11 +368,21 @@ class Service:
 
     def loop(self) -> None:
         last_tick = 0.0
+        last_mode = None
         while True:
             try:
                 req = self.store.get(K_REQUEST, K_DONE, K_ACTION, K_ACTION_DONE)
                 action_id = _action_id(req.get(K_ACTION))
-                if req.get(K_REQUEST) and req.get(K_REQUEST) != req.get(K_DONE):
+                mode_key = self.store.mode_key()
+                if mode_key != last_mode:
+                    # Spiele-Modus an/aus: sofort umstellen, nicht erst beim naechsten 30-s-Takt
+                    if last_mode is not None:
+                        self.event("Spiele-Modus beginnt" if mode_key.startswith(mode_mod.MODE_GAMES)
+                                   else "Spiele-Modus endet")
+                    last_mode = mode_key
+                    self.run_once(self.applied_settings(), force_connect=True)
+                    last_tick = time.monotonic()
+                elif req.get(K_REQUEST) and req.get(K_REQUEST) != req.get(K_DONE):
                     self.handle_request(req[K_REQUEST])
                     last_tick = time.monotonic()
                 elif action_id and action_id != req.get(K_ACTION_DONE):

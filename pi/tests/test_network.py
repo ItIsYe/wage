@@ -58,6 +58,8 @@ class FakeNM:
         self.devices_state = {"wlan0": "disconnected", "wlan1": "disconnected"}
         self.stations_result = {}
         self.neigh = None
+        self.caps = {"ap": True, "ch36": True}   # Faehigkeiten des Sticks (iw phy info)
+        self.up_fail_band: dict[str, str] = {}   # "a"/"bg" -> Fehlertext (Spiele-WLAN)
 
     def _profiles(self):
         out = []
@@ -98,6 +100,9 @@ class FakeNM:
     def internet(self, ifname):
         return True
 
+    def phy_caps(self, ifname):
+        return dict(self.caps)
+
     def load(self, path):
         self.calls.append(("load", Path(path).name))
         return Result(True, "")
@@ -111,7 +116,10 @@ class FakeNM:
         if uuid in self.up_fail:
             return Result(False, self.up_fail[uuid])
         text = next((f.read_text() for f in self.conn_dir.glob("*.nmconnection") if f"uuid={uuid}" in f.read_text()), "")
-        dev = "wlan1" if "mode=ap" in text else "wlan0"
+        for band, err in self.up_fail_band.items():
+            if f"band={band}\n" in text:
+                return Result(False, err)
+        dev = "wlan1" if "mode=ap" in text and USB_MAC not in text else "wlan0"
         self.active = {u: d for u, d in self.active.items() if d != dev}
         self.active[uuid] = dev
         return Result(True, "")
@@ -653,3 +661,98 @@ def test_scale_client_talks_form_and_json():
         assert ScaleClient().post("127.0.0.1:1", "/x", {}).ok is False      # nicht erreichbar
     finally:
         srv.shutdown()
+
+
+# --- Spiele-Modus: Spiele-WLAN auf dem Stick ----------------------------------------------------
+GAMES = {"ssid": "Wage-Spiele", "password": "12345678", "ip": "192.168.60.1", "session": "s1"}
+
+
+def test_games_mode_opens_ap_on_stick_and_back(rig):
+    from network.profiles import GAMES_ID
+    fake, rec, paths, _ = rig
+    rec.run(Context(settings=settings(), force_connect=True))
+    assert fake.active.get(profile_uuid("wage-wlan-a1")) == "wlan0"
+    state: dict = {}
+    st = rec.run(Context(settings=settings(), games=GAMES, state=state))
+    g = (paths.conn_dir / "wage-games-ap.nmconnection").read_text()
+    assert st["games"]["active"] and st["games"]["band"] == "5 GHz" and st["games"]["channel"] == 36
+    assert "band=a" in g and "mode=ap" in g and f"mac-address={USB_MAC}" in g and "address1=192.168.60.1/24" in g
+    assert fake.active[profile_uuid(GAMES_ID)] == "wlan0"
+    assert not (paths.conn_dir / "wage-wlan-a1.nmconnection").exists()       # Haus-WLAN getrennt
+    assert st["stick"]["games_mode"] is True and st["ap"]["active"]            # Waage-AP unberuehrt
+    assert ("noauto", profile_uuid(GAMES_ID)) not in fake.calls
+    # zweiter Lauf: nichts neu aufsetzen
+    fake.calls.clear()
+    st = rec.run(Context(settings=settings(), games=GAMES, state=state))
+    assert st["games"]["active"] and not [c for c in fake.calls if c[0] == "up"]
+    # zurueck in den Waagen-Modus: Spiele-WLAN weg, Haus-WLAN wieder verbunden
+    fake.devices_state["wlan0"] = "disconnected"
+    st = rec.run(Context(settings=settings(), state=state))
+    assert not (paths.conn_dir / "wage-games-ap.nmconnection").exists()
+    assert ("delete", profile_uuid(GAMES_ID)) in fake.calls and ("connect", "wlan0") in fake.calls
+    assert st["games"] == {"wanted": False, "active": False} and st["stick"]["connected"]
+
+
+def test_games_falls_back_to_24ghz_away_from_scale(rig):
+    fake, rec, paths, _ = rig
+    fake.up_fail_band = {"a": "Error: Connection activation failed: 802.1X supplicant took too long"}
+    state: dict = {}
+    st = rec.run(Context(settings=settings(ap_channel="1"), games=GAMES, state=state))
+    assert st["games"]["active"] and st["games"]["band"] == "2,4 GHz" and st["games"]["channel"] == 11
+    # gemerkt: kein neuer 5-GHz-Versuch in diesem Spiele-Modus
+    fake.calls.clear()
+    fake.active.clear()
+    rec.run(Context(settings=settings(ap_channel="1"), games=GAMES, state=state))
+    assert "band=bg" in (paths.conn_dir / "wage-games-ap.nmconnection").read_text()
+    assert len([c for c in fake.calls if c[0] == "up" and c[1] == profile_uuid("wage-games-ap")]) == 1
+
+
+def test_games_without_ap_support_keeps_home_wifi(rig):
+    fake, rec, paths, logs = rig
+    fake.caps = {"ap": False, "ch36": False}
+    state: dict = {}
+    st = rec.run(Context(settings=settings(), games=GAMES, state=state, force_connect=True))
+    assert not st["games"]["active"] and st["games"]["fallback"] and "kein eigenes WLAN" in st["games"]["error"]
+    assert (paths.conn_dir / "wage-wlan-a1.nmconnection").exists() and st["stick"]["connected"]
+    assert not (paths.conn_dir / "wage-games-ap.nmconnection").exists()
+    # neuer Spiele-Modus: neuer Versuch
+    fake.caps = {"ap": True, "ch36": False}
+    st = rec.run(Context(settings=settings(), games={**GAMES, "session": "s2"}, state=state))
+    assert st["games"]["active"] and st["games"]["band"] == "2,4 GHz"
+
+
+def test_games_ap_fails_restores_home_wifi(rig):
+    fake, rec, paths, _ = rig
+    rec.run(Context(settings=settings(), force_connect=True))
+    fake.up_fail_band = {"a": "Error: failed", "bg": "Error: failed"}
+    fake.devices_state["wlan0"] = "disconnected"
+    state: dict = {}
+    st = rec.run(Context(settings=settings(), games=GAMES, state=state))
+    assert not st["games"]["active"] and st["games"]["fallback"] and "startet nicht" in st["games"]["error"]
+    assert (paths.conn_dir / "wage-wlan-a1.nmconnection").exists() and ("connect", "wlan0") in fake.calls
+    assert not (paths.conn_dir / "wage-games-ap.nmconnection").exists()
+    # in diesem Spiele-Modus kein neuer Versuch (Haus-WLAN wuerde sonst alle 30 s abreissen)
+    fake.calls.clear()
+    rec.run(Context(settings=settings(), games=GAMES, state=state))
+    assert not [c for c in fake.calls if c[0] == "up" and c[1] == profile_uuid("wage-games-ap")]
+
+
+def test_parse_phy_info():
+    from network.nm import parse_phy_info
+    info = """Wiphy phy1
+	Supported interface modes:
+		 * IBSS
+		 * managed
+		 * AP
+		 * monitor
+	Band 1:
+		Frequencies:
+			* 2412.0 MHz [1] (20.0 dBm)
+	Band 2:
+		Frequencies:
+			* 5180.0 MHz [36] (23.0 dBm)
+			* 5260.0 MHz [52] (20.0 dBm) (no IR, radar detection)
+"""
+    assert parse_phy_info(info) == {"ap": True, "ch36": True}
+    assert parse_phy_info(info.replace(" * AP\n", "").replace("[36] (23.0 dBm)", "[36] (23.0 dBm) (no IR)")) == {
+        "ap": False, "ch36": False}

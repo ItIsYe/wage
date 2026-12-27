@@ -43,10 +43,12 @@ def seconds_since_latest(*values: str | None) -> float | None:
 
 # Verbindungsname des Waage-WLANs (AP) im NetworkManager, siehe network/profiles.py AP_ID
 AP_CONNECTION = "wage-net-ap"
+# Spiele-WLAN (AP auf dem USB-Stick im Spiele-Modus), siehe network/profiles.py GAMES_ID
+GAMES_CONNECTION = "wage-games-ap"
 # Reihenfolge fuer "die" Adresse (QR-Code auf dem OLED): Handys und Laptops sind meist im Hausnetz,
 # das Waage-WLAN erreicht nur, wer sich dort einbucht
-_KIND_ORDER = {"lan": 0, "wifi": 1, "ap": 2, "other": 3}
-_KIND_LABEL = {"lan": "LAN", "wifi": "WLAN", "ap": "Waage-WLAN"}
+_KIND_ORDER = {"lan": 0, "wifi": 1, "games": 2, "ap": 3, "other": 4}
+_KIND_LABEL = {"lan": "LAN", "wifi": "WLAN", "games": "Spiele-WLAN", "ap": "Waage-WLAN"}
 _addr_cache: list[dict] = []
 _addr_cache_at: float = 0.0
 
@@ -72,7 +74,7 @@ def _parse_nmcli_devices(out: str) -> list[dict]:
         if d["type"] == "ethernet":
             kind = "lan"
         elif d["type"] == "wifi":
-            kind = "ap" if d["connection"] == AP_CONNECTION else "wifi"
+            kind = {AP_CONNECTION: "ap", GAMES_CONNECTION: "games"}.get(d["connection"], "wifi")
         else:
             kind = "other"
         for ip in d["ips"]:
@@ -85,7 +87,7 @@ def _parse_nmcli_devices(out: str) -> list[dict]:
 
 def get_pi_addresses() -> list[dict]:
     """IPv4-Adressen des Pi je Netz ({kind, label, device, ip}), sortiert: LAN, WLAN ueber den Stick,
-    Waage-WLAN, Rest. 30 s gecacht. Ohne NetworkManager: hostname -I (Art unbekannt)."""
+    Spiele-WLAN, Waage-WLAN, Rest. 30 s gecacht. Ohne NetworkManager: hostname -I (Art unbekannt)."""
     global _addr_cache, _addr_cache_at
     if _addr_cache and (time.monotonic() - _addr_cache_at) < _IP_CACHE_TTL:
         return list(_addr_cache)

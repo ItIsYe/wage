@@ -1,0 +1,19 @@
+[Unit]
+Description=WAGE Pi Spiele (Spielleiter fuer Minispiele, Port 8001)
+After=network-online.target wage-pi-backend.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wage
+WorkingDirectory=/home/wage/wage/pi
+# Ein Prozess: der Spielstand liegt im Speicher und muss fuer alle Handys derselbe sein
+ExecStart=/home/wage/wage/pi/.venv/bin/python -m games.service
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+# Die Waage geht vor: Spiele bekommen weniger CPU, wenn es eng wird
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

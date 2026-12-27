@@ -1,0 +1,98 @@
+"""Betriebsart des Pi: Waage (Standard) oder Spiele.
+
+Gespeichert in app_state (pi_mode). Der Spiele-Modus gilt nur bis zum naechsten Neustart des Pi:
+mit ihm wird die Boot-ID gespeichert; nach einem Neustart (z.B. Auto-Shutdown waehrend eines Spiels)
+startet der Pi wieder als Waage, statt mit Spiele-WLAN und Spielbildschirm.
+
+Nur Standardbibliothek: genutzt vom Backend, vom Spieldienst, vom Netzwerkdienst (System-Python)
+und vom Screen-Save-Dienst.
+"""
+from __future__ import annotations
+
+import secrets
+import sqlite3
+from datetime import datetime, timezone
+
+MODE_SCALE, MODE_GAMES = "scale", "games"
+MODES = (MODE_SCALE, MODE_GAMES)
+K_MODE, K_MODE_BOOT, K_MODE_SINCE = "pi_mode", "pi_mode_boot", "pi_mode_since"
+# Spiele-WLAN (eigener AP auf dem USB-Stick, nur im Spiele-Modus)
+K_GAMES_SSID, K_GAMES_PASSWORD = "games_wifi_ssid", "games_wifi_password"
+GAMES_SSID_DEFAULT = "Wage-Spiele"
+GAMES_IP = "192.168.60.1"
+GAMES_PORT = 8001
+KEYS = (K_MODE, K_MODE_BOOT, K_MODE_SINCE, K_GAMES_SSID, K_GAMES_PASSWORD)
+
+_BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
+
+
+def current_boot_id() -> str:
+    try:
+        with open(_BOOT_ID_PATH, encoding="ascii") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def effective_mode(values: dict) -> str:
+    """Betriebsart aus app_state-Werten; Spiele-Modus aus einem frueheren Systemstart zaehlt nicht."""
+    mode = values.get(K_MODE) or MODE_SCALE
+    if mode == MODE_GAMES and values.get(K_MODE_BOOT, "") != current_boot_id():
+        return MODE_SCALE
+    return mode if mode in MODES else MODE_SCALE
+
+
+def _read(conn: sqlite3.Connection, keys=KEYS) -> dict[str, str]:
+    marks = ",".join("?" for _ in keys)
+    rows = conn.execute(f"SELECT key, value FROM app_state WHERE key IN ({marks})", tuple(keys)).fetchall()
+    return {r[0]: r[1] for r in rows}
+
+
+def _write(conn: sqlite3.Connection, values: dict[str, str]) -> None:
+    conn.executemany(
+        "INSERT INTO app_state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        list(values.items()))
+
+
+def get_mode(conn: sqlite3.Connection) -> str:
+    return effective_mode(_read(conn))
+
+
+def set_mode(conn: sqlite3.Connection, mode: str) -> None:
+    if mode not in MODES:
+        raise ValueError(f"Unbekannte Betriebsart: {mode}")
+    now = datetime.now(timezone.utc).isoformat()
+    values = {K_MODE: mode, K_MODE_BOOT: current_boot_id() if mode == MODE_GAMES else "", K_MODE_SINCE: now}
+    if mode == MODE_GAMES:
+        values["last_activity_at"] = now  # Umschalten ist Bedienung: Inaktivitaets-Zeit beginnt neu
+    _write(conn, values)
+
+
+def games_wifi(conn: sqlite3.Connection) -> dict[str, str]:
+    """SSID und Passwort des Spiele-WLANs; beim ersten Aufruf wird ein Passwort aus 8 Ziffern erzeugt
+    (leicht abzutippen, falls der QR-Code nicht geht)."""
+    v = _read(conn, (K_GAMES_SSID, K_GAMES_PASSWORD))
+    ssid = v.get(K_GAMES_SSID) or GAMES_SSID_DEFAULT
+    password = v.get(K_GAMES_PASSWORD) or ""
+    if not password:
+        password = "".join(secrets.choice("0123456789") for _ in range(8))
+        _write(conn, {K_GAMES_SSID: ssid, K_GAMES_PASSWORD: password})
+    return {"ssid": ssid, "password": password, "ip": GAMES_IP}
+
+
+def validate_games_wifi(ssid: str, password: str, scale_ap_ssid: str) -> str | None:
+    """Fehlermeldung oder None."""
+    if not ssid or len(ssid.encode("utf-8")) > 32:
+        return "Name des Spiele-WLANs: 1–32 Zeichen."
+    if ssid == scale_ap_ssid:
+        return "Das Spiele-WLAN braucht einen anderen Namen als das Waage-WLAN."
+    if not (8 <= len(password) <= 63) or any(not (32 <= ord(ch) <= 126) for ch in password):
+        return "Passwort des Spiele-WLANs: 8–63 Zeichen (ohne Umlaute)."
+    return None
+
+
+def wifi_qr_text(ssid: str, password: str) -> str:
+    """Inhalt fuer einen WLAN-QR-Code (Handy-Kamera verbindet sich direkt)."""
+    def esc(s: str) -> str:
+        return "".join("\\" + ch if ch in '\\;,:"' else ch for ch in s)
+    return f"WIFI:T:WPA;S:{esc(ssid)};P:{esc(password)};;"

@@ -4,6 +4,7 @@ wage-pi-screen-save: Schaltet den Pi-Bildschirm aus, wenn X Minuten weder ein La
 eingegangen ist noch der Bildschirm bedient wurde. Aktiviert ihn bei neuem Lauf oder Touch wieder.
 Nach auto_shutdown_after_minutes (Standard 10, 0 = aus) faehrt der Pi herunter.
 Debug-Modus: Bildschirm bleibt an und kein Auto-Shutdown (zum Arbeiten am Pi).
+Spiele-Modus: Bildschirm bleibt an; Auto-Shutdown erst, wenn so lange niemand spielt.
 
 Abschalten: DSI-Displays ueber ihr Backlight (/sys/class/backlight). HDMI-Monitore haben keins;
 dort wird der Ausgang unter Wayland (labwc) per wlopm (DPMS) bzw. wlr-randr abgeschaltet.
@@ -25,6 +26,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.runtime import seconds_since_latest  # noqa: E402
+from common import mode as mode_mod  # noqa: E402
 
 DB = Path(__file__).resolve().parents[1] / "data" / "wage_pi.sqlite3"
 def _find_backlight() -> Path | None:
@@ -119,7 +121,8 @@ def _get_config() -> dict:
         with sqlite3.connect(DB) as c:
             rows = c.execute(
                 "SELECT key, value FROM app_state WHERE key IN "
-                "('power_save_after_minutes','auto_shutdown_after_minutes','last_run_received_at','last_activity_at','debug_mode')"
+                "('power_save_after_minutes','auto_shutdown_after_minutes','last_run_received_at','last_activity_at',"
+                "'debug_mode','pi_mode','pi_mode_boot')"
             ).fetchall()
             return {r[0]: r[1] for r in rows}
     except Exception:
@@ -148,7 +151,12 @@ def decide(cfg: dict, uptime_s: float) -> tuple[bool, bool]:
     except (TypeError, ValueError):
         save_after = 1
     shutdown_after = _shutdown_after_minutes(cfg)
-    return (save_after > 0 and idle >= save_after), (shutdown_after > 0 and idle >= shutdown_after)
+    shutdown = shutdown_after > 0 and idle >= shutdown_after
+    if mode_mod.effective_mode(cfg) == mode_mod.MODE_GAMES:
+        # Spielbildschirm bleibt an (Lobby mit QR-Code); ausgeschaltet wird erst, wenn lange niemand
+        # spielt - der Spieldienst meldet verbundene Spieler als Aktivitaet
+        return False, shutdown
+    return (save_after > 0 and idle >= save_after), shutdown
 
 
 def _inactivity_minutes(cfg: dict | None = None) -> float | None:

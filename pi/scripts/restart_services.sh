@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Startet die wage-Dienste neu: LEDs, OLED, Screen-Save und zuletzt das Backend.
+# Startet die wage-Dienste neu: LEDs, OLED, Screen-Save, Spiele und zuletzt das Backend.
 # Aufruf vom Pi-Desktop (Symbol "wage-Dienste neu starten") oder aus der Weboberfläche
 # (Status -> Dienste neu starten). Optionen:
 #   --with-kiosk  Waage-Oberfläche (Kiosk) ebenfalls neu starten bzw. starten
@@ -18,7 +18,7 @@ SUDO="sudo -n"
 [ "$(id -u)" = "0" ] && SUDO=""
 
 echo "wage-Dienste werden neu gestartet ..."
-for svc in wage-pi-leds wage-pi-oled wage-pi-screen-save; do
+for svc in wage-pi-leds wage-pi-oled wage-pi-screen-save wage-pi-games; do
   if $SUDO systemctl restart "$svc"; then echo "  ok: $svc"; else echo "  FEHLER: $svc"; fi
 done
 if [ "$WITH_KIOSK" = "1" ]; then
