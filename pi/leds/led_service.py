@@ -84,15 +84,13 @@ _layout_cache: tuple | None = None   # (Konfiguration als Schluessel, Layout)
 
 def _get_layout():
     """Pixelpositionen aus dem Rahmen-Modell (layout.py); neu berechnet nur bei geaenderter Konfiguration.
-    Ohne gespeicherte Bereiche je Abschnitt wird die aeltere Zuordnung je Streifen umgerechnet."""
+    Ohne gespeicherte Bereiche gilt die Vorgabe bzw. die umgerechnete aeltere Zuordnung je Streifen."""
     global _layout_cache
-    from layout import Layout, segments_from_strips
+    from layout import Layout, initial_segments
     hw = _get_hw_config()
-    total, segments = _get_led_count(), hw.get("pi_led_segments", "")
-    key = (total, segments, tuple(_get_strip_config()), hw.get("pi_led_layout", ""))
+    key = (_get_led_count(), hw.get("pi_led_segments", ""), tuple(_get_strip_config()), hw.get("pi_led_layout", ""))
     if _layout_cache is None or _layout_cache[0] != key:
-        cfg = segments if segments.strip() else segments_from_strips(list(key[2]), key[3])
-        _layout_cache = (key, Layout(total, cfg))
+        _layout_cache = (key, Layout(key[0], initial_segments(list(key[2]), key[1], key[3])))
     return _layout_cache[1]
 
 

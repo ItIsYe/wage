@@ -418,3 +418,12 @@ pre { white-space: pre-wrap; word-wrap: break-word; background: var(--bg-card2);
 .seg-errors[hidden] { display: none; }
 .seg-top .form-group, .seg-top .form-group:last-child { margin-bottom: 12px; }
 .seg-table button.seg-test.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.seg-table tr.ring-head td { background: var(--bg-card2); }
+.seg-table tr.ring-head td:first-child small { margin-left: 0; }
+.seg-table tr.seg-ringrow td:first-child small { margin-left: 16px; }
+.seg-table .tree-sub { color: var(--text-muted); margin: 0 6px 0 4px; }
+.seg-table tr.seg-sub td:first-child small { margin-left: 46px; }
+.seg-table input[type=number] { width: 90px; }
+.seg-table td small.seg-count { margin-left: 0; margin-top: 2px; }
+.ring-span { font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; color: var(--text-muted); }
+.seg-table button.ring-test.active { background: var(--accent); border-color: var(--accent); color: #fff; }

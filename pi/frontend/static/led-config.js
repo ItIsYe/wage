@@ -301,27 +301,68 @@
     markView(name); computeFit(); requestDraw();
   }
 
-  // --- Pixelbereiche je Abschnitt --------------------------------------------------------------
+  // --- Pixelbereiche je Ring / Abschnitt (Baum) ------------------------------------------------
+  // Ringe mit mehreren Abschnitten bekommen eine Kopfzeile (Bereich des Rings, Ring testen) und je Abschnitt
+  // eine Unterzeile; ganze Ringe sind eine einzige Zeile. "Pixel gesamt" = hoechstes Ende.
+  const ringGroups = () => {
+    const groups = [];
+    S.specs.forEach((spec, i) => {
+      if (!groups.length || groups[groups.length - 1].ring !== spec.ring) groups.push({ ring: spec.ring, spec, items: [] });
+      groups[groups.length - 1].items.push(i);
+    });
+    return groups;
+  };
+  const ringSpan = (items) => {
+    const used = items.map(segOf).filter((g) => count(g));
+    if (!used.length) return null;
+    return [Math.min(...used.map((g) => g.from)), Math.max(...used.map((g) => g.to)), used.reduce((a, g) => a + count(g), 0)];
+  };
+  const spanText = (items) => { const sp = ringSpan(items); return sp ? `${sp[0]}–${sp[1]} · ${sp[2]} Pixel` : 'keine Pixel'; };
+  const dirLabel = (rev) => (rev ? '⟳ im Uhrzeigersinn' : '⟲ gegen Uhrzeiger');
+
+  function recalcTotal() {
+    const ends = S.segcfg.segments.filter((g) => count(g)).map((g) => g.to);
+    S.total = Math.max(1, ...ends);
+  }
+
+  function segRow(i, sub) {
+    const spec = specOf(i), seg = segOf(i), n = count(seg);
+    const name = sub ? `<span class="tree-sub">↳</span><b>Abschnitt ${spec.number}</b><small>${esc(spec.side)} · ${Math.round(spec.length)} mm</small>`
+      : `<b>${esc(ringLabel(spec))}</b><small>ganzer Ring · ${Math.round(spec.length)} mm</small>`;
+    const start = spec.closed
+      ? `<div class="start-cell"><input type="range" class="seg-start" min="0" max="1000" step="1" value="${Math.round((seg.start || 0) * 1000)}" aria-label="Startpunkt ${esc(spec.label)}"><span class="slider-val">${pct(seg.start || 0)}</span></div>`
+      : '';
+    return `<tr data-seg="${i}" class="${sub ? 'seg-sub' : 'seg-ringrow'}${i === S.selected ? ' selected' : ''}">
+      <td><span class="strip-dot" style="background:${SEG_COLORS[i % SEG_COLORS.length]}"></span>${name}</td>
+      <td><input type="number" class="seg-from" min="1" max="${MAX_PIXELS}" value="${seg.from ?? ''}" placeholder="Start" aria-label="${esc(spec.label)} Start"></td>
+      <td><input type="number" class="seg-to" min="1" max="${MAX_PIXELS}" value="${seg.to ?? ''}" placeholder="Ende" aria-label="${esc(spec.label)} Ende"><small class="seg-count">${n ? n + ' Pixel' : 'aus'}</small></td>
+      <td>${start}</td>
+      <td><button type="button" class="btn-secondary seg-dir">${dirLabel(seg.reverse)}</button></td>
+      <td><button type="button" class="btn-secondary seg-test" ${n ? '' : 'disabled'}>Testen</button></td>
+    </tr>`;
+  }
+
   function renderSegmentRows() {
-    byId('seg-rows').innerHTML = S.specs.map((spec, i) => {
-      const seg = segOf(i);
-      const n = count(seg);
-      const dir = seg.reverse ? '⟳ im Uhrzeigersinn' : '⟲ gegen Uhrzeiger';
-      const ringHead = i === 0 || S.specs[i - 1].ring !== spec.ring
-        ? `<tr class="seg-ring"><td colspan="5">${esc(ringLabel(spec))}${spec.closed ? '' : ` · ${spec.segment_count} Abschnitte`}</td></tr>` : '';
-      const start = spec.closed
-        ? `<div class="start-cell"><input type="range" class="seg-start" min="0" max="1000" step="1" value="${Math.round((seg.start || 0) * 1000)}" aria-label="Startpunkt ${esc(spec.label)}"><span class="slider-val">${pct(seg.start || 0)}</span></div>`
-        : '<span class="hint" style="margin:0">–</span>';
-      return `${ringHead}<tr data-seg="${i}" class="${i === S.selected ? 'selected' : ''}">
-        <td><span class="strip-dot" style="background:${SEG_COLORS[i % SEG_COLORS.length]}"></span><b>${esc(spec.closed ? 'Ganzer Ring' : 'Abschnitt ' + spec.number)}</b><small>${esc(spec.side)} · ${Math.round(spec.length)} mm</small></td>
-        <td><div class="range-cell"><input type="number" class="seg-from" min="1" max="${S.total}" value="${seg.from ?? ''}" placeholder="von" aria-label="${esc(spec.label)} von">
-          <span>–</span><input type="number" class="seg-to" min="1" max="${S.total}" value="${seg.to ?? ''}" placeholder="bis" aria-label="${esc(spec.label)} bis"></div>
-          <small class="seg-count">${n ? n + ' Pixel' : 'frei'}</small></td>
-        <td>${start}</td>
-        <td><button type="button" class="btn-secondary seg-dir">${dir}</button></td>
-        <td><button type="button" class="btn-secondary seg-test" ${n ? '' : 'disabled'} title="Leuchtet genau die eingetragenen Pixel an den echten LEDs">Bereich zeigen</button></td>
+    byId('seg-rows').innerHTML = ringGroups().map((g) => {
+      if (g.items.length === 1 && specOf(g.items[0]).closed) return segRow(g.items[0], false);
+      const head = `<tr class="ring-head" data-ring="${esc(g.ring)}">
+        <td><b>${esc(ringLabel(g.spec))}</b><small>${g.items.length} Abschnitte</small></td>
+        <td colspan="2"><span class="ring-span">${spanText(g.items)}</span></td>
+        <td></td><td></td>
+        <td><button type="button" class="btn-secondary ring-test" ${ringSpan(g.items) ? '' : 'disabled'}>Ring testen</button></td>
       </tr>`;
+      return head + g.items.map((i) => segRow(i, true)).join('');
     }).join('');
+    refreshSuggestions();
+  }
+
+  function refreshRingHeads() {
+    for (const g of ringGroups()) {
+      const head = document.querySelector(`#seg-rows tr.ring-head[data-ring="${CSS.escape(g.ring)}"]`);
+      if (!head) continue;
+      head.querySelector('.ring-span').textContent = spanText(g.items);
+      head.querySelector('.ring-test').disabled = !ringSpan(g.items);
+    }
   }
 
   function freeRanges() {
@@ -336,16 +377,15 @@
   }
 
   function renderSummary() {
-    const used = S.total - S.free;
     const free = freeRanges();
-    byId('seg-summary').innerHTML = `Belegt: <b>${used}</b> von ${S.total} Pixeln` +
-      (free.length ? ` · frei (bleiben aus): ${esc(free.slice(0, 6).join(', '))}${free.length > 6 ? ' …' : ''}` : ' · keine freien Pixel');
+    byId('seg-summary').innerHTML = `Pixel gesamt: <b>${S.total}</b> · angesteuert ${S.total - S.free}` +
+      (free.length ? ` · ausgeklammert (bleiben aus): ${esc(free.slice(0, 8).join(', '))}${free.length > 8 ? ' …' : ''}` : '');
     const err = byId('seg-errors');
     err.innerHTML = S.errors.map((e) => `<div>⚠ ${esc(e)}</div>`).join('');
     err.hidden = !S.errors.length;
     byId('led3d-legend').innerHTML = S.specs.map((spec, i) => {
       const seg = segOf(i);
-      const range = count(seg) ? `${seg.from}–${seg.to}` : 'frei';
+      const range = count(seg) ? `${seg.from}–${seg.to}` : 'aus';
       return `<span class="${i === S.selected ? 'sel' : ''}"><i style="background:${SEG_COLORS[i % SEG_COLORS.length]}"></i>${esc(spec.label)}: ${range}</span>`;
     }).join('');
   }
@@ -361,12 +401,24 @@
   }
 
   byId('seg-rows').addEventListener('click', (e) => {
+    const head = e.target.closest('tr.ring-head');
+    if (head) {
+      const ring = head.dataset.ring;
+      if (e.target.closest('.ring-test')) {
+        if (testActive() && S.test.ring === ring) stopTest();
+        else startTest(ringTest(ring));
+      } else {
+        const first = S.specs.findIndex((sp) => sp.ring === ring);
+        if (first >= 0 && first !== S.selected) selectSegment(first);
+      }
+      return;
+    }
     const tr = e.target.closest('tr[data-seg]');
     if (!tr) return;
     const i = Number(tr.dataset.seg);
     if (e.target.closest('.seg-dir')) {
       segOf(i).reverse = !segOf(i).reverse;
-      e.target.closest('.seg-dir').textContent = segOf(i).reverse ? '⟳ im Uhrzeigersinn' : '⟲ gegen Uhrzeiger';
+      e.target.closest('.seg-dir').textContent = dirLabel(segOf(i).reverse);
       layoutChanged();
     } else if (e.target.closest('.seg-test')) {
       if (testActive() && S.test.segment === i) stopTest();
@@ -384,27 +436,41 @@
       e.target.nextElementSibling.textContent = pct(seg.start);
     } else if (e.target.classList.contains('seg-from') || e.target.classList.contains('seg-to')) {
       const v = e.target.value === '' ? null : parseInt(e.target.value, 10);
-      seg[e.target.classList.contains('seg-from') ? 'from' : 'to'] = Number.isFinite(v) ? v : null;
+      const isTo = e.target.classList.contains('seg-to');
+      seg[isTo ? 'to' : 'from'] = Number.isFinite(v) ? v : null;
+      if (isTo && seg.to && !seg.from) {
+        seg.from = suggestedStart(i);
+        tr.querySelector('.seg-from').value = seg.from;
+      }
       const n = count(seg);
-      tr.querySelector('.seg-count').textContent = n ? n + ' Pixel' : 'frei';
+      tr.querySelector('.seg-count').textContent = n ? n + ' Pixel' : 'aus';
       tr.querySelector('.seg-test').disabled = !n;
+      recalcTotal();
+      refreshRingHeads();
+      refreshSuggestions();
       followTest(i);
     } else return;
     if (i !== S.selected) selectSegment(i);
     layoutChanged();
   });
 
-  byId('pi-led-total').addEventListener('input', (e) => {
-    const n = parseInt(e.target.value, 10);
-    if (!Number.isFinite(n) || n < 1 || n > MAX_PIXELS) { flash(`Pixel gesamt: 1 bis ${MAX_PIXELS}.`); return; }
-    S.total = n;
-    document.querySelectorAll('#seg-rows input[type=number]').forEach((el) => { el.max = n; });
-    layoutChanged();
-  });
+  // Vorschlag fuer leere Starts: hoechstes Ende davor + 1 (als Platzhalter). Wer bei leerem Start ein Ende
+  // eintraegt, bekommt den Vorschlag als Start; ein leerer Eintrag bleibt leer (kein halb ausgefuellter Bereich).
+  function suggestedStart(i) {
+    let end = 0;
+    for (let k = 0; k < i; k++) if (count(segOf(k))) end = Math.max(end, segOf(k).to);
+    return end + 1;
+  }
+  function refreshSuggestions() {
+    document.querySelectorAll('#seg-rows tr[data-seg]').forEach((tr) => {
+      const i = Number(tr.dataset.seg);
+      tr.querySelector('.seg-from').placeholder = segOf(i).from ? 'Start' : String(suggestedStart(i));
+    });
+  }
 
   byId('btn-find-pixel').addEventListener('click', () => {
     const n = parseInt(byId('find-pixel').value, 10);
-    if (!Number.isFinite(n) || n < 1 || n > S.total) { flash(`Pixelnummer zwischen 1 und ${S.total} eingeben.`); return; }
+    if (!Number.isFinite(n) || n < 1 || n > MAX_PIXELS) { flash(`Pixelnummer zwischen 1 und ${MAX_PIXELS} eingeben.`); return; }
     startTest({ pixel: n });
   });
 
@@ -438,9 +504,12 @@
   // leuchtet genau diese Pixelnummern, unabhaengig von der gespeicherten Zuordnung.
   const testActive = () => !!S.test && S.testUntil > Date.now();
   const rangeTest = (i) => ({ segment: i, ranges: [[segOf(i).from, segOf(i).to, i]] });
-  const allRangesTest = () => ({ segment: -1, ranges: S.specs.map((_, i) => [segOf(i).from, segOf(i).to, i]).filter((r) => r[0] && r[1] && r[1] >= r[0]) });
+  const validRanges = (idx) => idx.map((i) => [segOf(i).from, segOf(i).to, i]).filter((r) => r[0] && r[1] && r[1] >= r[0]);
+  const allRangesTest = () => ({ segment: -1, ranges: validRanges(S.specs.map((_, i) => i)) });
+  const ringTest = (ring) => ({ segment: -2, ring, ranges: validRanges(S.specs.map((sp, i) => (sp.ring === ring ? i : -1)).filter((i) => i >= 0)) });
   const testName = (t) => {
     if (t.pixel) return `Pixel ${t.pixel}`;
+    if (t.ring) { const sp = ringSpan(S.specs.map((x, i) => (x.ring === t.ring ? i : -1)).filter((i) => i >= 0)); return `Ring ${t.ring}` + (sp ? ` (Pixel ${sp[0]}–${sp[1]})` : ''); }
     if (t.segment < 0) return 'alle Abschnitte';
     const r = t.ranges && t.ranges[0];
     return segLabel(t.segment) + (r ? ` (Pixel ${r[0]}–${r[1]})` : '');
@@ -449,11 +518,13 @@
   let followTimer = null;
   function followTest(i) {
     // laeuft das Testlicht fuer diesen Abschnitt (oder fuer alle), folgt es den neuen Zahlen
-    if (!testActive() || S.test.pixel || (S.test.segment >= 0 && S.test.segment !== i)) return;
+    if (!testActive() || S.test.pixel) return;
+    if (S.test.ring && S.test.ring !== specOf(i).ring) return;
+    if (S.test.segment >= 0 && S.test.segment !== i) return;
     clearTimeout(followTimer);
     followTimer = setTimeout(() => {
-      if (S.test.segment < 0) startTest(allRangesTest());
-      else if (count(segOf(i))) startTest(rangeTest(i));
+      const next = S.test.ring ? ringTest(S.test.ring) : S.test.segment < 0 ? allRangesTest() : (count(segOf(i)) ? rangeTest(i) : null);
+      if (next && next.ranges.length) startTest(next);
       else stopTest();
     }, 350);
   }
@@ -463,7 +534,13 @@
       const on = testActive() && S.test.segment === Number(tr.dataset.seg);
       const b = tr.querySelector('.seg-test');
       b.classList.toggle('active', on);
-      b.textContent = on ? 'Aus' : 'Bereich zeigen';
+      b.textContent = on ? 'Aus' : 'Testen';
+    });
+    document.querySelectorAll('#seg-rows tr.ring-head').forEach((tr) => {
+      const on = testActive() && S.test.ring === tr.dataset.ring;
+      const b = tr.querySelector('.ring-test');
+      b.classList.toggle('active', on);
+      b.textContent = on ? 'Aus' : 'Ring testen';
     });
   }
 
@@ -487,6 +564,7 @@
       clearInterval(S.testTimer);
       S.testTimer = setInterval(updateTestInfo, 1000);
       updateTestInfo();
+      if (test.ring) test.segment = -2;
       if (test.segment >= 0) {
         S.selected = test.segment;
         document.querySelectorAll('#seg-rows tr[data-seg]').forEach((tr) => tr.classList.toggle('selected', Number(tr.dataset.seg) === test.segment));
@@ -697,9 +775,8 @@
       const [m, cfg] = await Promise.all([api('/api/v1/config/leds/model'), api('/api/v1/config/leds')]);
       S.model = m.model; S.specs = m.segments; S.effects = m.effects; S.states = m.states; S.games = m.games; S.cfg = cfg;
       byId('led3d-model-name').textContent = `· Modell ${m.model.name}`;
-      S.total = cfg.pi_led_total;
       S.segcfg = cfg.pi_led_segments;
-      byId('pi-led-total').value = S.total;
+      recalcTotal();
       setSlider('led-global', cfg.pi_led_brightness ?? 32);
       setSlider('led-boot', cfg.led_brightness_boot ?? 40);
       setSlider('led-error', cfg.led_brightness_error ?? 100);
@@ -721,6 +798,8 @@
   window.saveLedConfig = async function saveLedConfig() {
     const el = byId('msg');
     const num = (id, fallback) => { const e = byId(id); return e && e.value !== '' ? parseInt(e.value, 10) : fallback; };
+    recalcTotal();
+    if (!S.segcfg.segments.some((g) => count(g))) { flash('Mindestens ein Ring oder Abschnitt braucht Start und Ende.'); return; }
     const payload = {
       pi_led_total: S.total,
       pi_led_segments: S.segcfg,

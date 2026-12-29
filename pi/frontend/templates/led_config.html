@@ -36,10 +36,6 @@
   <h3>Pixel je Ring-Abschnitt</h3>
   <div class="seg-top">
     <div class="form-group">
-      <label for="pi-led-total">Pixel gesamt (ganze Kette)</label>
-      <input type="number" id="pi-led-total" min="1" max="2000" value="324">
-    </div>
-    <div class="form-group">
       <label for="find-pixel">Pixel suchen</label>
       <div class="find-row">
         <input type="number" id="find-pixel" min="1" max="2000" placeholder="Nr.">
@@ -49,7 +45,7 @@
   </div>
   <div class="strip-table-wrap">
     <table class="strip-table seg-table">
-      <thead><tr><th>Abschnitt</th><th>Pixel von – bis</th><th>Startpunkt</th><th>Richtung</th><th></th></tr></thead>
+      <thead><tr><th>Ring / Abschnitt</th><th>Start</th><th>Ende</th><th>Startpunkt</th><th>Richtung</th><th></th></tr></thead>
       <tbody id="seg-rows"></tbody>
     </table>
   </div>
@@ -60,10 +56,11 @@
     <button type="button" class="btn-secondary" id="btn-test-stop" disabled>Testlicht aus</button>
     <span id="test-info" class="hint" style="margin:0"></span>
   </div>
-  <p class="hint">Die Pixelnummern zählen durchgehend über die ganze Kette (1 = erstes Pixel am Pi). Pixel ohne Abschnitt bleiben aus.
-    „Bereich zeigen“ lässt genau die eingetragenen Pixel an den echten LEDs leuchten (auch vor dem Speichern): Pixel „von“ weiß, der Rest in der Farbe des Abschnitts.
-    Die Ansicht oben („Zuordnung“) zeigt dasselbe – sitzt das weiße Pixel an derselben Stelle, stimmen Bereich und Richtung.
-    „Pixel suchen“ lässt eine Nummer weiß aufleuchten (davor rot, danach grün).</p>
+  <p class="hint">Für jeden Ring bzw. Abschnitt die erste und letzte Pixelnummer eintragen, durchgehend über die ganze Kette gezählt (1 = erstes Pixel am Pi).
+    Angesteuert werden nur die Pixel zwischen Start und Ende; alles dazwischen bleibt aus (zum Ausklammern einfach den nächsten Start später setzen).
+    Ein leerer Start schlägt das vorige Ende + 1 vor und wird übernommen, sobald du dort ein Ende einträgst. „Pixel gesamt“ ergibt sich aus dem höchsten Ende.
+    „Testen“ lässt genau die eingetragenen Pixel an den echten LEDs leuchten (auch vor dem Speichern): Pixel „Start“ weiß, der Rest in der Farbe des Abschnitts.
+    Die Ansicht oben („Zuordnung“) zeigt dasselbe – sitzt das weiße Pixel an derselben Stelle, stimmen Bereich und Richtung.</p>
 </div>
 
 <div class="card">
@@ -116,5 +113,5 @@
     <button type="button" onclick="window.location.href='/config'" class="btn-secondary">← Zurück</button>
   </div>
 </div>
-<script defer src="/static/led-config.js?v=3"></script>
+<script defer src="/static/led-config.js?v=4"></script>
 {% endblock %}

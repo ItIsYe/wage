@@ -15,8 +15,8 @@ Pixel am Pi), je Abschnitt ein Bereich:
   start     nur bei geschlossenen Ringen: wo Pixel "from" sitzt, als Anteil des Umlaufs (0..1)
 Pixel ohne Bereich bleiben dunkel. Die Gesamtzahl der Pixel steht in "pi_led_total".
 
-Aeltere Stande ("pi_led_strip_sizes" + "pi_led_layout" mit Ring/Start/Richtung je Streifen) werden in diese Form
-umgerechnet (segments_from_strips).
+Ohne gespeicherte Bereiche gilt default_segments(); aeltere Stande ("pi_led_strip_sizes" + "pi_led_layout" mit
+Ring/Start/Richtung je Streifen) werden umgerechnet (segments_from_strips). Siehe initial_segments().
 
 Reine Rechnung ohne Hardware und ohne numpy (laeuft im LED-Dienst, im Backend und in den Tests).
 """
@@ -162,6 +162,43 @@ def segment_label(spec: dict) -> str:
     if spec.get("segment_count", 1) <= 1:
         return ring
     return f"{ring} · Abschnitt {spec['number']}"
+
+
+def default_segments(sizes: list[int], model_name: str = DEFAULT_MODEL) -> dict:
+    """Vorgabe ohne gespeicherte Zuordnung: Pixel pro Streifen = Pixel pro Ring (vorne -> hinten), auf die
+    Abschnitte eines Rings nach Laenge verteilt. Reihenfolge der Kette: Ring 1, Ring 2 Abschnitt 1..n, ...;
+    Laufrichtung im Uhrzeigersinn, damit die Abschnitte eines Rings ohne Sprung aneinander anschliessen."""
+    specs = model_segments(model_name)
+    rings = []
+    for spec in specs:
+        if not rings or rings[-1][0] != spec["ring"]:
+            rings.append((spec["ring"], []))
+        rings[-1][1].append(spec)
+    out, nxt = [], 1
+    for (ring_id, segs), size in zip(rings, sizes):
+        total_len = sum(s["length"] for s in segs) or 1.0
+        done, acc = 0, 0.0
+        for k, spec in enumerate(segs):
+            acc += spec["length"]
+            count = size - done if k == len(segs) - 1 else int(round(size * acc / total_len)) - done
+            item = {"name": spec["name"], "from": nxt if count > 0 else None,
+                    "to": nxt + count - 1 if count > 0 else None, "reverse": True}
+            if spec["closed"]:
+                item["start"] = 0.0
+            out.append(item)
+            done += count
+            nxt += max(0, count)
+    return {"model": model_name, "segments": out}
+
+
+def initial_segments(sizes: list[int], saved_segments="", saved_strips="") -> object:
+    """Zuordnung, die gilt: gespeicherte Bereiche, sonst eine aeltere Zuordnung je Streifen umgerechnet,
+    sonst die Vorgabe."""
+    if isinstance(saved_segments, str) and saved_segments.strip():
+        return saved_segments
+    if isinstance(saved_strips, str) and saved_strips.strip():
+        return segments_from_strips(sizes, saved_strips)
+    return default_segments(sizes)
 
 
 def segments_from_strips(sizes: list[int], strips_layout=None) -> dict:

@@ -10,8 +10,8 @@ from pydantic import BaseModel, Field, field_validator
 from common import ledlive
 from leds import effects as led_effects
 from leds import game_lights
-from leds.layout import (MAX_PIXELS, MODEL_DIR, Layout, available_models, check_segments, model_segments,
-                         segment_label, segments_from_strips)
+from leds.layout import (MAX_PIXELS, MODEL_DIR, Layout, available_models, check_segments, initial_segments,
+                         model_segments, segment_label)
 
 from .database import db_cursor
 
@@ -150,8 +150,7 @@ def _saved_total(state: dict) -> int:
 
 def _saved_segments(state: dict):
     """Gespeicherte Bereiche je Abschnitt; ohne sie die umgerechnete aeltere Zuordnung je Streifen."""
-    raw = state.get("pi_led_segments") or ""
-    return raw if raw.strip() else segments_from_strips(_saved_sizes(state), state.get("pi_led_layout", ""))
+    return initial_segments(_saved_sizes(state), state.get("pi_led_segments") or "", state.get("pi_led_layout") or "")
 
 
 @router.get("")

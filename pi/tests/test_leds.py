@@ -52,6 +52,24 @@ def test_model_segments_labels():
     assert segment_label(specs[0]) == "Ring 1" and segment_label(specs[2]) == "Ring 2 · Abschnitt 2"
 
 
+def test_default_segments_fixed_order():
+    from leds.layout import default_segments, initial_segments
+    d = default_segments(SIZES)
+    got = [(e["name"], e["from"], e["to"], e["reverse"]) for e in d["segments"]]
+    assert got[0] == ("COB_1_1", 1, 80, True) and got[-1] == ("COB_4_1", 243, 324, True)
+    # Ring 2: Abschnitt 1, 2, 3 nacheinander, nach Laenge verteilt (zusammen 80 Pixel)
+    assert [g[1:3] for g in got[1:4]] == [(81, 116), (117, 124), (125, 160)]
+    L = Layout(TOTAL, d)
+    assert not L.errors and L.free == 0
+    # im Uhrzeigersinn: Abschnitt 1 (unten) laeuft von rechts nach links, Abschnitt 2 (links) nach oben,
+    # Abschnitt 3 (oben) nach rechts - die Abschnitte schliessen ohne Sprung aneinander an
+    a1, a2, a3 = _seg_pixels(L, "COB_2_1"), _seg_pixels(L, "COB_2_2"), _seg_pixels(L, "COB_2_3")
+    assert L.x[a1[0]] > L.x[a1[-1]] and L.y[a2[-1]] > L.y[a2[0]] and L.x[a3[-1]] > L.x[a3[0]]
+    assert initial_segments(SIZES) == d
+    assert initial_segments(SIZES, '{"segments": []}') == '{"segments": []}'
+    assert initial_segments(SIZES, "", '{"strips": [{"ring": "4"}]}')["segments"][0]["name"] == "COB_4_1"
+
+
 def test_default_from_strips_matches_old_order():
     conv = segments_from_strips(SIZES)
     ranges = sorted((e["from"], e["to"]) for e in conv["segments"])

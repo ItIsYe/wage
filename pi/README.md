@@ -292,17 +292,21 @@ LED-Ringe hintereinander, Ringe 2 und 3 mit Lücken). Unter **Konfiguration → 
 
 - **3D-Ansicht** (ziehen = drehen, Mausrad/zwei Finger = zoomen): *Live* zeigt, was die LEDs gerade zeigen,
   *Vorschau* ein gewähltes Muster oder Spiele-Licht, *Zuordnung* das Testlicht-Muster.
-- **Pixel gesamt** (ganze Kette) und **Pixel je Ring-Abschnitt**: für jeden Abschnitt (Ring 1, Ring 2
-  Abschnitt 1–3, Ring 3 Abschnitt 1–3, Ring 4; Nummern wie im CAD `COB_<ring>_<abschnitt>`) die Pixel „von – bis“,
-  durchgehend über die ganze Kette gezählt (1 = erstes Pixel am Pi). Dazu die Richtung (Knopf; von vorne gesehen)
-  und bei den ganzen Ringen der Startpunkt (Anteil des Umlaufs, 0 % = rechts Mitte). Pixel ohne Abschnitt bleiben
-  aus; Überschneidungen oder Nummern außerhalb der Kette werden angezeigt und nicht gespeichert.
+- **Pixel je Ring / Abschnitt** als Baum: Ring 1, Ring 2 mit Abschnitt 1–3 darunter, Ring 3 mit Abschnitt 1–3,
+  Ring 4 (Nummern wie im CAD `COB_<ring>_<abschnitt>`). Je Eintrag **Start** und **Ende** (erste und letzte
+  Pixelnummer, durchgehend über die ganze Kette gezählt, 1 = erstes Pixel am Pi), dazu die Richtung (von vorne
+  gesehen) und bei den ganzen Ringen der Startpunkt (Anteil des Umlaufs, 0 % = rechts Mitte). Angesteuert werden nur
+  die Pixel zwischen Start und Ende; Pixel dazwischen bleiben aus (zum Ausklammern den nächsten Start später setzen).
+  Ein leerer Start schlägt das vorige Ende + 1 vor. **Pixel gesamt** ergibt sich aus dem höchsten Ende.
+  Überschneidungen werden angezeigt und nicht gespeichert.
 - Ein Klick auf einen Abschnitt im Modell wählt ihn aus, beim ganzen Ring setzt ein zweiter Klick dort den Startpunkt.
-- **Bereich zeigen** (Knopf je Abschnitt, nochmal drücken = aus) bzw. **Alle Abschnitte testen**: an den echten
-  LEDs leuchten genau die eingetragenen Pixel, auch vor dem Speichern – Pixel „von“ weiß, der Rest in der Farbe
-  des Abschnitts. Ändert man die Zahlen, während es leuchtet, folgt das Licht. Die 3D-Ansicht („Zuordnung“) zeigt
-  dasselbe an der Stelle, an der das Modell die Pixel vermutet. **Pixel suchen**: eine Nummer leuchtet weiß (davor
-  rot, danach grün), auch wenn sie keinem Abschnitt gehört.
+- **Testen** (je Abschnitt), **Ring testen** (alle Abschnitte eines Rings) und **Alle Abschnitte testen**: an den
+  echten LEDs leuchten genau die eingetragenen Pixel, auch vor dem Speichern – Pixel „Start“ weiß, der Rest in der
+  Farbe des Abschnitts; nochmal drücken = aus, geänderte Zahlen werden sofort übernommen. Die 3D-Ansicht
+  („Zuordnung“) zeigt dasselbe an der Stelle, an der das Modell die Pixel vermutet. **Pixel suchen**: eine Nummer
+  leuchtet weiß (davor rot, danach grün), auch wenn sie ausgeklammert ist.
+- Vorgabe ohne Einstellung: Pixel pro Streifen (80,80,82,82) = Pixel pro Ring, auf die Abschnitte nach Länge
+  verteilt, Reihenfolge Ring 1 → Ring 4, im Uhrzeigersinn.
 - Ältere Stände (Pixel pro Streifen + Ring je Streifen) werden beim ersten Öffnen in Bereiche je Abschnitt umgerechnet.
 
 Neue Modell-Version (z.B. V43): STEP-Datei mit denselben Teilenamen (`COB_<ring>_<abschnitt>` für die
