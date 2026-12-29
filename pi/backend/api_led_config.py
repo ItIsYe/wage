@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field, field_validator
 from common import ledlive
 from leds import effects as led_effects
 from leds import game_lights
-from leds.layout import Layout, available_models, normalize_layout, MODEL_DIR
+from leds.layout import (MAX_PIXELS, MODEL_DIR, Layout, available_models, check_segments, model_segments,
+                         segment_label, segments_from_strips)
 
 from .database import db_cursor
 
@@ -68,7 +69,8 @@ class StateChoice(BaseModel):
 
 
 class LedConfig(BaseModel):
-    pi_led_strip_sizes: str = Field(default=DEFAULT_STRIP_SIZES)
+    # Aelterer Stand (Pixel pro Streifen); nur noch Vorgabe fuer "Pixel gesamt" und die Umrechnung
+    pi_led_strip_sizes: Optional[str] = None
     # Optional: fehlt der Wert, bleibt der gespeicherte Stand unverändert.
     pi_led_brightness: Optional[int] = Field(default=None, ge=0, le=255)
     led_brightness_rainbow: int = Field(ge=0, le=255)
@@ -80,14 +82,17 @@ class LedConfig(BaseModel):
     led_brightness_games: Optional[int] = Field(default=None, ge=0, le=255)   # Spiele-Modus
     # Optional, damit ältere Seiten ohne dieses Feld weiter speichern können
     pi_led_max_current_ma: Optional[int] = Field(default=None, ge=0, le=10000)
-    # Zuordnung Streifen -> Ring im Rahmen-Modell (siehe leds/layout.py)
-    pi_led_layout: Optional[dict] = None
+    # Pixel gesamt in der Kette und Bereiche je Ring-Abschnitt (siehe leds/layout.py)
+    pi_led_total: Optional[int] = Field(default=None, ge=1, le=MAX_PIXELS)
+    pi_led_segments: Optional[dict] = None
     # Muster und Farbe je Zustand (online, offline, run, power_save)
     led_states: Optional[dict[str, StateChoice]] = None
 
     @field_validator("pi_led_strip_sizes")
     @classmethod
-    def validate_sizes(cls, value: str) -> str:
+    def validate_sizes(cls, value):
+        if value is None:
+            return value
         _parse_sizes(value)
         return value.replace(" ", "")
 
@@ -107,7 +112,7 @@ def _as_int(text, default: str) -> int:
 
 
 def _state_values() -> dict:
-    keys = LED_KEYS + STATE_KEYS + ["pi_led_layout"]
+    keys = LED_KEYS + STATE_KEYS + ["pi_led_layout", "pi_led_total", "pi_led_segments"]
     with db_cursor() as (_, cur):
         rows = cur.execute(f"SELECT key, value FROM app_state WHERE key IN ({','.join('?' * len(keys))})", keys).fetchall()
     return {r["key"]: r["value"] for r in rows}
@@ -126,35 +131,66 @@ def _states(values: dict) -> dict:
     return out
 
 
+def _saved_sizes(state: dict) -> list[int]:
+    try:
+        return _parse_sizes(state.get("pi_led_strip_sizes") or DEFAULT_STRIP_SIZES)
+    except ValueError:
+        return _parse_sizes(DEFAULT_STRIP_SIZES)
+
+
+def _saved_total(state: dict) -> int:
+    try:
+        total = int(state.get("pi_led_total", ""))
+        if 1 <= total <= MAX_PIXELS:
+            return total
+    except (TypeError, ValueError):
+        pass
+    return sum(_saved_sizes(state))
+
+
+def _saved_segments(state: dict):
+    """Gespeicherte Bereiche je Abschnitt; ohne sie die umgerechnete aeltere Zuordnung je Streifen."""
+    raw = state.get("pi_led_segments") or ""
+    return raw if raw.strip() else segments_from_strips(_saved_sizes(state), state.get("pi_led_layout", ""))
+
+
 @router.get("")
 def get_led_config():
     state = _state_values()
-    sizes_text = state.get("pi_led_strip_sizes") or DEFAULT_STRIP_SIZES
-    result = {"pi_led_strip_sizes": sizes_text}
+    result = {"pi_led_strip_sizes": state.get("pi_led_strip_sizes") or DEFAULT_STRIP_SIZES}
     for key, default in LED_DEFAULTS.items():
         if key != "pi_led_strip_sizes":
             result[key] = _as_int(state.get(key, default), default)
-    try:
-        sizes = _parse_sizes(sizes_text)
-    except ValueError:
-        sizes = _parse_sizes(DEFAULT_STRIP_SIZES)
-    result["pi_led_layout"] = normalize_layout(state.get("pi_led_layout", ""), sizes)
+    total = _saved_total(state)
+    result["pi_led_total"] = total
+    result["pi_led_segments"] = check_segments(_saved_segments(state), total)[0]
     result["led_states"] = _states(state)
     return result
 
 
 @router.post("")
 def save_led_config(cfg: LedConfig):
-    data = cfg.model_dump(exclude_none=True, exclude={"pi_led_layout", "led_states"})
+    state = _state_values()
+    total = cfg.pi_led_total or _saved_total(state)
+    segments = None
+    if cfg.pi_led_segments is not None:
+        segments, errors = check_segments(cfg.pi_led_segments, total)
+        if errors:
+            raise HTTPException(422, "; ".join(errors))
+    elif cfg.pi_led_total is not None:
+        # nur die Gesamtzahl geaendert: gespeicherte Bereiche muessen weiter hineinpassen
+        errors = check_segments(_saved_segments(state), total)[1]
+        if errors:
+            raise HTTPException(422, "; ".join(errors))
+    data = cfg.model_dump(exclude_none=True, exclude={"pi_led_segments", "led_states"})
     with db_cursor() as (_, cur):
         for key, value in data.items():
             _set(cur, key, str(value))
-        if cfg.pi_led_layout is not None:
-            layout = normalize_layout(cfg.pi_led_layout, _parse_sizes(cfg.pi_led_strip_sizes))
-            _set(cur, "pi_led_layout", json.dumps(layout, separators=(",", ":")))
-        for state, choice in (cfg.led_states or {}).items():
-            _set(cur, led_effects.effect_key(state), choice.effect)
-            _set(cur, led_effects.color_key(state), choice.color)
+        if segments is not None:
+            _set(cur, "pi_led_segments", json.dumps(segments, separators=(",", ":")))
+        for state_id, choice in (cfg.led_states or {}).items():
+            _set(cur, led_effects.effect_key(state_id), choice.effect)
+            _set(cur, led_effects.color_key(state_id), choice.color)
     return {"ok": True, "message": "LED-Konfiguration gespeichert. Wird innerhalb weniger Sekunden übernommen."}
 
 
@@ -170,39 +206,36 @@ def get_model(name: str = "v42"):
     """Rahmen-Modell (Umrisse, LED-Abschnitte) plus Liste der Muster und Zustände für die Oberfläche."""
     if name not in available_models():
         raise HTTPException(404, "Modell nicht gefunden")
-    return {"model": json.loads(_model_text(name)), "models": available_models(),
+    segments = [{**spec, "label": segment_label(spec)} for spec in model_segments(name)]
+    return {"model": json.loads(_model_text(name)), "models": available_models(), "segments": segments,
             "effects": led_effects.catalog(), "states": led_effects.states_catalog(),
             "games": GAME_PREVIEWS}
 
 
 class LayoutRequest(BaseModel):
-    pi_led_strip_sizes: str = Field(default=DEFAULT_STRIP_SIZES)
-    pi_led_layout: Optional[dict] = None
-
-    @field_validator("pi_led_strip_sizes")
-    @classmethod
-    def validate_sizes(cls, value: str) -> str:
-        _parse_sizes(value)
-        return value.replace(" ", "")
+    # fehlt ein Wert, gilt der gespeicherte Stand
+    pi_led_total: Optional[int] = Field(default=None, ge=1, le=MAX_PIXELS)
+    pi_led_segments: Optional[dict] = None
 
 
 @lru_cache(maxsize=16)
-def _layout(sizes_text: str, layout_json: str) -> Layout:
-    return Layout(_parse_sizes(sizes_text), layout_json)
+def _layout(total: int, segments_json: str) -> Layout:
+    return Layout(total, segments_json)
 
 
 def _layout_for(req: LayoutRequest) -> Layout:
-    if req.pi_led_layout is None:
-        saved = _state_values().get("pi_led_layout", "")
-        return _layout(req.pi_led_strip_sizes, saved)
-    return _layout(req.pi_led_strip_sizes, json.dumps(req.pi_led_layout, sort_keys=True))
+    state = _state_values() if req.pi_led_total is None or req.pi_led_segments is None else {}
+    total = req.pi_led_total or _saved_total(state)
+    segments = req.pi_led_segments if req.pi_led_segments is not None else _saved_segments(state)
+    return _layout(total, segments if isinstance(segments, str) else json.dumps(segments, sort_keys=True))
 
 
 @router.post("/layout")
 def layout_preview(req: LayoutRequest):
-    """Pixelpositionen für eine (noch nicht gespeicherte) Zuordnung: [x, y, z, Streifen, Pixel] je Pixel."""
+    """Pixelpositionen fuer eine (noch nicht gespeicherte) Zuordnung: [x, y, z, Abschnitt, Pixel] je Pixel.
+    Fehler (Ueberschneidung, ausserhalb der Kette) kommen als Liste mit, die Vorschau laeuft trotzdem."""
     lay = _layout_for(req)
-    return {"config": lay.config, "pixels": lay.pixels_json()}
+    return {"config": lay.config, "errors": lay.errors, "free": lay.free, "pixels": lay.pixels_json()}
 
 
 # Spiele-Lichter zur Vorschau: Lichtzustand relativ zum Vorschau-Start (wie games/lights.py sie setzt)
@@ -231,7 +264,7 @@ def _game_light(game: str, t0: float) -> dict:
 class PreviewRequest(LayoutRequest):
     effect: Optional[str] = None
     color: str = "#ffffff"
-    test_strip: Optional[int] = None       # Testlicht-Muster statt Effekt (-1 = alle Streifen)
+    test: Optional[dict] = None            # Testlicht-Muster statt Effekt ({"segment": i} oder {"pixel": n})
     game: Optional[str] = None             # Spiele-Licht statt Effekt
     t0: float = 0.0
     frames: int = Field(default=10, ge=1, le=30)
@@ -247,8 +280,8 @@ def effect_preview(req: PreviewRequest):
     light = _game_light(req.game, req.t0) if req.game else None
     for i in range(req.frames):
         t = req.t0 + i / req.fps
-        if req.test_strip is not None:
-            colors = led_effects.test_frame(lay, req.test_strip)
+        if req.test is not None:
+            colors = led_effects.test_frame(lay, _test_spec(req.test.get("segment", -1), req.test.get("pixel")))
         elif light is not None:
             colors = game_lights.strip_frame(light, lay.sizes, t, light.get("at"), lay)
         else:
@@ -270,16 +303,25 @@ def live_frame():
             "status": data.get("status", ""), "age": round(time.time() - float(data.get("at", 0)), 2)}
 
 
+def _test_spec(segment, pixel) -> dict:
+    try:
+        return {"pixel": int(pixel)} if pixel is not None else {"segment": int(segment)}
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Testlicht: Abschnitt bzw. Pixel als Zahl angeben")
+
+
 class TestRequest(BaseModel):
-    strip: int = Field(default=-1, ge=-1, le=63)
+    segment: int = Field(default=-1, ge=-1, le=63)                 # -1 = alle Abschnitte
+    pixel: Optional[int] = Field(default=None, ge=1, le=MAX_PIXELS)  # Pixel suchen (1 = erstes Pixel)
     seconds: int = Field(default=30, ge=1, le=led_effects.TEST_MAX_SECONDS)
 
 
 @router.post("/test")
 def start_test(req: TestRequest):
-    """Testlicht: erstes Pixel weiß, danach Verlauf in Laufrichtung (strip -1 = alle Streifen farbig)."""
+    """Testlicht: Abschnitt (Pixel "von" weiß, Verlauf in Laufrichtung), alle Abschnitte farbig oder ein Pixel suchen."""
+    spec = _test_spec(req.segment, req.pixel)
     with db_cursor() as (_, cur):
-        _set(cur, "led_test", json.dumps({"strip": req.strip, "until": time.time() + req.seconds}))
+        _set(cur, "led_test", json.dumps({**spec, "until": time.time() + req.seconds}))
     return {"ok": True, "message": "Testlicht an"}
 
 

@@ -21,8 +21,9 @@ DEFAULTS = {
     # Höchster geschätzter LED-Strom in mA (0 = keine Begrenzung). Schützt den Pi vor Unterspannung,
     # wenn Pi und LEDs an derselben Stromquelle hängen.
     "pi_led_max_current_ma": "1200",
-    # Zuordnung Streifen -> Ring im Rahmen-Modell (pi_led_layout) und Muster/Farbe je Zustand
-    # (led_effect_*, led_color_*) haben ihre Vorgaben in leds/layout.py bzw. leds/effects.py.
+    # Pixel gesamt (pi_led_total, ohne Wert Summe von pi_led_strip_sizes), Pixelbereiche je Ring-Abschnitt
+    # (pi_led_segments; ohne Wert umgerechnet aus der aelteren Zuordnung je Streifen pi_led_layout) und
+    # Muster/Farbe je Zustand (led_effect_*, led_color_*): Vorgaben in leds/layout.py bzw. leds/effects.py.
     "pi_oled_rotation": "0",
     "pi_oled_driver": "ssd1306",  # ssd1306 oder sh1106 (lässt sich nicht automatisch erkennen)
     "power_save_after_minutes": "1",

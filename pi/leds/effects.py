@@ -195,8 +195,9 @@ def state_choice(values: dict, state: str) -> tuple[str, tuple]:
 
 
 def render(effect: str, layout, t: float, color=(255, 255, 255)) -> list[tuple]:
+    """Farben aller Pixel; Pixel ohne Abschnitt bleiben dunkel."""
     fn = EFFECTS.get(effect, EFFECTS["rainbow"])[3]
-    return fn(layout, t, tuple(color))
+    return layout.apply_mask(fn(layout, t, tuple(color)))
 
 
 def catalog() -> list[dict]:
@@ -208,33 +209,46 @@ def states_catalog() -> list[dict]:
              "brightness_key": v["brightness_key"]} for k, v in STATES.items()]
 
 
-# --- Testlicht (Zuordnung der Streifen pruefen) -------------------------------------------------------
+# --- Testlicht (Zuordnung der Abschnitte pruefen) -----------------------------------------------------
 
 TEST_COLORS = ((255, 0, 0), (0, 220, 0), (0, 80, 255), (255, 200, 0),
                (255, 0, 200), (0, 220, 220), (255, 110, 0), (180, 180, 180))
 TEST_MAX_SECONDS = 120
+FINDER_SPAN = 4      # Pixel suchen: so viele Nachbarn davor (rot) und danach (gruen)
 
 
-def test_frame(layout, strip: int) -> list[tuple]:
-    """Testlicht: erstes Pixel weiss, danach Farbverlauf, der zum Streifenende dunkler wird (zeigt die
-    Laufrichtung). strip >= 0: nur dieser Streifen (gruen -> blau); strip < 0: alle Streifen, jeder in
-    seiner Farbe."""
-    out = []
-    for i in range(layout.n):
-        s, k, f = layout.strip[i], layout.k[i], layout.f[i]
-        if strip >= 0 and s != strip:
-            out.append((0, 0, 0))
-        elif k == 0:
-            out.append((255, 255, 255))
-        elif strip >= 0:
-            out.append(scale((0, int(255 * (1 - f)), int(255 * f)), 1 - 0.75 * f))
+def test_frame(layout, test: dict) -> list[tuple]:
+    """Testlicht an den echten LEDs (zeigt bewusst auch Pixel ohne Abschnitt).
+
+    {"segment": i}   nur dieser Abschnitt: Pixel "von" weiss, danach Verlauf gruen -> blau, der dunkler wird
+    {"segment": -1}  alle Abschnitte, jeder in seiner Farbe (Pixel "von" weiss, Verlauf zum Ende dunkler)
+    {"pixel": n}     Pixel suchen: Nummer n (1 = erstes) hell weiss, die Nachbarn davor rot, danach gruen"""
+    n = layout.n
+    out = [(0, 0, 0)] * n
+    if "pixel" in test:
+        p = int(test["pixel"]) - 1
+        for d in range(-FINDER_SPAN, FINDER_SPAN + 1):
+            i = p + d
+            if 0 <= i < n:
+                level = 1 - abs(d) / (FINDER_SPAN + 1)
+                out[i] = (255, 255, 255) if d == 0 else scale((255, 0, 0) if d < 0 else (0, 255, 0), 0.6 * level)
+        return out
+    which = int(test.get("segment", -1))
+    for i in range(n):
+        s, k, f = layout.seg[i], layout.k[i], layout.f[i]
+        if s < 0 or (which >= 0 and s != which):
+            continue
+        if k == 0:
+            out[i] = (255, 255, 255)
+        elif which >= 0:
+            out[i] = scale((0, int(255 * (1 - f)), int(255 * f)), 1 - 0.75 * f)
         else:
-            out.append(scale(TEST_COLORS[s % len(TEST_COLORS)], 1 - 0.8 * f))
+            out[i] = scale(TEST_COLORS[s % len(TEST_COLORS)], 1 - 0.8 * f)
     return out
 
 
 def active_test(values: dict, now: float):
-    """Laufendes Testlicht aus app_state "led_test" ({"strip": i, "until": epoch}) oder None."""
+    """Laufendes Testlicht aus app_state "led_test" ({"segment": i} oder {"pixel": n}, dazu "until") oder None."""
     import json
     try:
         test = json.loads(values.get("led_test") or "null")
@@ -243,9 +257,13 @@ def active_test(values: dict, now: float):
     if not isinstance(test, dict):
         return None
     try:
-        until, strip = float(test.get("until", 0)), int(test.get("strip", -1))
+        until = float(test.get("until", 0))
+        if "pixel" in test:
+            out = {"pixel": int(test["pixel"])}
+        else:
+            out = {"segment": int(test.get("segment", -1))}
     except (TypeError, ValueError):
         return None
     if now >= until or until - now > TEST_MAX_SECONDS + 5:
         return None
-    return strip
+    return out

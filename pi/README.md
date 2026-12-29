@@ -101,12 +101,12 @@ pi/
 | GET/POST | `/api/v1/config/network` | Netzwerk-Konfiguration |
 | GET | `/api/v1/config/network/scan` | WLAN-Scan |
 | POST | `/api/v1/config/network/apply` | Netzwerk anwenden |
-| GET/POST | `/api/v1/config/leds` | LED-Streifengrößen, Helligkeiten, Zuordnung Streifen → Ring (`pi_led_layout`), Muster je Zustand (`led_states`) |
-| GET | `/api/v1/config/leds/model` | Rahmen-Modell (Umrisse, LED-Abschnitte) und Liste der Muster |
-| POST | `/api/v1/config/leds/layout` | Pixelpositionen für eine (noch nicht gespeicherte) Zuordnung |
+| GET/POST | `/api/v1/config/leds` | Pixel gesamt (`pi_led_total`), Pixelbereiche je Ring-Abschnitt (`pi_led_segments`), Helligkeiten, Muster je Zustand (`led_states`) |
+| GET | `/api/v1/config/leds/model` | Rahmen-Modell (Umrisse, LED-Abschnitte), Liste der Abschnitte und Muster |
+| POST | `/api/v1/config/leds/layout` | Pixelpositionen und Fehler für eine (noch nicht gespeicherte) Zuordnung |
 | POST | `/api/v1/config/leds/preview` | Vorschau-Bilder eines Musters, Spiele-Lichts oder Testlichts |
 | GET | `/api/v1/config/leds/live` | Was die LEDs gerade zeigen (vom LED-Dienst) |
-| POST/DELETE | `/api/v1/config/leds/test` | Testlicht an den echten LEDs (Streifen oder alle) an/aus |
+| POST/DELETE | `/api/v1/config/leds/test` | Testlicht an den echten LEDs (Abschnitt, alle Abschnitte oder ein Pixel suchen) an/aus |
 | GET/POST | `/api/v1/config/hardware` | OLED-Drehung und -Typ, Energiesparmodus, Auto-Shutdown |
 | GET/POST | `/api/v1/system/debug-mode` | Debug-Modus |
 | POST | `/api/v1/system/shutdown` | Pi herunterfahren |
@@ -292,11 +292,16 @@ LED-Ringe hintereinander, Ringe 2 und 3 mit Lücken). Unter **Konfiguration → 
 
 - **3D-Ansicht** (ziehen = drehen, Mausrad/zwei Finger = zoomen): *Live* zeigt, was die LEDs gerade zeigen,
   *Vorschau* ein gewähltes Muster oder Spiele-Licht, *Zuordnung* das Testlicht-Muster.
-- **Zuordnung je Streifen** (Reihenfolge der Kette): Ring, Startpunkt (Anteil des Umlaufs; 0 % = rechts Mitte)
-  und Richtung (von vorne gesehen). Ein Klick auf einen Ring im Modell setzt dort den Startpunkt des gewählten
-  Streifens. Die Pixel verteilen sich gleichmäßig über die beleuchtete Strecke des Rings, Lücken werden übersprungen.
-- **Testlicht** je Streifen oder für alle: an den echten LEDs leuchtet das erste Pixel weiß, danach wird der
-  Streifen in Laufrichtung dunkler. Stimmt das mit der Ansicht überein, passt die Zuordnung.
+- **Pixel gesamt** (ganze Kette) und **Pixel je Ring-Abschnitt**: für jeden Abschnitt (Ring 1, Ring 2
+  Abschnitt 1–3, Ring 3 Abschnitt 1–3, Ring 4; Nummern wie im CAD `COB_<ring>_<abschnitt>`) die Pixel „von – bis“,
+  durchgehend über die ganze Kette gezählt (1 = erstes Pixel am Pi). Dazu die Richtung (Knopf; von vorne gesehen)
+  und bei den ganzen Ringen der Startpunkt (Anteil des Umlaufs, 0 % = rechts Mitte). Pixel ohne Abschnitt bleiben
+  aus; Überschneidungen oder Nummern außerhalb der Kette werden angezeigt und nicht gespeichert.
+- Ein Klick auf einen Abschnitt im Modell wählt ihn aus, beim ganzen Ring setzt ein zweiter Klick dort den Startpunkt.
+- **Testlicht** je Abschnitt oder für alle: an den echten LEDs leuchtet Pixel „von“ weiß, danach wird der
+  Abschnitt in Laufrichtung dunkler. **Pixel suchen**: eine Nummer leuchtet weiß (davor rot, danach grün), auch
+  wenn sie keinem Abschnitt gehört.
+- Ältere Stände (Pixel pro Streifen + Ring je Streifen) werden beim ersten Öffnen in Bereiche je Abschnitt umgerechnet.
 
 Neue Modell-Version (z.B. V43): STEP-Datei mit denselben Teilenamen (`COB_<ring>_<abschnitt>` für die
 LED-Hüllräume, `*_Front`, `*_Heck`) auf einem Entwicklungsrechner umrechnen und als JSON einchecken:
