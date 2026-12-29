@@ -32,6 +32,7 @@
     <div id="led3d-status" class="led3d-status"></div>
   </div>
   <div id="led3d-legend" class="led3d-legend"></div>
+  <div id="limit-note" class="limit-note" hidden></div>
   <p class="hint">Ziehen dreht das Modell, Mausrad oder zwei Finger zoomen. Ein Klick auf einen Abschnitt wählt ihn aus; beim ganzen Ring setzt ein zweiter Klick dort den Startpunkt.</p>
 </div>
 
@@ -68,6 +69,7 @@
 
 <div class="card">
   <h3>Muster je Zustand</h3>
+  <div id="state-active" class="state-active"></div>
   <div id="state-rows" class="state-rows"></div>
   <div class="state-row">
     <div class="state-name"><b>🎮 Spiele-Modus</b><small>Die Spiele wählen ihr Licht selbst</small></div>
@@ -92,12 +94,12 @@
     <span id="led-global-val" class="slider-val">32</span>
   </div>
   <div class="slider-row">
-    <label for="led-boot">⚪ Boot <small>— Hochfahren</small></label>
+    <label for="led-boot">⚪ Boot <small>— Hochdimmen beim Start der LEDs (wirkt beim nächsten Start)</small></label>
     <input type="range" id="led-boot" min="0" max="255" value="40" oninput="byId('led-boot-val').textContent=this.value">
     <span id="led-boot-val" class="slider-val">40</span>
   </div>
   <div class="slider-row">
-    <label for="led-error">🔴 Fehler <small>— Datenbank nicht lesbar</small></label>
+    <label for="led-error">🔴 Fehler <small>— nur sichtbar, wenn die Datenbank nicht lesbar ist</small></label>
     <input type="range" id="led-error" min="0" max="255" value="100" oninput="byId('led-error-val').textContent=this.value">
     <span id="led-error-val" class="slider-val">100</span>
   </div>
@@ -109,12 +111,19 @@
     <label for="pi-led-max-current">Max. LED-Strom (mA) <small>— 0 = aus</small></label>
     <input type="number" id="pi-led-max-current" min="0" max="10000" step="100" value="1200">
     <small>Die LEDs werden automatisch gedimmt, wenn das Muster mehr Strom bräuchte. Verhindert, dass der Pi
-    durch Unterspannung neu startet. Startet der Pi trotzdem neu, Wert verringern.</small>
+    durch Unterspannung neu startet. Startet der Pi trotzdem neu, Wert verringern. Solange die Begrenzung greift,
+    bringen höhere Helligkeits-Regler kein zusätzliches Licht.</small>
   </div>
+  <div id="limit-note-2" class="limit-note" hidden></div>
   <div class="toolbar" style="margin-top:20px">
     <button type="button" onclick="saveLedConfig()">Speichern</button>
     <button type="button" onclick="window.location.href='/config'" class="btn-secondary">← Zurück</button>
   </div>
 </div>
-<script defer src="/static/led-config.js?v=5"></script>
+<div id="save-bar" class="save-bar" hidden>
+  <span>Ungespeicherte Änderungen – die LEDs zeigen sie erst nach dem Speichern dauerhaft.</span>
+  <button type="button" id="btn-save-bar">Speichern</button>
+  <button type="button" class="btn-secondary" id="btn-discard">Verwerfen</button>
+</div>
+<script defer src="/static/led-config.js?v=6"></script>
 {% endblock %}

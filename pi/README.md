@@ -281,6 +281,11 @@ Muster zur Auswahl: Regenbogen, Regenbogen-Tiefe (vorne → hinten), Atmen, Daue
 Rundlauf (drei kreisende Punkte, Ring für Ring versetzt), Füllstand (unten → oben), Scanner (links ↔ rechts),
 Sternenhimmel, Aus. Muster mit Farbe nehmen die Farbe des Zustands.
 
+Die Seite zeigt, welcher Zustand gerade an den LEDs läuft (Zeile „aktiv“) – Änderungen an anderen Zeilen sieht
+man am Rahmen nur über „▶ Vorschau“ oder wenn der Zustand eintritt. Drosselt die Strombegrenzung gerade die
+Helligkeit, steht das mit Soll- und Ist-Wert dabei (höhere Regler bringen dann erst mit höherem Grenzwert mehr
+Licht). Ungespeicherte Änderungen zeigt eine Leiste am unteren Rand (Speichern / Verwerfen).
+
 Helligkeiten je Zustand:
 - **Waage online, Nach einem Lauf, Boot, Spiele:** legen die Helligkeit des Streifens (0–255) direkt fest.
 - **Waage offline, Power-Save, Fehler:** dimmen die Farben, wirken zusätzlich zur globalen Helligkeit.

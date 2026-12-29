@@ -494,7 +494,8 @@ if __name__ == "__main__":
                     # Live-Bild fuer die Oberflaeche, nur solange jemand zuschaut
                     if now - last_live_write >= ledlive.WRITE_EVERY_SECONDS and ledlive.live_requested(now):
                         last_live_write = now
-                        ledlive.write_frame(sent, _applied_brightness or 0, status_shown or status)
+                        limit = strip.limit_info() if hasattr(strip, "limit_info") else None
+                        ledlive.write_frame(sent, _applied_brightness or 0, status_shown or status, limit)
                 except Exception as exc:
                     set_state("led_status", f"degraded:{type(exc).__name__}")
                     release_strip(strip)

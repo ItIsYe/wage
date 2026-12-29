@@ -429,3 +429,12 @@ pre { white-space: pre-wrap; word-wrap: break-word; background: var(--bg-card2);
 .seg-table button.ring-test.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .led3d-real { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-muted); margin: 0 auto 0 8px; cursor: pointer; }
 .led3d-real input { width: 18px; height: 18px; min-height: 0; }
+.limit-note { margin-top: 10px; padding: 8px 12px; border-radius: var(--radius-sm); background: rgba(217,119,6,.12); border: 1px solid rgba(217,119,6,.45); color: var(--warn); font-size: 0.85rem; }
+.limit-note[hidden] { display: none; }
+.state-active { margin-bottom: 8px; font-size: 0.85rem; color: var(--text-muted); }
+.state-row.active { box-shadow: inset 3px 0 0 var(--ok); background: rgba(22,163,74,.06); }
+.state-row.active .state-name b::after { content: "aktiv"; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--ok); color: #fff; font-size: 0.7rem; vertical-align: 1px; }
+.save-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 20px; background: var(--bg-card); border-top: 2px solid var(--accent); box-shadow: 0 -6px 20px rgba(0,0,0,.4); }
+.save-bar span { flex: 1 1 260px; font-size: 0.9rem; }
+.save-bar[hidden] { display: none; }
+body:has(.save-bar:not([hidden])) main { padding-bottom: 90px; }
