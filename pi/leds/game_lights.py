@@ -253,7 +253,7 @@ def strip_frame(light: dict | None, sizes: list[int], now: float, flash_started:
     """Wie frame(), aber der Countdown-Balken laeuft auf jedem Streifen fuer sich (alle gleich lang).
     Mit Layout entscheidet frame() raeumlich."""
     if layout is not None and layout.n == sum(sizes):
-        return frame(light, sum(sizes), now, flash_started, layout)
+        return layout.apply_mask(frame(light, sum(sizes), now, flash_started, layout))
     if (light or {}).get("effect") == "countdown" and len(sizes) > 1:
         out: list[tuple] = []
         for size in sizes:

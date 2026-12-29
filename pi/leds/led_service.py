@@ -40,7 +40,7 @@ def _get_hw_config() -> dict:
             rows = c.execute(
                 "SELECT key, value FROM app_state WHERE key IN "
                 "('pi_led_brightness','pi_led_strip_sizes','power_save_after_minutes','last_run_received_at','last_activity_at','led_brightness_rainbow','led_brightness_pulse_offline','led_brightness_wave','led_brightness_power_save','led_brightness_boot','led_brightness_error','led_brightness_games','pi_led_max_current_ma',"
-                "'pi_mode','pi_mode_boot','pi_mode_since','games_light','pi_led_layout','led_test',"
+                "'pi_mode','pi_mode_boot','pi_mode_since','games_light','pi_led_layout','led_test','pi_led_total','pi_led_segments',"
                 "'led_effect_online','led_effect_offline','led_effect_run','led_effect_power_save',"
                 "'led_color_online','led_color_offline','led_color_run','led_color_power_save')"
             ).fetchall()
@@ -58,7 +58,8 @@ DEFAULT_STRIP_SIZES = [80, 80, 82, 82]
 
 
 def _get_strip_config() -> list[int]:
-    """Pixel pro Streifen, kommagetrennt in der Reihenfolge der Kette (z.B. "80,80,82,82")."""
+    """Pixel pro Streifen (aelterer Stand, z.B. "80,80,82,82"): Vorgabe fuer "Pixel gesamt" und fuer die
+    Umrechnung einer aelteren Zuordnung je Streifen, solange keine Bereiche je Abschnitt gespeichert sind."""
     sizes_str = _get_hw_config().get("pi_led_strip_sizes", "")
     try:
         sizes = [max(1, int(x.strip())) for x in sizes_str.split(",") if x.strip()]
@@ -68,20 +69,28 @@ def _get_strip_config() -> list[int]:
 
 
 def _get_led_count() -> int:
+    """Pixel gesamt in der Kette ("pi_led_total"; ohne Wert die Summe der aelteren Streifengroessen)."""
+    try:
+        total = int(_get_hw_config().get("pi_led_total", ""))
+        if 1 <= total <= 2000:
+            return total
+    except (TypeError, ValueError):
+        pass
     return sum(_get_strip_config())
 
 
-_layout_cache: tuple | None = None   # ((Streifen, Zuordnung als Text), Layout)
+_layout_cache: tuple | None = None   # (Konfiguration als Schluessel, Layout)
 
 
 def _get_layout():
-    """Pixelpositionen aus dem Rahmen-Modell (layout.py); neu berechnet nur bei geaenderter Konfiguration."""
+    """Pixelpositionen aus dem Rahmen-Modell (layout.py); neu berechnet nur bei geaenderter Konfiguration.
+    Ohne gespeicherte Bereiche gilt die Vorgabe bzw. die umgerechnete aeltere Zuordnung je Streifen."""
     global _layout_cache
-    from layout import Layout
-    sizes = _get_strip_config()
-    key = (tuple(sizes), _get_hw_config().get("pi_led_layout", ""))
+    from layout import Layout, initial_segments
+    hw = _get_hw_config()
+    key = (_get_led_count(), hw.get("pi_led_segments", ""), tuple(_get_strip_config()), hw.get("pi_led_layout", ""))
     if _layout_cache is None or _layout_cache[0] != key:
-        _layout_cache = (key, Layout(sizes, key[1]))
+        _layout_cache = (key, Layout(key[0], initial_segments(list(key[2]), key[1], key[3])))
     return _layout_cache[1]
 
 
@@ -225,14 +234,16 @@ def release_strip(strip) -> None:
 DB_ERROR_RED_AFTER = 5
 
 
-def boot_sequence(strip, Color):
-    """Langsames Hochdimmen beim Start: 0 -> volle Helligkeit in 2 Sekunden."""
+def boot_sequence(strip, Color, layout=None):
+    """Langsames Hochdimmen beim Start: 0 -> volle Helligkeit in 2 Sekunden (Pixel ohne Abschnitt bleiben aus)."""
     apply_brightness(strip, _get_led_brightness_for("led_brightness_boot", 40))
     steps = 20
+    n = strip.numPixels()
+    on = [layout is None or (j < layout.n and layout.mapped[j]) for j in range(n)]
     for i in range(steps + 1):
-        brightness = int(255 * i / steps)
-        for j in range(strip.numPixels()):
-            strip.setPixelColor(j, Color(brightness // 3, brightness // 3, brightness // 3))
+        v = int(255 * i / steps) // 3
+        for j in range(n):
+            strip.setPixelColor(j, Color(v, v, v) if on[j] else Color(0, 0, 0))
         strip.show()
         time.sleep(2.0 / steps)
 
@@ -325,7 +336,7 @@ if __name__ == "__main__":
                 try:
                     strip, Color = make_strip()
                     last_led_count = _get_led_count()
-                    boot_sequence(strip, Color)
+                    boot_sequence(strip, Color, _get_layout())
                     set_state("led_status", "starting:white")
                 except Exception as exc:
                     set_state("led_status", f"degraded:{type(exc).__name__}")
@@ -390,11 +401,11 @@ if __name__ == "__main__":
                     layout = _get_layout()
                     power_save = _is_power_save()
                     status_shown = None
-                    test_strip = effects.active_test(_get_hw_config(), now)
-                    if test_strip is not None:
+                    test = effects.active_test(_get_hw_config(), now)
+                    if test is not None:
                         # Testlicht aus der LED-Konfiguration: zeigt Anfang und Laufrichtung der Streifen
                         apply_brightness(strip, max(40, _get_led_brightness()))
-                        sent = show_frame(strip, Color, effects.test_frame(layout, test_strip))
+                        sent = show_frame(strip, Color, effects.test_frame(layout, test))
                         status_shown = "test"
                     elif now < blink_until:
                         colors, bright, cscale = state_frame("run", layout, now - run_started)
@@ -407,11 +418,11 @@ if __name__ == "__main__":
                         set_state("led_status", "power_save")
                     elif status == "error:red":
                         apply_brightness(strip, _get_led_brightness())
-                        sent = show_frame(strip, Color, [(_get_led_brightness_for("led_brightness_error", 100), 0, 0)] * total)
+                        red = (_get_led_brightness_for("led_brightness_error", 100), 0, 0)
+                        sent = show_frame(strip, Color, layout.apply_mask([red] * total))
                     elif (game_light := _games_light()) is not None:
                         apply_brightness(strip, _get_led_brightness_for("led_brightness_games", 90))
-                        sizes = _get_strip_config()
-                        sent = show_frame(strip, Color, game_light_state.frame(game_light, sizes, now, layout)[:total])
+                        sent = show_frame(strip, Color, game_light_state.frame(game_light, layout.sizes, now, layout)[:total])
                         status_shown = f"games:{game_light.get('effect', 'lobby')}"
                     else:
                         colors, bright, cscale = state_frame("online" if online else "offline", layout, now)

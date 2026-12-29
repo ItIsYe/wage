@@ -29,28 +29,38 @@
     <div id="led3d-status" class="led3d-status"></div>
   </div>
   <div id="led3d-legend" class="led3d-legend"></div>
-  <p class="hint">Ziehen dreht das Modell, Mausrad oder zwei Finger zoomen. Ein Klick auf einen LED-Ring setzt dort den Startpunkt des gewählten Streifens.</p>
+  <p class="hint">Ziehen dreht das Modell, Mausrad oder zwei Finger zoomen. Ein Klick auf einen Abschnitt wählt ihn aus; beim ganzen Ring setzt ein zweiter Klick dort den Startpunkt.</p>
 </div>
 
 <div class="card">
-  <h3>Streifen und Zuordnung</h3>
-  <div class="form-group">
-    <label for="pi-led-strip-sizes">Pixel pro Streifen (kommagetrennt, in der Reihenfolge der Kette)</label>
-    <input type="text" id="pi-led-strip-sizes" value="80,80,82,82">
+  <h3>Pixel je Ring-Abschnitt</h3>
+  <div class="seg-top">
+    <div class="form-group">
+      <label for="find-pixel">Pixel suchen</label>
+      <div class="find-row">
+        <input type="number" id="find-pixel" min="1" max="2000" placeholder="Nr.">
+        <button type="button" class="btn-secondary" id="btn-find-pixel">Anzeigen</button>
+      </div>
+    </div>
   </div>
   <div class="strip-table-wrap">
-    <table class="strip-table">
-      <thead><tr><th>Streifen</th><th>Ring</th><th>Startpunkt</th><th>Richtung</th><th></th></tr></thead>
-      <tbody id="strip-rows"></tbody>
+    <table class="strip-table seg-table">
+      <thead><tr><th>Ring / Abschnitt</th><th>Start</th><th>Ende</th><th>Startpunkt</th><th>Richtung</th><th></th></tr></thead>
+      <tbody id="seg-rows"></tbody>
     </table>
   </div>
+  <div id="seg-summary" class="hint"></div>
+  <div id="seg-errors" class="seg-errors" hidden></div>
   <div class="toolbar" style="margin-top:12px">
-    <button type="button" class="btn-secondary" id="btn-test-all">Alle Streifen testen</button>
+    <button type="button" class="btn-secondary" id="btn-test-all">Alle Abschnitte testen</button>
     <button type="button" class="btn-secondary" id="btn-test-stop" disabled>Testlicht aus</button>
     <span id="test-info" class="hint" style="margin:0"></span>
   </div>
-  <p class="hint">Testlicht: Das erste Pixel eines Streifens leuchtet weiß, danach wird der Streifen in Laufrichtung dunkler.
-    Vergleiche die echten LEDs mit der Ansicht oben („Zuordnung“) und stelle Ring, Startpunkt und Richtung so ein, dass beide gleich aussehen.</p>
+  <p class="hint">Für jeden Ring bzw. Abschnitt die erste und letzte Pixelnummer eintragen, durchgehend über die ganze Kette gezählt (1 = erstes Pixel am Pi).
+    Angesteuert werden nur die Pixel zwischen Start und Ende; alles dazwischen bleibt aus (zum Ausklammern einfach den nächsten Start später setzen).
+    Ein leerer Start schlägt das vorige Ende + 1 vor und wird übernommen, sobald du dort ein Ende einträgst. „Pixel gesamt“ ergibt sich aus dem höchsten Ende.
+    „Testen“ lässt genau die eingetragenen Pixel an den echten LEDs leuchten (auch vor dem Speichern): Pixel „Start“ weiß, der Rest in der Farbe des Abschnitts.
+    Die Ansicht oben („Zuordnung“) zeigt dasselbe – sitzt das weiße Pixel an derselben Stelle, stimmen Bereich und Richtung.</p>
 </div>
 
 <div class="card">
@@ -103,5 +113,5 @@
     <button type="button" onclick="window.location.href='/config'" class="btn-secondary">← Zurück</button>
   </div>
 </div>
-<script defer src="/static/led-config.js?v=1"></script>
+<script defer src="/static/led-config.js?v=4"></script>
 {% endblock %}

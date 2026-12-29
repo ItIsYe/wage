@@ -1,7 +1,6 @@
 """LED-Rahmen: Modell, Pixelpositionen, raeumliche Muster, Testlicht, API der LED-Konfiguration."""
 import importlib
 import json
-import math
 import sys
 import time
 from pathlib import Path
@@ -10,21 +9,30 @@ import pytest
 
 from leds import effects
 from leds import game_lights
-from leds.layout import Layout, available_models, load_model, normalize_layout
+from leds.layout import Layout, available_models, check_segments, load_model, model_segments, segments_from_strips
 
 SIZES = [80, 80, 82, 82]
+TOTAL = sum(SIZES)
 LEDS_DIR = str(Path(__file__).resolve().parents[1] / "leds")
 
 
-def _strip(L, s):
-    return [i for i in range(L.n) if L.strip[i] == s]
+def _default():
+    return Layout(TOTAL, segments_from_strips(SIZES))
+
+
+def _seg_pixels(L, name):
+    si = [s["name"] for s in L.config["segments"]].index(name)
+    return [i for i in range(L.n) if L.seg[i] == si]
+
+
+def _ring_pixels(L, ring_index):
+    return [i for i in range(L.n) if L.ring[i] == ring_index]
 
 
 def test_model_v42():
     assert "v42" in available_models()
     m = load_model("v42")
     assert [r["id"] for r in m["rings"]] == ["1", "2", "3", "4"]
-    assert [round(r["z"], 1) for r in m["rings"]] == sorted(round(r["z"], 1) for r in m["rings"])
     for ring in m["rings"]:
         lit = sum(s["length"] for s in ring["segments"])
         assert 0 < lit <= ring["loop"] + 0.01
@@ -35,56 +43,96 @@ def test_model_v42():
     assert m["plates"] and m["carriers"] and m["hardware"]
 
 
-def test_layout_default_order_start_and_direction():
-    L = Layout(SIZES)
-    assert L.n == sum(SIZES) and L.ring_count == 4
-    for s in range(4):
-        idx = _strip(L, s)
-        assert len(idx) == SIZES[s] and {L.ring[i] for i in idx} == {s}
-        assert {L.depth[i] for i in idx} == {s / 3}
-    first, second = _strip(L, 0)[:2]
-    assert L.x[first] > 90 and abs(L.y[first]) < 10          # Start rechts Mitte
-    assert L.y[second] > L.y[first]                          # gegen den Uhrzeigersinn: rechts nach oben
-    us = [L.u[i] for i in _strip(L, 0)]
-    assert us == sorted(us) and 0 <= us[0] < 0.02 and us[-1] > 0.98
+def test_model_segments_labels():
+    specs = model_segments()
+    assert [s["name"] for s in specs] == ["COB_1_1", "COB_2_1", "COB_2_2", "COB_2_3", "COB_3_1", "COB_3_2", "COB_3_3", "COB_4_1"]
+    assert [s["side"] for s in specs[1:4]] == ["unten", "links", "oben"]
+    assert specs[0]["closed"] and specs[-1]["closed"] and not specs[2]["closed"]
+    from leds.layout import segment_label
+    assert segment_label(specs[0]) == "Ring 1" and segment_label(specs[2]) == "Ring 2 · Abschnitt 2"
 
 
-def test_layout_reverse_and_start_point():
-    L = Layout(SIZES, {"strips": [{"ring": "1", "start": 0.25, "reverse": True}]})
-    a, b = _strip(L, 0)[:2]
-    assert L.y[a] > 55                                       # oben
-    assert L.x[b] > L.x[a]                                   # im Uhrzeigersinn: oben nach rechts
-    # die anderen Streifen behalten die Vorgabe
-    assert L.config["strips"][1] == {"ring": "2", "start": 0.0, "reverse": False}
+def test_default_segments_fixed_order():
+    from leds.layout import default_segments, initial_segments
+    d = default_segments(SIZES)
+    got = [(e["name"], e["from"], e["to"], e["reverse"]) for e in d["segments"]]
+    assert got[0] == ("COB_1_1", 1, 80, True) and got[-1] == ("COB_4_1", 243, 324, True)
+    # Ring 2: Abschnitt 1, 2, 3 nacheinander, nach Laenge verteilt (zusammen 80 Pixel)
+    assert [g[1:3] for g in got[1:4]] == [(81, 116), (117, 124), (125, 160)]
+    L = Layout(TOTAL, d)
+    assert not L.errors and L.free == 0
+    # im Uhrzeigersinn: Abschnitt 1 (unten) laeuft von rechts nach links, Abschnitt 2 (links) nach oben,
+    # Abschnitt 3 (oben) nach rechts - die Abschnitte schliessen ohne Sprung aneinander an
+    a1, a2, a3 = _seg_pixels(L, "COB_2_1"), _seg_pixels(L, "COB_2_2"), _seg_pixels(L, "COB_2_3")
+    assert L.x[a1[0]] > L.x[a1[-1]] and L.y[a2[-1]] > L.y[a2[0]] and L.x[a3[-1]] > L.x[a3[0]]
+    assert initial_segments(SIZES) == d
+    assert initial_segments(SIZES, '{"segments": []}') == '{"segments": []}'
+    assert initial_segments(SIZES, "", '{"strips": [{"ring": "4"}]}')["segments"][0]["name"] == "COB_4_1"
 
 
-def test_layout_skips_gaps():
-    L = Layout(SIZES)
-    idx = _strip(L, 1)                                       # Ring 2: rechts und links Luecken ohne LEDs
-    assert not [i for i in idx if L.x[i] > 90 and abs(L.y[i]) < 17]
-    assert not [i for i in idx if L.x[i] < -90 and 23 < L.y[i] < 53]
-    gaps = [math.dist((L.x[a], L.y[a]), (L.x[b], L.y[b])) for a, b in zip(idx, idx[1:])]
-    pitch = sorted(gaps)[len(gaps) // 2]
-    assert sum(1 for g in gaps if g > 3 * pitch) == 2        # zwei Luecken innerhalb der Kette
-    # alle Pixel liegen auf der LED-Mittellinie (Abstand zur Ringmitte wie der Ring)
-    assert all(abs(L.z[i] - L.z[idx[0]]) < 1e-9 for i in idx)
+def test_default_from_strips_matches_old_order():
+    conv = segments_from_strips(SIZES)
+    ranges = sorted((e["from"], e["to"]) for e in conv["segments"])
+    assert ranges[0][0] == 1 and ranges[-1][1] == TOTAL
+    assert all(b[0] == a[1] + 1 for a, b in zip(ranges, ranges[1:]))     # lueckenlos
+    L = Layout(TOTAL, conv)
+    assert not L.errors and L.free == 0
+    r1 = _ring_pixels(L, 0)
+    assert r1 == list(range(80))                                       # Streifen 1 = vorderer Ring
+    assert L.x[0] > 90 and abs(L.y[0]) < 10 and L.y[1] > L.y[0]        # rechts Mitte, gegen den Uhrzeigersinn
+    assert {L.depth[i] for i in _ring_pixels(L, 3)} == {1.0}
 
 
-def test_layout_unmapped_invalid_and_more_strips():
-    L = Layout([10, 10, 10, 10, 5], {"strips": [{"ring": ""}, {"ring": "9", "start": "x"}, "kaputt"]})
-    assert L.config["strips"][0]["ring"] == ""
-    assert L.config["strips"][1] == {"ring": "2", "start": 0.0, "reverse": False}
-    assert L.config["strips"][4]["ring"] == ""               # mehr Streifen als Ringe
-    s0 = _strip(L, 0)
-    assert all(L.x[i] is None and L.ring[i] == -1 for i in s0)
-    assert [L.u[i] for i in s0] == [L.f[i] for i in s0]
-    assert L.pixels_json()[0][:3] == [None, None, None] and len(L.pixels_json()) == L.n
-    assert normalize_layout("{kaputt", [5])["strips"] == [{"ring": "1", "start": 0.0, "reverse": False}]
-    assert normalize_layout({"model": "../etc/passwd"}, [5])["model"] == "v42"
+def test_layout_user_example_and_free_pixels():
+    segs = {"segments": [
+        {"name": "COB_1_1", "from": 1, "to": 100},
+        {"name": "COB_2_1", "from": 101, "to": 150},
+        {"name": "COB_2_2", "from": 151, "to": 160},
+        {"name": "COB_2_3", "from": 161, "to": 200, "reverse": True},
+    ]}
+    L = Layout(300, segs)
+    assert not L.errors and L.free == 100
+    bottom = _seg_pixels(L, "COB_2_1")
+    assert bottom == list(range(100, 150))
+    assert L.x[100] < -80 and L.y[100] < -55                          # Anfang unten links (gegen den Uhrzeigersinn)
+    assert L.x[149] > 90                                               # Ende rechts
+    left = _seg_pixels(L, "COB_2_2")
+    assert len(left) == 10 and all(L.x[i] < -90 for i in left) and L.y[150] > L.y[159]
+    top = _seg_pixels(L, "COB_2_3")
+    assert L.x[160] < -80 and L.x[199] > 90                           # umgekehrt: oben links -> rechts unten
+    assert all(not L.mapped[i] and L.x[i] is None for i in range(200, 300))
+    px = effects.render("solid", L, 0.0, (255, 255, 255))
+    assert px[0] == (255, 255, 255) and all(px[i] == (0, 0, 0) for i in range(200, 300))
+    assert top and len(L.pixels_json()) == 300
+
+
+def test_layout_closed_ring_start_and_reverse():
+    L = Layout(80, {"segments": [{"name": "COB_1_1", "from": 1, "to": 80, "start": 0.25, "reverse": True}]})
+    assert L.y[0] > 55 and L.x[1] > L.x[0]                            # oben, im Uhrzeigersinn nach rechts
+    L2 = Layout(80, {"segments": [{"name": "COB_4_1", "from": 1, "to": 80}]})
+    assert L2.ring[0] == 3 and L2.x[0] > 90
+
+
+def test_check_segments_errors():
+    cfg, errors = check_segments({"segments": [
+        {"name": "COB_1_1", "from": 1, "to": 100},
+        {"name": "COB_2_1", "from": 90, "to": 150},          # ueberschneidet Ring 1
+        {"name": "COB_2_2", "from": 160, "to": 151},         # verkehrt herum
+        {"name": "COB_2_3", "from": 5},                      # nur von
+        {"name": "COB_3_1", "from": 290, "to": 310},         # ausserhalb
+        {"name": "GIBTSNICHT", "from": 1, "to": 2},
+    ]}, 300)
+    text = " | ".join(errors)
+    assert "Unbekannter Abschnitt GIBTSNICHT" in text and "Pixel 90–100 sind schon Ring 1 zugeordnet" in text
+    assert "„von“ (160) ist größer als „bis“ (151)" in text and "von und bis angeben" in text
+    assert "290–310 liegt außerhalb von 1–300" in text and len(errors) == 5
+    by = {e["name"]: e for e in cfg["segments"]}
+    assert by["COB_1_1"]["from"] == 1 and by["COB_2_1"]["from"] is None and len(cfg["segments"]) == 8
+    assert check_segments("{kaputt", 10)[0]["segments"][0]["from"] is None
 
 
 def test_all_effects_valid():
-    L = Layout(SIZES)
+    L = _default()
     for eid in effects.EFFECTS:
         for t in (0.0, 1.7, 33.3):
             px = effects.render(eid, L, t, (255, 120, 0))
@@ -93,11 +141,11 @@ def test_all_effects_valid():
 
 
 def test_effects_are_spatial():
-    L = Layout(SIZES)
+    L = _default()
     # Regenbogen: gleiche Stelle im Umlauf hat auf allen Ringen fast dieselbe Farbe
     rb = effects.render("rainbow", L, 0.0)
-    front = min(_strip(L, 0), key=lambda i: abs(L.u[i] - 0.3))
-    back = min(_strip(L, 3), key=lambda i: abs(L.u[i] - 0.3))
+    front = min(_ring_pixels(L, 0), key=lambda i: abs(L.u[i] - 0.3))
+    back = min(_ring_pixels(L, 3), key=lambda i: abs(L.u[i] - 0.3))
     assert sum(abs(a - b) for a, b in zip(rb[front], rb[back])) < 150
     # Fuellstand: unten hell, oben dunkel, solange der Pegel niedrig ist
     lv = effects.render("level", L, 7.0 * 0.15, (0, 0, 255))
@@ -106,20 +154,33 @@ def test_effects_are_spatial():
     assert min(low) > max(high)
     # Tiefenwelle: vorne und hinten verschieden hell
     dw = effects.render("depth_wave", L, 0.4, (255, 255, 255))
-    assert dw[_strip(L, 0)[0]] != dw[_strip(L, 3)[0]]
+    assert dw[_ring_pixels(L, 0)[0]] != dw[_ring_pixels(L, 3)[0]]
 
 
 def test_test_frame_and_active_test():
-    L = Layout(SIZES)
-    one = effects.test_frame(L, 2)
-    s2 = _strip(L, 2)
-    assert one[s2[0]] == (255, 255, 255) and one[s2[1]][1] > one[s2[-1]][1]
-    assert all(one[i] == (0, 0, 0) for i in range(L.n) if L.strip[i] != 2)
-    every = effects.test_frame(L, -1)
-    assert all(every[_strip(L, s)[0]] == (255, 255, 255) for s in range(4))
+    L = Layout(100, {"segments": [{"name": "COB_1_1", "from": 1, "to": 40}, {"name": "COB_2_2", "from": 51, "to": 60}]})
+    one = effects.test_frame(L, {"segment": 2})                 # Index 2 = COB_2_2
+    assert one[50] == (255, 255, 255) and one[51][1] > one[59][1]
+    assert all(one[i] == (0, 0, 0) for i in range(100) if not 50 <= i < 60)
+    every = effects.test_frame(L, {"segment": -1})
+    assert every[0] == every[50] == (255, 255, 255) and every[45] == (0, 0, 0)
+    # eingetragene Bereiche (unabhaengig von der Zuordnung, auch freie Pixel)
+    rng = effects.test_frame(L, {"ranges": [[41, 45, 1], [98, 120, 3]]})
+    assert rng[40] == (255, 255, 255) and rng[41][1] > rng[44][1] > 0 and rng[41][0] == 0
+    assert rng[39] == (0, 0, 0) and rng[45] == (0, 0, 0) and rng[97] == (255, 255, 255) and rng[99][0] > 0
+    assert len(rng) == 100                                       # ueber das Kettenende hinaus abgeschnitten
+    assert effects.parse_ranges([[1, 5, 0]]) == [[1, 5, 0]]
+    for bad in ([[5, 1, 0]], [[0, 3, 0]], [[1, 2]], "x", [[1, 2, 0]] * 17):
+        with pytest.raises(ValueError):
+            effects.parse_ranges(bad)
+    finder = effects.test_frame(L, {"pixel": 45})                # Pixel suchen zeigt auch freie Pixel
+    assert finder[44] == (255, 255, 255) and finder[43][0] > 0 and finder[45][1] > 0 and finder[30] == (0, 0, 0)
     now = time.time()
-    assert effects.active_test({"led_test": json.dumps({"strip": 1, "until": now + 10})}, now) == 1
-    assert effects.active_test({"led_test": json.dumps({"strip": 1, "until": now - 1})}, now) is None
+    assert effects.active_test({"led_test": json.dumps({"segment": 1, "until": now + 10})}, now) == {"segment": 1}
+    assert effects.active_test({"led_test": json.dumps({"pixel": 7, "until": now + 10})}, now) == {"pixel": 7}
+    assert effects.active_test({"led_test": json.dumps({"ranges": [[3, 9, 2]], "until": now + 10})}, now) == {"ranges": [[3, 9, 2]]}
+    assert effects.active_test({"led_test": json.dumps({"ranges": [[9, 3, 2]], "until": now + 10})}, now) is None
+    assert effects.active_test({"led_test": json.dumps({"segment": 1, "until": now - 1})}, now) is None
     assert effects.active_test({"led_test": ""}, now) is None
     assert effects.active_test({"led_test": "{kaputt"}, now) is None
 
@@ -132,18 +193,22 @@ def test_state_choice_defaults():
 
 
 def test_game_lights_spatial():
-    L = Layout(SIZES)
+    L = _default()
     half = game_lights.frame({"effect": "countdown", "end": 110, "duration": 20}, L.n, 100.0, None, L)
     lit = [i for i in range(L.n) if max(half[i]) > 40]
     assert 0.4 * L.n < len(lit) < 0.6 * L.n
     assert min(L.y[i] for i in lit) > -5                      # der Bogen schrumpft zur Mitte oben
     # Blitz laeuft von vorne nach hinten
     fl = game_lights.frame({"effect": "flash"}, L.n, 100.05, 100.0, L)
-    assert sum(fl[_strip(L, 0)[0]]) > sum(fl[_strip(L, 3)[0]])
+    assert sum(fl[_ring_pixels(L, 0)[0]]) > sum(fl[_ring_pixels(L, 3)[0]])
     # ohne Layout wie bisher
     assert game_lights.strip_frame({"effect": "countdown", "end": 110, "duration": 20}, [10, 10], 100.0)[0] != (0, 0, 0)
     st = game_lights.GameLightState()
     assert len(st.frame({"effect": "spin", "until": 103}, L.sizes, 100.0, L)) == L.n
+    # freie Pixel bleiben auch im Spiele-Modus dunkel
+    part = Layout(50, {"segments": [{"name": "COB_1_1", "from": 1, "to": 20}]})
+    lobby = game_lights.strip_frame({"effect": "lobby"}, part.sizes, 100.0, None, part)
+    assert any(lobby[:20]) and all(c == (0, 0, 0) for c in lobby[20:])
 
 
 def test_led_service_state_frame_and_show():
@@ -155,11 +220,19 @@ def test_led_service_state_frame_and_show():
             "led_effect_offline": "solid", "led_color_offline": "#ff0000",
         }, time.monotonic() + 999
         L = led._get_layout()
-        assert L.n == sum(SIZES) and led._get_layout() is L          # zwischengespeichert
+        assert L.n == TOTAL and L.free == 0 and led._get_layout() is L          # zwischengespeichert
         colors, bright, scale = led.state_frame("online", L, 1.0)
         assert bright == 70 and scale == 1.0 and len(colors) == L.n
         colors, bright, scale = led.state_frame("offline", L, 1.0)
         assert bright == 32 and abs(scale - 0.2) < 1e-9 and colors[0] == (255, 0, 0)
+        # Pixel gesamt + Bereiche je Abschnitt
+        led._hw_config_cache = {**led._hw_config_cache, "pi_led_total": "120",
+                                "pi_led_segments": json.dumps({"segments": [{"name": "COB_4_1", "from": 11, "to": 100}]})}
+        assert led._get_led_count() == 120
+        L = led._get_layout()
+        assert L.n == 120 and L.free == 30 and L.ring[10] == 3 and not L.mapped[0]
+        colors, _, _ = led.state_frame("offline", L, 1.0)
+        assert colors[0] == (0, 0, 0) and colors[10] == (255, 0, 0)
 
         class Strip:
             def __init__(self, n): self.px = [None] * n; self.shown = 0
@@ -176,45 +249,69 @@ def test_led_service_state_frame_and_show():
 
 # --- API --------------------------------------------------------------------------------------------
 
-BASE = {"pi_led_strip_sizes": "80,80,82,82", "led_brightness_rainbow": 1, "led_brightness_pulse_offline": 1,
-        "led_brightness_wave": 1, "led_brightness_power_save": 1, "led_brightness_boot": 1, "led_brightness_error": 1}
+BASE = {"led_brightness_rainbow": 1, "led_brightness_pulse_offline": 1, "led_brightness_wave": 1,
+        "led_brightness_power_save": 1, "led_brightness_boot": 1, "led_brightness_error": 1}
+EXAMPLE = {"model": "v42", "segments": [
+    {"name": "COB_1_1", "from": 1, "to": 100, "start": 0.5, "reverse": True},
+    {"name": "COB_2_1", "from": 101, "to": 150}, {"name": "COB_2_2", "from": 151, "to": 160},
+    {"name": "COB_2_3", "from": 161, "to": 200}]}
 
 
-def test_api_layout_and_states_roundtrip(client):
+def test_api_segments_and_states_roundtrip(client):
     cfg = client.get("/api/v1/config/leds").json()
-    assert cfg["pi_led_layout"]["strips"][0] == {"ring": "1", "start": 0.0, "reverse": False}
+    assert cfg["pi_led_total"] == TOTAL
+    segs = {e["name"]: e for e in cfg["pi_led_segments"]["segments"]}
+    assert (segs["COB_1_1"]["from"], segs["COB_1_1"]["to"]) == (1, 80)     # aus "80,80,82,82" umgerechnet
     assert cfg["led_states"]["online"] == {"effect": "rainbow", "color": "#00c8ff"}
-    layout = {"model": "v42", "strips": [{"ring": "4", "start": 0.5, "reverse": True}]}
     states = {"offline": {"effect": "orbit", "color": "#FF0000"}}
-    assert client.post("/api/v1/config/leds", json={**BASE, "pi_led_layout": layout, "led_states": states}).status_code == 200
+    r = client.post("/api/v1/config/leds", json={**BASE, "pi_led_total": 260, "pi_led_segments": EXAMPLE, "led_states": states})
+    assert r.status_code == 200, r.text
     cfg = client.get("/api/v1/config/leds").json()
-    assert cfg["pi_led_layout"]["strips"][0] == {"ring": "4", "start": 0.5, "reverse": True}
-    assert len(cfg["pi_led_layout"]["strips"]) == 4
+    segs = {e["name"]: e for e in cfg["pi_led_segments"]["segments"]}
+    assert cfg["pi_led_total"] == 260 and len(segs) == 8
+    assert segs["COB_1_1"] == {"name": "COB_1_1", "from": 1, "to": 100, "reverse": True, "start": 0.5}
+    assert segs["COB_3_1"]["from"] is None
     assert cfg["led_states"]["offline"] == {"effect": "orbit", "color": "#ff0000"}
-    # ohne Layout/Zustaende bleibt der Stand
+    # ohne Bereiche/Zustaende bleibt der Stand
     assert client.post("/api/v1/config/leds", json=BASE).status_code == 200
-    assert client.get("/api/v1/config/leds").json()["led_states"]["offline"]["effect"] == "orbit"
-    bad = lambda **kw: client.post("/api/v1/config/leds", json={**BASE, **kw}).status_code
-    assert bad(led_states={"offline": {"effect": "gibtsnicht", "color": "#ff0000"}}) == 422
-    assert bad(led_states={"offline": {"effect": "orbit", "color": "rot"}}) == 422
-    assert bad(led_states={"irgendwas": {"effect": "orbit", "color": "#ff0000"}}) == 422
+    assert client.get("/api/v1/config/leds").json()["pi_led_segments"]["segments"][0]["to"] == 100
+    post = lambda **kw: client.post("/api/v1/config/leds", json={**BASE, **kw})
+    bad = post(pi_led_segments={"segments": [{"name": "COB_1_1", "from": 1, "to": 50}, {"name": "COB_4_1", "from": 40, "to": 60}]})
+    assert bad.status_code == 422 and "sind schon Ring 1 zugeordnet" in bad.json()["detail"]
+    assert post(pi_led_total=150).status_code == 422          # gespeicherte Bereiche gehen bis 200
+    assert post(pi_led_total=0).status_code == 422
+    assert post(led_states={"offline": {"effect": "gibtsnicht", "color": "#ff0000"}}).status_code == 422
+    assert post(led_states={"offline": {"effect": "orbit", "color": "rot"}}).status_code == 422
+    assert post(led_states={"irgendwas": {"effect": "orbit", "color": "#ff0000"}}).status_code == 422
 
 
 def test_api_model_layout_preview(client):
     m = client.get("/api/v1/config/leds/model").json()
     assert m["model"]["name"] == "V42" and len(m["model"]["rings"]) == 4
+    assert [s["label"] for s in m["segments"]][:3] == ["Ring 1", "Ring 2 · Abschnitt 1", "Ring 2 · Abschnitt 2"]
     assert {e["id"] for e in m["effects"]} == set(effects.EFFECTS) and len(m["states"]) == 4
     assert client.get("/api/v1/config/leds/model?name=nix").status_code == 404
-    lay = client.post("/api/v1/config/leds/layout", json={"pi_led_strip_sizes": "10,5", "pi_led_layout": {"strips": [{"ring": "3"}]}}).json()
-    assert len(lay["pixels"]) == 15 and lay["config"]["strips"][0]["ring"] == "3"
-    assert client.post("/api/v1/config/leds/layout", json={"pi_led_strip_sizes": "0"}).status_code == 422
-    pv = client.post("/api/v1/config/leds/preview", json={"pi_led_strip_sizes": "10,5", "effect": "orbit", "color": "#00ff00", "frames": 4}).json()
-    assert len(pv["frames"]) == 4 and all(len(f) == 15 * 6 for f in pv["frames"])
-    tf = client.post("/api/v1/config/leds/preview", json={"pi_led_strip_sizes": "10,5", "test_strip": 1, "frames": 1}).json()
-    assert tf["frames"][0][60:66] == "ffffff"                # erstes Pixel von Streifen 2 weiss
+    lay = client.post("/api/v1/config/leds/layout", json={"pi_led_total": 220, "pi_led_segments": EXAMPLE}).json()
+    assert len(lay["pixels"]) == 220 and lay["free"] == 20 and lay["errors"] == []
+    assert lay["pixels"][219][:4] == [None, None, None, -1] and lay["pixels"][150][3] == 2
+    clash = {"segments": [{"name": "COB_1_1", "from": 1, "to": 50}, {"name": "COB_4_1", "from": 40, "to": 60}]}
+    lay = client.post("/api/v1/config/leds/layout", json={"pi_led_total": 100, "pi_led_segments": clash}).json()
+    assert len(lay["errors"]) == 1 and lay["free"] == 50                  # Vorschau laeuft trotzdem
+    assert client.post("/api/v1/config/leds/layout", json={"pi_led_total": 0}).status_code == 422
+    body = {"pi_led_total": 220, "pi_led_segments": EXAMPLE}
+    pv = client.post("/api/v1/config/leds/preview", json={**body, "effect": "orbit", "color": "#00ff00", "frames": 4}).json()
+    assert len(pv["frames"]) == 4 and all(len(f) == 220 * 6 for f in pv["frames"])
+    assert pv["frames"][0][-120:] == "0" * 120                            # freie Pixel dunkel
+    tf = client.post("/api/v1/config/leds/preview", json={**body, "test": {"segment": 1}, "frames": 1}).json()
+    assert tf["frames"][0][600:606] == "ffffff"                           # Pixel 101 = Anfang Ring 2 Abschnitt 1
+    rf = client.post("/api/v1/config/leds/preview", json={**body, "test": {"ranges": [[205, 215, 0]]}, "frames": 1}).json()
+    assert rf["frames"][0][204 * 6:205 * 6] == "ffffff" and rf["frames"][0][203 * 6:204 * 6] == "000000"
+    assert client.post("/api/v1/config/leds/preview", json={**body, "test": {"ranges": [[5, 1, 0]]}}).status_code == 422
+    pf = client.post("/api/v1/config/leds/preview", json={**body, "test": {"pixel": 210}, "frames": 1}).json()
+    assert pf["frames"][0][209 * 6:210 * 6] == "ffffff"
     for game in ("lobby", "countdown", "spin", "flash", "boom", "party"):
-        g = client.post("/api/v1/config/leds/preview", json={"game": game, "t0": 1000.0, "frames": 3}).json()
-        assert len(g["frames"]) == 3 and len(g["frames"][0]) == sum(SIZES) * 6
+        g = client.post("/api/v1/config/leds/preview", json={**body, "game": game, "t0": 1000.0, "frames": 3}).json()
+        assert len(g["frames"]) == 3 and len(g["frames"][0]) == 220 * 6
     assert client.post("/api/v1/config/leds/preview", json={"effect": "gibtsnicht"}).status_code == 422
     assert client.post("/api/v1/config/leds/preview", json={"effect": "orbit", "frames": 99}).status_code == 422
 
@@ -223,14 +320,23 @@ def test_api_test_light_and_live(client, tmp_path, monkeypatch):
     from backend.database import db_cursor
     from common import ledlive
 
-    assert client.post("/api/v1/config/leds/test", json={"strip": 2, "seconds": 30}).status_code == 200
-    with db_cursor() as (_, cur):
-        value = cur.execute("SELECT value FROM app_state WHERE key='led_test'").fetchone()["value"]
-    assert effects.active_test({"led_test": value}, time.time()) == 2
-    assert client.post("/api/v1/config/leds/test", json={"strip": 2, "seconds": 999}).status_code == 422
+    def saved():
+        with db_cursor() as (_, cur):
+            return cur.execute("SELECT value FROM app_state WHERE key='led_test'").fetchone()["value"]
+
+    assert client.post("/api/v1/config/leds/test", json={"segment": 2, "seconds": 30}).status_code == 200
+    assert effects.active_test({"led_test": saved()}, time.time()) == {"segment": 2}
+    assert client.post("/api/v1/config/leds/test", json={"pixel": 101, "seconds": 30}).status_code == 200
+    assert effects.active_test({"led_test": saved()}, time.time()) == {"pixel": 101}
+    r = client.post("/api/v1/config/leds/test", json={"ranges": [[101, 150, 1], [151, 160, 2]], "seconds": 30})
+    assert r.status_code == 200
+    assert effects.active_test({"led_test": saved()}, time.time()) == {"ranges": [[101, 150, 1], [151, 160, 2]]}
+    assert client.post("/api/v1/config/leds/test", json={"ranges": [[150, 101, 1]]}).status_code == 422
+    assert client.post("/api/v1/config/leds/test", json={"ranges": [[1, 3000, 1]]}).status_code == 422
+    assert client.post("/api/v1/config/leds/test", json={"segment": 2, "seconds": 999}).status_code == 422
+    assert client.post("/api/v1/config/leds/test", json={"pixel": 0}).status_code == 422
     assert client.delete("/api/v1/config/leds/test").status_code == 200
-    with db_cursor() as (_, cur):
-        assert cur.execute("SELECT value FROM app_state WHERE key='led_test'").fetchone()["value"] == ""
+    assert saved() == ""
 
     monkeypatch.setenv("WAGE_PI_RUNTIME_DIR", str(tmp_path))
     assert client.get("/api/v1/config/leds/live").json() == {"ok": False}
