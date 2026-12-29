@@ -102,9 +102,32 @@ def _get_max_current_ma() -> int:
         return DEFAULT_MAX_CURRENT_MA
 
 
+def _as_brightness(value, default: int) -> int:
+    """0..255 aus einem app_state-Wert; Unlesbares -> default (statt den Strip mit einem Fehler neu zu starten)."""
+    try:
+        return max(0, min(255, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
 def _get_led_brightness() -> int:
-    hw = _get_hw_config()
-    return max(0, min(255, int(hw.get("pi_led_brightness", os.getenv("WAGE_PI_LED_BRIGHTNESS", "32")))))
+    default = _as_brightness(os.getenv("WAGE_PI_LED_BRIGHTNESS", "32"), 32)
+    return _as_brightness(_get_hw_config().get("pi_led_brightness", default), default)
+
+
+class RunWatch:
+    """Erkennt neue Laeufe an der hoechsten Lauf-ID. Die erste Abfrage nach dem Start legt nur den Stand fest;
+    danach zaehlt jede neue ID - auch der allererste Lauf in einer bis dahin leeren Tabelle (frueher uebersehen,
+    weil "keine Laeufe" und "noch nicht abgefragt" beide None waren)."""
+
+    def __init__(self):
+        self.known = False
+        self.last_id = None
+
+    def new_run(self, run_id) -> bool:
+        fresh = self.known and run_id is not None and run_id != self.last_id
+        self.known, self.last_id = True, run_id
+        return fresh
 
 
 _service_start = time.time()
@@ -251,8 +274,7 @@ def boot_sequence(strip, Color, layout=None):
 
 def _get_led_brightness_for(key: str, default: int) -> int:
     """Liest Pattern-spezifische Helligkeit aus der DB."""
-    hw = _get_hw_config()
-    return max(0, min(255, int(hw.get(key, str(default)))))
+    return _as_brightness(_get_hw_config().get(key, default), default)
 
 
 
@@ -338,7 +360,7 @@ if __name__ == "__main__":
     Color = None
     last_init_try = 0.0
     last_led_count = None
-    last_run_id = None
+    runs = RunWatch()
     blink_until = 0.0
     run_started = 0.0
     last_db_poll = 0.0
@@ -409,12 +431,10 @@ if __name__ == "__main__":
                     online = is_online(s["last_seen"])
                     current_status = "running:blue" if not s["last_seen"] else ("running:green" if online else "running:yellow")
 
-                    new_run_id = s["last_run_id"]
                     # Im Spiele-Modus zeigt das Spiel selbst das Ergebnis an (kein eigenes Lauf-Muster)
-                    if last_run_id is not None and new_run_id and new_run_id != last_run_id and _games_light() is None:
+                    if runs.new_run(s["last_run_id"]) and _games_light() is None:
                         run_started = now
                         blink_until = now + effects.RUN_EFFECT_SECONDS
-                    last_run_id = new_run_id
 
                     if now < blink_until:
                         current_status = "event:run_received"
@@ -457,7 +477,7 @@ if __name__ == "__main__":
                         colors, bright, cscale = state_frame("power_save", layout, now)
                         apply_brightness(strip, bright)
                         sent = show_frame(strip, Color, colors, cscale)
-                        set_state("led_status", "power_save")
+                        status_shown = "power_save"
                     elif status == "error:red":
                         apply_brightness(strip, _get_led_brightness())
                         red = (_get_led_brightness_for("led_brightness_error", 100), 0, 0)
@@ -470,10 +490,7 @@ if __name__ == "__main__":
                         colors, bright, cscale = state_frame("online" if online else "offline", layout, now)
                         apply_brightness(strip, bright)
                         sent = show_frame(strip, Color, colors, cscale)
-                    if status_shown:
-                        set_state("led_status", status_shown)
-                    elif not power_save or now < blink_until:
-                        set_state("led_status", status)
+                    set_state("led_status", status_shown or status)
                     # Live-Bild fuer die Oberflaeche, nur solange jemand zuschaut
                     if now - last_live_write >= ledlive.WRITE_EVERY_SECONDS and ledlive.live_requested(now):
                         last_live_write = now
