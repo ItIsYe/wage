@@ -161,18 +161,19 @@ EFFECTS = {
     "off": ("Aus", "LEDs bleiben dunkel", False, lambda L, t, color: [(0, 0, 0)] * L.n),
 }
 
-# Zustaende, fuer die man das Muster in der LED-Konfiguration waehlen kann. Die Helligkeit kommt weiter aus
-# den Reglern der Seite (brightness_key): "strip" = Regler setzt die Streifen-Helligkeit, "scale" = Regler
-# skaliert die Farben, der Streifen laeuft mit der globalen Helligkeit (wie bisher je Muster).
+# Zustaende, fuer die man das Muster in der LED-Konfiguration waehlen kann. Der Regler des Zustands
+# (brightness_key) legt die Helligkeit des Streifens direkt fest ("strip"), die Farben laufen voll.
+# Frueher wurden Offline und Power-Save zusaetzlich mit der globalen Helligkeit malgenommen ("scale"): mit den
+# Vorgaben kam beim Sternenhimmel hoechstens 1/255 an, er war an den echten LEDs unsichtbar.
 STATES = {
     "online": {"name": "Waage online", "effect": "rainbow", "color": "#00c8ff",
                "brightness_key": "led_brightness_rainbow", "brightness_default": 80, "brightness_mode": "strip"},
     "offline": {"name": "Waage offline", "effect": "breathe", "color": "#ffff00",
-                "brightness_key": "led_brightness_pulse_offline", "brightness_default": 60, "brightness_mode": "scale"},
+                "brightness_key": "led_brightness_pulse_offline", "brightness_default": 60, "brightness_mode": "strip"},
     "run": {"name": "Nach einem Lauf", "effect": "wave", "color": "#00ff00",
             "brightness_key": "led_brightness_wave", "brightness_default": 120, "brightness_mode": "strip"},
     "power_save": {"name": "Power-Save", "effect": "twinkle", "color": "#3040ff",
-                   "brightness_key": "led_brightness_power_save", "brightness_default": 12, "brightness_mode": "scale"},
+                   "brightness_key": "led_brightness_power_save", "brightness_default": 12, "brightness_mode": "strip"},
 }
 RUN_EFFECT_SECONDS = 5.0   # so lange zeigt "Nach einem Lauf" sein Muster
 

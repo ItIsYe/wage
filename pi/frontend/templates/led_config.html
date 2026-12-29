@@ -6,7 +6,7 @@
 <div class="warn">
   ⚡ Bei 22W Powerbank (4,4A): Pi benötigt ~2–3A → max ~1–1,5A für LEDs.
   Empfehlung: Online ≤ 80, Nach einem Lauf ≤ 120, Boot ≤ 40.
-  <br><small>Bei „Waage online“, „Nach einem Lauf“ und „Boot“ legt der Regler die Helligkeit des Streifens direkt fest. Bei „Waage offline“, „Power-Save“ und „Fehler“ wirkt er zusätzlich zur globalen Helligkeit.</small>
+  <br><small>Jeder Regler legt die Helligkeit für seinen Zustand direkt fest (0 = aus, 255 = voll). „Global“ gilt nur noch für das Testlicht.</small>
 </div>
 
 <div class="card">
@@ -89,7 +89,7 @@
 <div class="card">
   <h3>Weitere Helligkeiten (0–255)</h3>
   <div class="slider-row">
-    <label for="led-global">🔆 Global <small>— Offline, Power-Save, Fehler, Testlicht</small></label>
+    <label for="led-global">🔆 Global <small>— Testlicht (mindestens 40)</small></label>
     <input type="range" id="led-global" min="0" max="255" value="32" oninput="byId('led-global-val').textContent=this.value">
     <span id="led-global-val" class="slider-val">32</span>
   </div>
@@ -125,5 +125,5 @@
   <button type="button" id="btn-save-bar">Speichern</button>
   <button type="button" class="btn-secondary" id="btn-discard">Verwerfen</button>
 </div>
-<script defer src="/static/led-config.js?v=6"></script>
+<script defer src="/static/led-config.js?v=7"></script>
 {% endblock %}

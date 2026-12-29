@@ -286,9 +286,10 @@ man am Rahmen nur über „▶ Vorschau“ oder wenn der Zustand eintritt. Dross
 Helligkeit, steht das mit Soll- und Ist-Wert dabei (höhere Regler bringen dann erst mit höherem Grenzwert mehr
 Licht). Ungespeicherte Änderungen zeigt eine Leiste am unteren Rand (Speichern / Verwerfen).
 
-Helligkeiten je Zustand:
-- **Waage online, Nach einem Lauf, Boot, Spiele:** legen die Helligkeit des Streifens (0–255) direkt fest.
-- **Waage offline, Power-Save, Fehler:** dimmen die Farben, wirken zusätzlich zur globalen Helligkeit.
+Helligkeiten: Jeder Zustand (Waage online, Waage offline, Nach einem Lauf, Power-Save, Spiele, Boot, Fehler) hat
+einen eigenen Regler, der die Helligkeit des Streifens direkt festlegt (0–255); die Farben des Musters laufen voll.
+Die globale Helligkeit gilt nur noch für das Testlicht. (Früher wurden Offline, Power-Save und Fehler zusätzlich
+mit der globalen Helligkeit malgenommen – mit den Vorgaben war der Sternenhimmel dadurch unsichtbar.)
 
 ## LED-Rahmen (3D-Modell)
 
