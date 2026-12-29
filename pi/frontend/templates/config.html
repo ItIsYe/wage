@@ -159,9 +159,10 @@
       <div class="form-group">
         <label>HDMI-Bildschirm im Energiesparmodus</label>
         <select id="screen-off-mode">
-          <option value="black">Schwarzbild – Touch weckt (für Monitore, die den Touch im Standby abschalten)</option>
-          <option value="off">Monitor ausschalten (spart mehr Strom, Touch weckt evtl. nicht)</option>
+          <option value="black">Schwarzbild (Touch weckt)</option>
+          <option value="off">Monitor aus (Touch weckt evtl. nicht)</option>
         </select>
+        <label class="mode-label" title="Monitor-Helligkeit per DDC/CI auf 0, falls der Monitor das kann"><input type="checkbox" id="screen-ddc-dim" checked> zusätzlich dimmen (DDC/CI)</label>
       </div>
     </div>
     <p class="hint" id="screen-input-info"></p>

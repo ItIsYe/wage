@@ -8,8 +8,9 @@ sudo apt-get install -y python3 python3-venv python3-pip sqlite3 i2c-tools jq cu
 if ! command -v chromium-browser >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
   sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium || true
 fi
-# HDMI-Bildschirm unter Wayland abschalten (screen_save.py); einzeln, damit ein fehlendes Paket nichts blockiert
-for pkg in wlopm wlr-randr; do
+# HDMI-Bildschirm unter Wayland abschalten bzw. per DDC/CI dimmen (screen_save.py); einzeln, damit ein fehlendes
+# Paket nichts blockiert
+for pkg in wlopm wlr-randr ddcutil; do
   sudo apt-get install -y "$pkg" || echo "Hinweis: Paket $pkg nicht installiert"
 done
 

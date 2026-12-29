@@ -10,7 +10,7 @@ router = APIRouter(prefix="/api/v1/config/hardware", tags=["hardware-config"])
 screen_router = APIRouter(prefix="/api/v1/screen", tags=["screen"])
 
 _KEYS = ("pi_oled_rotation", "pi_oled_driver", "power_save_after_minutes", "auto_shutdown_after_minutes",
-         "screen_off_mode")
+         "screen_off_mode", "screen_ddc_dim")
 _SCREEN_INPUT_KEY = "screen_input"   # vom Bildschirm-Dienst: erkannte Eingabegeraete, letzte Bedienung
 
 
@@ -24,6 +24,8 @@ class HardwareConfig(BaseModel):
     auto_shutdown_after_minutes: int = Field(default=10, ge=0, le=1440)  # 0 = aus
     # HDMI-Monitor im Energiesparmodus: "black" = Schwarzbild (Monitor und Touch bleiben an), "off" = Monitor aus
     screen_off_mode: Literal["black", "off"] = "black"
+    # beim Schwarzbild zusaetzlich die Monitor-Helligkeit per DDC/CI auf 0 (falls der Monitor das kann)
+    screen_ddc_dim: bool = True
 
 
 def _int(state: dict, key: str, default: int) -> int:
@@ -48,6 +50,7 @@ def _read_hardware_config() -> dict:
         "power_save_after_minutes": _int(state, "power_save_after_minutes", 1),
         "auto_shutdown_after_minutes": _int(state, "auto_shutdown_after_minutes", 10),
         "screen_off_mode": state.get("screen_off_mode") if state.get("screen_off_mode") in ("black", "off") else "black",
+        "screen_ddc_dim": state.get("screen_ddc_dim", "1") != "0",
         "screen_input": screen_input if isinstance(screen_input, dict) else None,
     }
 
@@ -61,6 +64,8 @@ def get_hardware_config():
 def save_hardware_config(cfg: HardwareConfig):
     with db_cursor() as (_, cur):
         for key, value in cfg.model_dump().items():
+            if isinstance(value, bool):
+                value = "1" if value else "0"
             cur.execute(
                 "INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, str(value)),

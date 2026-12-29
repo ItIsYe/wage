@@ -1098,6 +1098,8 @@ async function loadHardwareConfig() {
     if (sdEl) sdEl.value = d.auto_shutdown_after_minutes ?? 10;
     const smEl = document.getElementById('screen-off-mode');
     if (smEl) smEl.value = d.screen_off_mode || 'black';
+    const ddcEl = document.getElementById('screen-ddc-dim');
+    if (ddcEl) ddcEl.checked = d.screen_ddc_dim !== false;
     showScreenInput(d.screen_input);
   } catch (e) {
     const el = document.getElementById('hardware-msg');
@@ -1119,6 +1121,7 @@ function showScreenInput(info) {
     const s = Math.max(0, Math.round((Date.now() - Date.parse(info.last_input_at)) / 1000));
     parts.push('letzte Bedienung vor ' + (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`));
   }
+  if (info.ddc) parts.push('Helligkeit per DDC/CI: ' + info.ddc);
   if (info.lost_while_off) parts.push('Der Touch war weg, während der Monitor aus war – der Monitor schaltet ihn im Standby mit ab. Dafür „Schwarzbild“ wählen.');
   el.textContent = parts.join(' · ');
 }
@@ -1132,6 +1135,7 @@ async function saveHardwareConfig() {
       pi_oled_driver: document.getElementById('pi-oled-driver')?.value || 'ssd1306',
       auto_shutdown_after_minutes: parseInt(document.getElementById('auto-shutdown-after-minutes')?.value ?? '10'),
       screen_off_mode: document.getElementById('screen-off-mode')?.value || 'black',
+      screen_ddc_dim: document.getElementById('screen-ddc-dim')?.checked ?? true,
     };
     const d = await api('/api/v1/config/hardware', {
       method: 'POST',

@@ -11,6 +11,10 @@ Arten (Einstellung screen_off_mode):
 - "black" (Vorgabe): Schwarzbild. Der Kiosk legt eine schwarze Flaeche ueber die Seite (app_state screen_blank_since),
   der Monitor bleibt an. Noetig fuer Monitore, die im Standby auch ihren Touch abschalten - sonst weckt keine
   Beruehrung den Bildschirm.
+  Zusaetzlich (screen_ddc_dim, Vorgabe an) dreht der Dienst die Helligkeit des Monitors per DDC/CI (ddcutil) auf 0
+  und danach zurueck - falls der Monitor das kann. Der alte Wert steht solange in app_state screen_ddc_restore
+  und wird beim Start, beim Beenden und vor dem Herunterfahren zurueckgesetzt (der Monitor merkt sich die
+  Helligkeit sonst auch ueber einen Neustart hinweg).
 - "off": Ausgang unter Wayland (labwc) per wlopm (DPMS) bzw. wlr-randr abschalten.
 
 Bedienung (Touch, Dienststart) wird als last_activity_at gespeichert, Laeufe als last_run_received_at
@@ -18,8 +22,10 @@ Bedienung (Touch, Dienststart) wird als last_activity_at gespeichert, Laeufe als
 """
 import json
 import os
+import re
 import select
 import shutil
+import signal
 import sqlite3
 import subprocess
 import threading
@@ -131,7 +137,7 @@ def _get_config() -> dict:
             rows = c.execute(
                 "SELECT key, value FROM app_state WHERE key IN "
                 "('power_save_after_minutes','auto_shutdown_after_minutes','last_run_received_at','last_activity_at',"
-                "'debug_mode','pi_mode','pi_mode_boot','screen_off_mode')"
+                "'debug_mode','pi_mode','pi_mode_boot','screen_off_mode','screen_ddc_dim')"
             ).fetchall()
             return {r[0]: r[1] for r in rows}
     except Exception:
@@ -213,7 +219,8 @@ def _shutdown():
     # LEDs und OLED schalten ihre Dienste beim Herunterfahren selbst aus bzw. zeigen "Ausgeschaltet"
     # (SIGTERM-Handler in leds/led_service.py und oled/oled_service.py). Ein zweiter Zugriff auf das
     # OLED von hier aus konkurrierte mit dem OLED-Dienst um den I2C-Bus.
-    # Bildschirm wirklich aus (nicht nur schwarz)
+    # Helligkeit zuruecksetzen (der Monitor merkt sie sich), dann Bildschirm wirklich aus (nicht nur schwarz)
+    _ddc.apply(False)
     _screen_off_cmd("off")
     time.sleep(1)
     try:
@@ -251,7 +258,144 @@ def _set_blank(on: bool) -> None:
         pass
 
 
-def _screen_off_cmd(mode: str = "black"):
+def ddc_dim_enabled(cfg: dict) -> bool:
+    return str(cfg.get("screen_ddc_dim", "1")) != "0"
+
+
+def _get_state(key: str) -> str | None:
+    try:
+        with sqlite3.connect(f"file:{DB}?mode=ro", uri=True) as c:
+            row = c.execute("SELECT value FROM app_state WHERE key=?", (key,)).fetchone()
+            return row[0] if row else None
+    except Exception:
+        return None
+
+
+def _put_state(key: str, value: str) -> None:
+    try:
+        with sqlite3.connect(f"file:{DB}?mode=rw", uri=True) as c:
+            c.execute("INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                      (key, value))
+            c.commit()
+    except Exception:
+        pass
+
+
+class DdcDimmer:
+    """Helligkeit des HDMI-Monitors per DDC/CI (ddcutil, VCP-Code 10) herunter- und wieder hochdrehen.
+
+    ddcutil braucht je Befehl bis etwa eine Sekunde; request() gibt den Auftrag an einen eigenen Thread, der immer
+    den zuletzt gewuenschten Stand herstellt. apply() arbeitet sofort (Beenden, Herunterfahren). Der Wert vor dem
+    Dimmen steht in app_state (RESTORE_KEY), damit er auch nach einem Absturz oder Neustart zurueckkommt; er wird
+    nie mit dem gedimmten Wert ueberschrieben."""
+
+    RESTORE_KEY = "screen_ddc_restore"
+    VCP_BRIGHTNESS = "10"
+    TIMEOUT = 15
+    DIM_TO = 0
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._cond = threading.Condition()
+        self._want = None
+        self._bus = None
+        self._thread = None
+        self.status = ""
+
+    def _set_status(self, text: str) -> None:
+        if text != self.status:
+            self.status = text
+            _input_info["ddc"] = text
+            _store_input_info()
+            print(f"screen-save: DDC: {text}", flush=True)
+
+    def _run(self, *args) -> str | None:
+        cmd = ["ddcutil", *([f"--bus={self._bus}"] if self._bus is not None else []), *args]
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=self.TIMEOUT)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return done.stdout if done.returncode == 0 else None
+
+    def _find_bus(self) -> bool:
+        if self._bus is not None:
+            return True
+        out = self._run("detect", "--terse")
+        for block in (out or "").split("\n\n"):
+            if block.lstrip().startswith("Display"):
+                m = re.search(r"/dev/i2c-(\d+)", block)
+                if m:
+                    self._bus = int(m.group(1))
+                    return True
+        return False
+
+    def _get_brightness(self) -> int | None:
+        out = self._run("getvcp", self.VCP_BRIGHTNESS, "--brief") or ""
+        parts = out.split()          # "VCP 10 C 80 100"
+        if len(parts) >= 4 and parts[0] == "VCP" and parts[2] == "C":
+            try:
+                return int(parts[3])
+            except ValueError:
+                return None
+        return None
+
+    def _set_brightness(self, value: int) -> bool:
+        return self._run("setvcp", self.VCP_BRIGHTNESS, str(value)) is not None
+
+    def apply(self, dim: bool) -> None:
+        with self._lock:
+            stored = _get_state(self.RESTORE_KEY) or ""
+            if not dim and not stored:
+                return                              # nichts gedimmt: kein ddcutil-Aufruf noetig
+            if not shutil.which("ddcutil"):
+                self._set_status("ddcutil fehlt (einmal am Pi: sudo apt install ddcutil)")
+                return
+            if not self._find_bus():
+                self._set_status("Monitor antwortet nicht über DDC/CI (oder kein Zugriff auf /dev/i2c-*)")
+                return
+            if dim:
+                if not stored:
+                    current = self._get_brightness()
+                    if current is None:
+                        self._set_status("Monitor meldet keine Helligkeit über DDC/CI")
+                        return
+                    stored = str(current)
+                    _put_state(self.RESTORE_KEY, stored)
+                if self._set_brightness(self.DIM_TO):
+                    self._set_status(f"gedimmt ({stored} → {self.DIM_TO})")
+                else:
+                    self._set_status("Monitor nimmt die Helligkeit über DDC/CI nicht an")
+            else:
+                if self._set_brightness(int(stored)):
+                    _put_state(self.RESTORE_KEY, "")
+                    self._set_status(f"bereit (Helligkeit {stored})")
+                else:
+                    self._set_status(f"Zurücksetzen auf {stored} fehlgeschlagen – nächster Versuch beim Aufwachen")
+
+    def request(self, dim: bool) -> None:
+        with self._cond:
+            self._want = dim
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._worker, daemon=True)
+                self._thread.start()
+            self._cond.notify()
+
+    def _worker(self) -> None:
+        while True:
+            with self._cond:
+                while self._want is None:
+                    self._cond.wait()
+                dim, self._want = self._want, None
+            try:
+                self.apply(dim)
+            except Exception as exc:
+                print(f"screen-save: DDC: {exc}", flush=True)
+
+
+_ddc = DdcDimmer()
+
+
+def _screen_off_cmd(mode: str = "black", ddc_dim: bool = False):
     if _set_backlight("0\n"):
         return
     if mode == "off":
@@ -260,11 +404,14 @@ def _screen_off_cmd(mode: str = "black"):
     else:
         _display_power(True)        # Monitor bleibt an (falls er vorher per DPMS aus war), Touch bleibt aktiv
         _set_blank(True)
+        if ddc_dim:
+            _ddc.request(True)
 
 
 def _screen_on_cmd():
     if not _set_backlight(f"{_max_brightness()}\n"):
         _set_blank(False)
+        _ddc.request(False)
         _display_power(True)
 
 
@@ -276,7 +423,7 @@ def _screen_on_cmd():
 # (screen_input) und auf der Konfig-Seite.
 INPUT_STATE_KEY = "screen_input"
 LAST_INPUT_WRITE_SECONDS = 5.0
-_input_info = {"devices": [], "denied": 0, "error": "", "last_input_at": "", "lost_while_off": 0}
+_input_info = {"devices": [], "denied": 0, "error": "", "last_input_at": "", "lost_while_off": 0, "ddc": ""}
 _last_input_write = 0.0
 _stop_watcher = threading.Event()    # nur fuer Tests
 
@@ -423,10 +570,21 @@ def _input_watcher():
 def main():
     global _screen_off, _touch_wakeup
 
-    # Beim Start: Bildschirm einschalten (auch ein altes Schwarzbild weg), Inaktivitaets-Zeit beginnt jetzt
-    off_mode = "black"
+    # Beim Start: Bildschirm einschalten (auch ein altes Schwarzbild und eine gedimmte Helligkeit weg),
+    # Inaktivitaets-Zeit beginnt jetzt
+    off_style = ("black", False)
     _screen_on_cmd()
     _mark_activity()
+
+    def _stop(signum, frame):
+        # Dienst gestoppt (Update, Neustart, Herunterfahren): Helligkeit und Schwarzbild zuruecksetzen
+        try:
+            _ddc.apply(False)
+            _set_blank(False)
+        finally:
+            raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, _stop)
 
     # Eingabe-Ueberwachung (Touch, Maus, Tastatur) in Hintergrund-Thread starten
     t = threading.Thread(target=_input_watcher, daemon=True)
@@ -447,14 +605,14 @@ def main():
                 _mark_activity()  # Timer fuer Power-Save und Auto-Shutdown zuruecksetzen
 
             elif should_save and not _screen_off:
-                off_mode = screen_mode(cfg)
-                _screen_off_cmd(off_mode)
+                off_style = (screen_mode(cfg), ddc_dim_enabled(cfg))
+                _screen_off_cmd(*off_style)
                 _screen_off = True
-            elif should_save and screen_mode(cfg) != off_mode:
+            elif should_save and (screen_mode(cfg), ddc_dim_enabled(cfg)) != off_style:
                 # Art des Ausschaltens geaendert, waehrend der Bildschirm aus ist
                 _screen_on_cmd()
-                off_mode = screen_mode(cfg)
-                _screen_off_cmd(off_mode)
+                off_style = (screen_mode(cfg), ddc_dim_enabled(cfg))
+                _screen_off_cmd(*off_style)
             elif not should_save and _screen_off:
                 # auch: Debug-Modus eingeschaltet, waehrend der Bildschirm aus war
                 _screen_on_cmd()
