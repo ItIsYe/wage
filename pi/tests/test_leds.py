@@ -541,8 +541,31 @@ def test_limited_strip_pattern_change_forgets_peaks():
 
 def test_all_states_brightness_direct():
     assert {spec["brightness_mode"] for spec in effects.STATES.values()} == {"strip"}
-    # Sternenhimmel im Power-Save mit Regler 12: am Streifen kommt sichtbares Licht an
-    # (rpi_ws281x rechnet Farbe * (Helligkeit + 1) >> 8; frueher hoechstens 1 von 255)
+    # Sternenhimmel im Power-Save: Spitze auf 255 normiert, damit der Regler (Vorgabe 23) direkt wirkt
     L = Layout(TOTAL, segments_from_strips(SIZES))
-    peak = max(max(c) for t in range(0, 70) for c in effects.render("twinkle", L, t / 10, (0, 0, 0)))
-    assert peak * (12 + 1) >> 8 >= 10
+    peak = max(max(c) for t in range(0, 600) for c in effects.render("twinkle", L, t / 5, (0, 0, 0)))
+    assert peak >= 200
+    assert effects.STATES["power_save"]["brightness_default"] == 23
+
+
+def test_twinkle_like_scale():
+    """Sternenhimmel wie an der Waage: Sterne aus 3 Pixeln, rund jeder zehnte an, sanfte Farben, Rest dunkel,
+    Sterne gehen ab und zu an/aus und schimmern leicht (keine Spruenge von Bild zu Bild)."""
+    L = Layout(TOTAL, segments_from_strips(SIZES))
+    frames = [effects.render("twinkle", L, k * 0.12, (0, 0, 0)) for k in range(0, 1000)]  # 2 Minuten wie im Dienst
+    shares = [sum(1 for c in f if c != (0, 0, 0)) / L.n for f in frames]
+    assert 0.03 < sum(shares) / len(shares) < 0.2 and max(shares) < 0.3
+    for f in frames[::40]:
+        lit = [i for i, c in enumerate(f) if c != (0, 0, 0)]
+        for i in lit:                                  # Sterne aus gleichfarbigen Dreiergruppen
+            same = [j for j in lit if L.seg[j] == L.seg[i] and L.k[j] // 3 == L.k[i] // 3]
+            assert all(f[j] == f[i] for j in same)
+        for i in lit:                                  # sanfte Farben: kein Kanal ganz aus, wenn der Stern hell ist
+            if max(f[i]) > 120:
+                assert min(f[i]) > 0
+    toggles = sum(1 for a, b in zip(frames, frames[1:]) for i in range(L.n)
+                  if (a[i] == (0, 0, 0)) != (b[i] == (0, 0, 0))) / 3
+    assert 0.3 < toggles / 120 < 4                     # Sterne an/aus je Sekunde (Waage: etwa 1)
+    jumps = [abs(max(b[i]) - max(a[i])) for a, b in zip(frames, frames[1:]) for i in range(L.n)
+             if a[i] != (0, 0, 0) and b[i] != (0, 0, 0)]
+    assert max(jumps) < 70                             # leichtes Flimmern (Waage: +-4 je Bild), keine Farbspruenge

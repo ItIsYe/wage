@@ -130,20 +130,56 @@ def _scanner(L, t, color):
     return out
 
 
+# Sternenhimmel wie an der Waage (wage-esp32, Standby-Twinkle von Ring 1): ein Stern = 3 Pixel, rund jeder zehnte
+# Stern leuchtet, gedaempft in sanften Farben (Saettigung 180/255, Helligkeit 52..112 mit Gamma 2,8), geht ab und zu
+# an oder aus und flimmert leicht (Waage: Helligkeit je 120-ms-Bild +-4); alles andere bleibt dunkel. Die Spitze
+# ist auf 255 normiert - der Regler "Power-Save" legt die Helligkeit fest (ca. 23 entspricht der Waage mit ihren
+# 90 % Standby-Helligkeit).
+TWINKLE_GROUP = 3
+TWINKLE_SHARE = 0.11
+TWINKLE_SATURATION = 180 / 255
+TWINKLE_VALUE_MIN, TWINKLE_VALUE_MAX = 52, 112
+TWINKLE_JITTER = 4
+TWINKLE_FRAME_SECONDS = 0.12
+_TWINKLE_GAMMA = [(v / 255) ** 2.8 for v in range(256)]
+_TWINKLE_NORM = 255 / _TWINKLE_GAMMA[TWINKLE_VALUE_MAX]
+
+
+def _twinkle_on(star: int, cycle: int) -> bool:
+    return _hash(star, cycle * 3 + 4) < TWINKLE_SHARE
+
+
 def _twinkle(L, t, color):
-    """Sternenhimmel: einzelne Pixel leuchten in zufaelligen Farben auf und verblassen wieder."""
+    """Sternenhimmel: wenige Sterne leuchten gedaempft in sanften Farben, gehen ab und zu an oder aus und
+    flimmern leicht (wie an der Waage)."""
     out = []
+    lo, hi = TWINKLE_VALUE_MIN, TWINKLE_VALUE_MAX
+    mid, swing = (lo + hi) / 2, (hi - lo) / 2 - TWINKLE_JITTER
+    frame = int(t / TWINKLE_FRAME_SECONDS)
+    gamma, norm = _TWINKLE_GAMMA, _TWINKLE_NORM
+    stars = {}
     for i in range(L.n):
-        period = 3.0 + 4.0 * _hash(i, 1)
-        phase = t / period + _hash(i, 2)
-        cycle = int(phase)
-        frac = phase - cycle
-        hue = _hash(i, cycle * 3 + 5)
-        if _hash(i, cycle * 3 + 4) < 0.38:
-            v = (0.25 + 0.75 * _hash(i, cycle * 3 + 6)) * math.sin(math.pi * frac) ** 2
-            out.append(hsv(hue, 1.0, max(v, 0.03)))
-        else:
-            out.append(hsv(hue, 1.0, 0.03))
+        seg = L.seg[i]
+        if seg < 0:
+            out.append((0, 0, 0))
+            continue
+        star = seg * 4096 + L.k[i] // TWINKLE_GROUP
+        c = stars.get(star)
+        if c is None:
+            life = 6.0 + 12.0 * _hash(star, 1)              # so lange bleibt ein Stern an bzw. aus
+            phase = t / life + _hash(star, 2)
+            cycle = int(phase)
+            if not _twinkle_on(star, cycle) or _twinkle_on(star, cycle - 1):
+                c = (0, 0, 0)        # nach einem leuchtenden Abschnitt erst ein dunkler (sonst harter Farbwechsel)
+            else:
+                drift = (0.65 * math.sin(TAU * ((0.02 + 0.04 * _hash(star, 7)) * t + _hash(star, cycle * 3 + 6)))
+                         + 0.35 * math.sin(TAU * ((0.05 + 0.07 * _hash(star, 8)) * t + _hash(star, 9))))
+                jitter = TWINKLE_JITTER * (2 * _hash(star, frame * 5 + 11) - 1)
+                v = min(hi, max(lo, int(mid + swing * drift + jitter + 0.5)))
+                rgb = hsv(_hash(star, cycle * 3 + 5), TWINKLE_SATURATION, v / 255)
+                c = tuple(min(255, int(gamma[x] * norm + 0.5)) for x in rgb)
+            stars[star] = c
+        out.append(c)
     return out
 
 
@@ -157,7 +193,7 @@ EFFECTS = {
     "orbit": ("Rundlauf", "Drei Lichtpunkte kreisen versetzt um den Rahmen", True, _orbit),
     "level": ("Füllstand", "Licht steigt von unten nach oben und sinkt wieder", True, _level),
     "scanner": ("Scanner", "Heller Streifen wandert links und rechts", True, _scanner),
-    "twinkle": ("Sternenhimmel", "Einzelne Pixel funkeln in Zufallsfarben", False, _twinkle),
+    "twinkle": ("Sternenhimmel", "Wenige Sterne schimmern gedämpft in sanften Farben (wie an der Waage)", False, _twinkle),
     "off": ("Aus", "LEDs bleiben dunkel", False, lambda L, t, color: [(0, 0, 0)] * L.n),
 }
 
@@ -173,7 +209,7 @@ STATES = {
     "run": {"name": "Nach einem Lauf", "effect": "wave", "color": "#00ff00",
             "brightness_key": "led_brightness_wave", "brightness_default": 120, "brightness_mode": "strip"},
     "power_save": {"name": "Power-Save", "effect": "twinkle", "color": "#3040ff",
-                   "brightness_key": "led_brightness_power_save", "brightness_default": 12, "brightness_mode": "strip"},
+                   "brightness_key": "led_brightness_power_save", "brightness_default": 23, "brightness_mode": "strip"},
 }
 RUN_EFFECT_SECONDS = 5.0   # so lange zeigt "Nach einem Lauf" sein Muster
 

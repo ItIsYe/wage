@@ -14,7 +14,7 @@ DB = Path(os.getenv("WAGE_PI_DATA_DIR", str(Path(__file__).resolve().parents[1] 
 POLL_SECONDS = 1.0           # DB-Status alle 1s abfragen
 POLL_SECONDS_POWERSAVE = 10.0 # DB-Status im Power-Save alle 10s
 ANIM_SECONDS = 0.08          # LED-Animation alle 80ms (12 FPS) - stabiler bei 322 Pixeln
-ANIM_SECONDS_POWERSAVE = 0.25 # Power-Save: 4 FPS (Sternenhimmel blendet langsam)
+ANIM_SECONDS_POWERSAVE = 0.12 # Power-Save: Sternenhimmel flimmert im Takt der Waage (120 ms)
 # Strombegrenzung: bei atmenden/wandernden Mustern mit dem hellsten Bild der letzten Sekunden rechnen, damit das
 # Muster als Ganzes gedimmt wird statt oben abgeschnitten (siehe power_limit.py). Blitze nicht festhalten.
 LIMIT_HOLD_SECONDS = 15.0
