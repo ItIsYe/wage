@@ -19,6 +19,7 @@
     mode: 'live', selected: 0, view: { yaw: VIEWS.iso[0], pitch: VIEWS.iso[1], zoom: 1 },
     source: null, frames: [], frameTimer: null, t0: 0, gen: 0, fetching: false,
     liveTimer: null, liveMissing: 0, test: null, testUntil: 0, testTimer: null, dirty: false,
+    realActive: false, realTimer: null, realRefresh: null,
     pathPts: [], drawQueued: false,
   };
 
@@ -560,6 +561,8 @@
       });
       S.test = test;
       S.testUntil = Date.now() + 60000;
+      S.realActive = false;          // das Testlicht ersetzt eine laufende Vorschau an den LEDs
+      clearInterval(S.realRefresh);
       byId('btn-test-stop').disabled = false;
       clearInterval(S.testTimer);
       S.testTimer = setInterval(updateTestInfo, 1000);
@@ -601,6 +604,7 @@
 
   function setMode(mode, arg) {
     stopSources();
+    if (mode !== 'preview') stopRealPreview();
     S.mode = mode;
     document.querySelectorAll('#led3d-mode button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
     if (mode === 'live') startLive();
@@ -676,9 +680,10 @@
     S.source = src;
     S.t0 = performance.now() / 1000;
     S.frames = [];
-    setStatus('Vorschau · ' + previewName(src));
+    setStatus('Vorschau · ' + previewName(src) + (byId('led3d-real').checked ? ' · auch an den LEDs' : ''));
     const gen = S.gen;
     fetchFrames(gen);
+    scheduleRealPreview();
     S.frameTimer = setInterval(() => {
       if (gen !== S.gen) return;
       const f = S.frames.shift();
@@ -704,6 +709,63 @@
       S.fetching = false;
     }
   }
+
+  // --- Vorschau an den echten LEDs ------------------------------------------------------------
+  // Solange die Vorschau laeuft (und der Haken gesetzt ist), zeigt der LED-Dienst dasselbe Muster mit den
+  // gerade eingestellten Werten (Muster, Farbe, Helligkeit, Zuordnung). Die Anfrage gilt 30 s und wird alle
+  // 15 s erneuert; verlaesst man die Vorschau oder die Seite, endet sie.
+  function realPreviewSpec() {
+    const src = S.source || { state: 'online' };
+    const num = (id, fallback) => { const e = byId(id); return e && e.value !== '' ? parseInt(e.value, 10) : fallback; };
+    const spec = { total: S.total, segments: S.segcfg, global: num('led-global', S.cfg.pi_led_brightness ?? 32) };
+    if (src.game) return { ...spec, game: src.game, mode: 'strip', brightness: num('led-games', S.cfg.led_brightness_games ?? 90) };
+    const st = S.states.find((x) => x.id === src.state) || {};
+    const choice = stateChoice(src.state);
+    return { ...spec, effect: choice.effect, color: choice.color, mode: st.brightness_mode || 'strip',
+             brightness: num(sliderId(st.brightness_key || ''), S.cfg[st.brightness_key] ?? 80) };
+  }
+
+  async function sendRealPreview() {
+    if (S.mode !== 'preview' || !byId('led3d-real').checked) return;
+    try {
+      await api('/api/v1/config/leds/test', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preview: realPreviewSpec(), seconds: 30 }),
+      });
+      S.realActive = true;
+      S.testUntil = 0;              // ein laufendes Testlicht ist damit beendet
+      updateTestInfo();
+    } catch (err) {
+      setStatus('Vorschau an den LEDs: ' + err.message);
+    }
+  }
+
+  function scheduleRealPreview() {
+    if (S.mode !== 'preview' || !byId('led3d-real').checked) return;
+    clearTimeout(S.realTimer);
+    S.realTimer = setTimeout(sendRealPreview, 250);
+    clearInterval(S.realRefresh);
+    S.realRefresh = setInterval(sendRealPreview, 15000);
+  }
+
+  function stopRealPreview() {
+    clearTimeout(S.realTimer);
+    clearInterval(S.realRefresh);
+    if (!S.realActive) return;
+    S.realActive = false;
+    api('/api/v1/config/leds/test', { method: 'DELETE' }).catch(() => {});
+  }
+
+  byId('led3d-real').addEventListener('change', (e) => {
+    if (e.target.checked) scheduleRealPreview();
+    else stopRealPreview();
+    if (S.mode === 'preview') setStatus('Vorschau · ' + previewName(S.source || { state: 'online' }) + (e.target.checked ? ' · auch an den LEDs' : ''));
+  });
+  // Helligkeitsregler aendern die Vorschau an den LEDs sofort
+  for (const id of ['led-global', 'led-games']) byId(id).addEventListener('input', () => scheduleRealPreview());
+  window.addEventListener('pagehide', () => {
+    if (S.realActive) fetch('/api/v1/config/leds/test', { method: 'DELETE', keepalive: true }).catch(() => {});
+  });
 
   // --- Muster je Zustand ----------------------------------------------------------------------
   const sliderId = (key) => key.replace('led_brightness_', 'led-').replace(/_/g, '-');
@@ -753,8 +815,11 @@
       markDirty();
       const row = e.target.closest('.state-row');
       if (S.mode !== 'preview' || !S.source || S.source.state !== row.dataset.state) setMode('preview', { state: row.dataset.state });
-      else S.frames = [];
-    } else if (e.target.type === 'range') markDirty();
+      else { S.frames = []; scheduleRealPreview(); }
+    } else if (e.target.type === 'range') {
+      markDirty();
+      scheduleRealPreview();
+    }
   });
   byId('state-rows').addEventListener('click', (e) => {
     const b = e.target.closest('.state-preview');
@@ -830,7 +895,7 @@
   else window.addEventListener('resize', resize);
   document.addEventListener('visibilitychange', () => {
     // Hintergrund-Tab: keine Abfragen; beim Zurueckkehren den Modus neu starten
-    if (document.hidden) stopSources();
+    if (document.hidden) { stopSources(); stopRealPreview(); }
     else if (S.model) setMode(S.mode);
   });
   load();

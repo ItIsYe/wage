@@ -427,3 +427,5 @@ pre { white-space: pre-wrap; word-wrap: break-word; background: var(--bg-card2);
 .seg-table td small.seg-count { margin-left: 0; margin-top: 2px; }
 .ring-span { font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; color: var(--text-muted); }
 .seg-table button.ring-test.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.led3d-real { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-muted); margin: 0 auto 0 8px; cursor: pointer; }
+.led3d-real input { width: 18px; height: 18px; min-height: 0; }

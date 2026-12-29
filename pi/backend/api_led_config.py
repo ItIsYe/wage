@@ -237,27 +237,8 @@ def layout_preview(req: LayoutRequest):
     return {"config": lay.config, "errors": lay.errors, "free": lay.free, "pixels": lay.pixels_json()}
 
 
-# Spiele-Lichter zur Vorschau: Lichtzustand relativ zum Vorschau-Start (wie games/lights.py sie setzt)
-GAME_PREVIEWS = [
-    {"id": "lobby", "name": "Lobby"},
-    {"id": "countdown", "name": "Countdown"},
-    {"id": "spin", "name": "Glücksrad"},
-    {"id": "flash", "name": "Blitz (Auflösung)"},
-    {"id": "boom", "name": "Knall"},
-    {"id": "party", "name": "Party (Endstand)"},
-]
-
-
-def _game_light(game: str, t0: float) -> dict:
-    loop = 10.0
-    start = t0 - (t0 % loop)
-    if game == "countdown":
-        return {"effect": "countdown", "end": start + loop, "duration": loop}
-    if game == "spin":
-        return {"effect": "spin", "until": start + 5.0}
-    if game in ("flash", "boom"):
-        return {"effect": game, "key": int(start), "at": start}
-    return {"effect": game if game in {g["id"] for g in GAME_PREVIEWS} else "lobby"}
+# Spiele-Lichter zur Vorschau (wie games/lights.py sie setzt, alle 10 s neu)
+GAME_PREVIEWS = game_lights.PREVIEWS
 
 
 class PreviewRequest(LayoutRequest):
@@ -276,12 +257,12 @@ def effect_preview(req: PreviewRequest):
     lay = _layout_for(req)
     color = led_effects.parse_color(req.color)
     frames = []
-    light = _game_light(req.game, req.t0) if req.game else None
     for i in range(req.frames):
         t = req.t0 + i / req.fps
         if req.test is not None:
             colors = led_effects.test_frame(lay, _test_spec(req.test.get("segment", -1), req.test.get("pixel"), req.test.get("ranges")))
-        elif light is not None:
+        elif req.game:
+            light = game_lights.preview_light(req.game, t)
             colors = game_lights.strip_frame(light, lay.sizes, t, light.get("at"), lay)
         else:
             if req.effect not in led_effects.EFFECTS:
@@ -302,7 +283,12 @@ def live_frame():
             "status": data.get("status", ""), "age": round(time.time() - float(data.get("at", 0)), 2)}
 
 
-def _test_spec(segment=-1, pixel=None, ranges=None) -> dict:
+def _test_spec(segment=-1, pixel=None, ranges=None, preview=None) -> dict:
+    if preview is not None:
+        try:
+            return {"preview": led_effects.parse_preview(preview, {g["id"] for g in GAME_PREVIEWS})}
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, f"Vorschau: {exc}")
     try:
         if ranges is not None:
             parsed = led_effects.parse_ranges(ranges)
@@ -318,14 +304,15 @@ class TestRequest(BaseModel):
     segment: int = Field(default=-1, ge=-1, le=63)                 # -1 = alle Abschnitte
     pixel: Optional[int] = Field(default=None, ge=1, le=MAX_PIXELS)  # Pixel suchen (1 = erstes Pixel)
     ranges: Optional[list] = None                                  # genau diese Bereiche: [[von, bis, Farbe], ...]
+    preview: Optional[dict] = None                                 # Muster-Vorschau an den echten LEDs
     seconds: int = Field(default=30, ge=1, le=led_effects.TEST_MAX_SECONDS)
 
 
 @router.post("/test")
 def start_test(req: TestRequest):
     """Testlicht: eingetragene Bereiche (Pixel "von" weiß, Rest in der Farbe des Abschnitts), Abschnitte der
-    gespeicherten Zuordnung oder ein Pixel suchen."""
-    spec = _test_spec(req.segment, req.pixel, req.ranges)
+    gespeicherten Zuordnung, ein Pixel suchen oder die Muster-Vorschau der Seite an den echten LEDs."""
+    spec = _test_spec(req.segment, req.pixel, req.ranges, req.preview)
     with db_cursor() as (_, cur):
         _set(cur, "led_test", json.dumps({**spec, "until": time.time() + req.seconds}))
     return {"ok": True, "message": "Testlicht an"}

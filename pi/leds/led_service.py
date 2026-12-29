@@ -277,6 +277,42 @@ def show_frame(strip, Color, colors: list, color_scale: float = 1.0) -> list:
     return sent
 
 
+_preview_layout: tuple | None = None   # (Schluessel, Layout) fuer die Vorschau mit eingetragener Zuordnung
+
+
+def preview_frame(spec: dict, total: int, t: float) -> tuple[list, int, float]:
+    """Muster-Vorschau der LED-Konfiguration: (Farben, Streifen-Helligkeit, Farbskalierung).
+
+    Nutzt die in der Seite eingetragene Zuordnung (spec["segments"]), sonst die gespeicherte. Die Pixelzahl
+    bleibt die des laufenden Streifens (eine geaenderte Gesamtzahl gilt erst nach dem Speichern)."""
+    global _preview_layout
+    import effects
+    from game_lights import preview_light, strip_frame
+    from layout import Layout
+    segments = spec.get("segments")
+    if segments:
+        key = (total, segments)
+        if _preview_layout is None or _preview_layout[0] != key:
+            _preview_layout = (key, Layout(total, segments))
+        layout = _preview_layout[1]
+    else:
+        layout = _get_layout()
+    if spec.get("game"):
+        light = preview_light(spec["game"], t)
+        colors = strip_frame(light, layout.sizes, t, light.get("at"), layout)
+    else:
+        colors = effects.render(spec.get("effect", "rainbow"), layout, t,
+                                effects.parse_color(spec.get("color"), (255, 255, 255)))
+    try:
+        value, glob = int(spec.get("brightness", 80)), int(spec.get("global", 32))
+    except (TypeError, ValueError):
+        value, glob = 80, 32
+    value, glob = max(0, min(255, value)), max(0, min(255, glob))
+    if spec.get("mode") == "scale":
+        return colors, glob, value / 255.0
+    return colors, value, 1.0
+
+
 def state_frame(state: str, layout, t: float) -> tuple[list, int, float]:
     """Muster eines Zustands (online/offline/run/power_save): (Farben, Streifen-Helligkeit, Farbskalierung).
 
@@ -402,7 +438,13 @@ if __name__ == "__main__":
                     power_save = _is_power_save()
                     status_shown = None
                     test = effects.active_test(_get_hw_config(), now)
-                    if test is not None:
+                    if test is not None and "preview" in test:
+                        # Muster-Vorschau aus der LED-Konfiguration (auch ungespeicherte Einstellungen)
+                        colors, bright, cscale = preview_frame(test["preview"], total, now)
+                        apply_brightness(strip, bright)
+                        sent = show_frame(strip, Color, colors, cscale)
+                        status_shown = "preview"
+                    elif test is not None:
                         # Testlicht aus der LED-Konfiguration: zeigt Anfang und Laufrichtung der Streifen
                         apply_brightness(strip, max(40, _get_led_brightness()))
                         sent = show_frame(strip, Color, effects.test_frame(layout, test))

@@ -356,3 +356,51 @@ def test_led_config_page_loads_script(client):
 def test_model_json_has_no_internal_fields(name):
     raw = json.loads((Path(LEDS_DIR) / "models" / f"{name}.json").read_text())
     assert "_cum" not in json.dumps(raw)
+
+
+def test_parse_preview():
+    games = {"lobby", "countdown"}
+    p = effects.parse_preview({"effect": "orbit", "color": "#FF0000", "brightness": 120, "mode": "strip"}, games)
+    assert p == {"effect": "orbit", "color": "#ff0000", "mode": "strip", "brightness": 120, "global": 32}
+    p = effects.parse_preview({"game": "countdown", "brightness": 90, "total": 50,
+                               "segments": {"segments": [{"name": "COB_1_1", "from": 1, "to": 50}]}}, games)
+    assert p["game"] == "countdown" and p["total"] == 50 and json.loads(p["segments"])["segments"][0]["to"] == 50
+    for bad in ({"effect": "gibtsnicht"}, {"effect": "orbit", "color": "rot"}, {"game": "boom"},
+                {"effect": "orbit", "brightness": 300}, {"effect": "orbit", "segments": [1]}, "x"):
+        with pytest.raises(ValueError):
+            effects.parse_preview(bad, games)
+
+
+def test_led_service_preview_frame():
+    sys.path.insert(0, LEDS_DIR)
+    try:
+        led = importlib.import_module("led_service")
+        led._hw_config_cache, led._hw_config_cache_at = {"pi_led_brightness": "32"}, time.monotonic() + 999
+        segs = json.dumps({"segments": [{"name": "COB_1_1", "from": 11, "to": 40}]})
+        colors, bright, scale = led.preview_frame({"effect": "solid", "color": "#00ff00", "brightness": 150,
+                                                   "mode": "strip", "segments": segs}, 50, 1.0)
+        assert bright == 150 and scale == 1.0 and len(colors) == 50
+        assert colors[10] == (0, 255, 0) and colors[0] == (0, 0, 0) and colors[45] == (0, 0, 0)
+        colors, bright, scale = led.preview_frame({"effect": "solid", "color": "#ffffff", "brightness": 51,
+                                                   "mode": "scale", "global": 40}, TOTAL, 1.0)
+        assert bright == 40 and abs(scale - 0.2) < 1e-9 and len(colors) == TOTAL       # gespeicherte Zuordnung
+        colors, bright, _ = led.preview_frame({"game": "countdown", "brightness": 90, "segments": segs}, 50, 1003.0)
+        assert bright == 90 and any(colors[10:40]) and all(c == (0, 0, 0) for c in colors[40:])
+    finally:
+        sys.path.remove(LEDS_DIR)
+
+
+def test_api_preview_on_real_leds(client):
+    from backend.database import db_cursor
+    spec = {"effect": "orbit", "color": "#00ff00", "brightness": 100, "mode": "strip",
+            "total": 260, "segments": {"segments": [{"name": "COB_1_1", "from": 1, "to": 100}]}}
+    assert client.post("/api/v1/config/leds/test", json={"preview": spec, "seconds": 30}).status_code == 200
+    with db_cursor() as (_, cur):
+        value = cur.execute("SELECT value FROM app_state WHERE key='led_test'").fetchone()["value"]
+    active = effects.active_test({"led_test": value}, time.time())
+    assert active["preview"]["effect"] == "orbit" and active["preview"]["total"] == 260
+    assert client.post("/api/v1/config/leds/test", json={"preview": {"game": "countdown"}}).status_code == 200
+    bad = client.post("/api/v1/config/leds/test", json={"preview": {"effect": "gibtsnicht"}})
+    assert bad.status_code == 422 and "Vorschau" in bad.json()["detail"]
+    assert client.post("/api/v1/config/leds/test", json={"preview": {"game": "nix"}}).status_code == 422
+    assert client.delete("/api/v1/config/leds/test").status_code == 200
