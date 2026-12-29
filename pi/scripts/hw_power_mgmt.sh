@@ -10,6 +10,7 @@
 set -uo pipefail
 
 log() { echo "[$(date -Iseconds)] [hw_power] $*"; }
+SYS="${WAGE_SYS_ROOT:-/sys}"   # sysfs; fuer Tests auf einen nachgebauten Baum umstellbar
 # Wert in eine sysfs-Datei schreiben; Fehler werden ignoriert. Rückgabe 0 nur bei Erfolg.
 wr() { [ -e "$2" ] && echo "$1" 2>/dev/null > "$2"; }
 
@@ -53,10 +54,12 @@ if command -v rfkill &>/dev/null; then
     rfkill block bluetooth 2>/dev/null && log "Bluetooth deaktiviert" || true
 fi
 
-# === USB Power Management ===
-# Unbenutzte USB-Geräte dürfen schlafen. Ausgenommen sind Geräte, die immer bereit sein müssen:
-# WLAN-Stick (Netzwerk-Schnittstelle: sonst Verbindungsabbrüche) und Eingabegeräte wie der Touchscreen
-# (HID: sonst geht die erste Berührung nach einer Pause verloren). Gespart würde dort ohnehin kaum etwas.
+# === USB: Stromsparen (Auto-Suspend) derzeit komplett aus ===
+# Kein USB-Gerät darf in den Ruhezustand: weder die vorhandenen (auch die USB-Hubs selbst) noch später
+# eingesteckte (usbcore.autosuspend = -1). So kann weder der WLAN-Stick noch der Touchscreen noch ein anderes
+# Gerät wegen Stromsparen ausfallen. Wieder einschalten (dann dürfen nur Geräte außer WLAN/Touch schlafen):
+# Umgebungsvariable WAGE_USB_AUTOSUSPEND=1 für wage-pi-hw-mgmt.service setzen.
+USB_AUTOSUSPEND="${WAGE_USB_AUTOSUSPEND:-0}"
 usb_keep_awake() {
     local d="$1" intf
     for intf in "$d":*; do
@@ -68,10 +71,13 @@ usb_keep_awake() {
 }
 usb_awake=0
 usb_sleep=0
-for d in /sys/bus/usb/devices/*; do
+if [ "$USB_AUTOSUSPEND" != "1" ]; then
+    wr -1 "$SYS/module/usbcore/parameters/autosuspend" && log "USB: Auto-Suspend für neue Geräte aus"
+fi
+for d in "$SYS"/bus/usb/devices/*; do
     case "$(basename "$d")" in *:*) continue ;; esac             # nur Geräte, keine Schnittstellen
     [ -f "$d/power/control" ] || continue
-    if usb_keep_awake "$d"; then
+    if [ "$USB_AUTOSUSPEND" != "1" ] || usb_keep_awake "$d"; then
         wr on "$d/power/control"
         usb_awake=$((usb_awake + 1))
     else
@@ -80,7 +86,11 @@ for d in /sys/bus/usb/devices/*; do
         usb_sleep=$((usb_sleep + 1))
     fi
 done
-log "USB Auto-Suspend: $usb_sleep Geräte dürfen schlafen, $usb_awake bleiben wach (WLAN/Touch)"
+if [ "$USB_AUTOSUSPEND" = "1" ]; then
+    log "USB Auto-Suspend: $usb_sleep Geräte dürfen schlafen, $usb_awake bleiben wach (WLAN/Touch)"
+else
+    log "USB Auto-Suspend: aus – alle $usb_awake USB-Geräte bleiben immer an"
+fi
 
 # === RAM / Swap Optimierung ===
 # Weniger auf SD-Karte auslagern (0=nie, 100=aggressiv)
