@@ -50,14 +50,19 @@ def live_requested(now: float | None = None) -> bool:
     return age <= REQUEST_TTL_SECONDS
 
 
-def write_frame(colors: list, brightness: int, status: str) -> None:
-    """Vom LED-Dienst: aktuelles Bild atomar schreiben (Farben wie an den Streifen gegeben, 0..255)."""
+def write_frame(colors: list, brightness: int, status: str, limit: dict | None = None) -> None:
+    """Vom LED-Dienst: aktuelles Bild atomar schreiben (Farben wie an den Streifen gegeben, 0..255).
+
+    limit: Strombegrenzung {"target": gewuenschte Helligkeit, "applied": tatsaechliche, "ma": geschaetzter Strom,
+    "max": erlaubter Strom} - damit die Oberflaeche zeigen kann, wenn ein Regler wegen der Begrenzung nichts aendert."""
     data = {
         "at": time.time(),
         "brightness": int(brightness),
         "status": status,
         "rgb": "".join(f"{r:02x}{g:02x}{b:02x}" for r, g, b in colors),
     }
+    if limit:
+        data["limit"] = limit
     path = frame_file()
     try:
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".wage-led-live.")

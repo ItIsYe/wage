@@ -69,6 +69,11 @@ class LimitedStrip:
         cap = int(budget * 255 * 255 / (self._sum * MA_PER_CHANNEL))
         return max(0, min(self._target, cap))
 
+    def limit_info(self) -> dict:
+        """Gewuenschte und tatsaechliche Helligkeit, geschaetzter und erlaubter Strom (fuer die Oberflaeche)."""
+        return {"target": self._target, "applied": self._applied, "ma": int(round(self.estimated_ma)),
+                "max": self.max_current_ma}
+
     def show(self) -> None:
         brightness = self.allowed_brightness()
         if brightness != self._applied:

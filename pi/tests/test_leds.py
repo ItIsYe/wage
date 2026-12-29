@@ -344,6 +344,9 @@ def test_api_test_light_and_live(client, tmp_path, monkeypatch):
     ledlive.write_frame([(255, 0, 16), (1, 2, 3)], 40, "running:green")
     live = client.get("/api/v1/config/leds/live").json()
     assert live["ok"] and live["rgb"] == "ff0010010203" and live["brightness"] == 40 and live["status"] == "running:green"
+    assert live["limit"] is None
+    ledlive.write_frame([(255, 0, 0)], 200, "running:green", {"target": 200, "applied": 49, "ma": 1199, "max": 1200})
+    assert client.get("/api/v1/config/leds/live").json()["limit"] == {"target": 200, "applied": 49, "ma": 1199, "max": 1200}
 
 
 def test_led_config_page_loads_script(client):
@@ -427,3 +430,27 @@ def test_led_service_run_watch_and_bad_brightness():
         assert bright == 80 and len(colors) == TOTAL
     finally:
         sys.path.remove(LEDS_DIR)
+
+
+def test_limited_strip_limit_info():
+    from leds.power_limit import LimitedStrip
+
+    class Raw:
+        def __init__(self): self.b = 200
+        def numPixels(self): return 324
+        def getBrightness(self): return self.b
+        def setBrightness(self, b): self.b = b
+        def setPixelColor(self, i, c): pass
+        def show(self): pass
+
+    raw = Raw()
+    strip = LimitedStrip(raw, 1200)
+    strip.setBrightness(200)
+    for i in range(324):
+        strip.setPixelColor(i, 0xFF0000)
+    strip.show()
+    info = strip.limit_info()
+    assert info["target"] == 200 and info["applied"] == raw.b < 60 and info["max"] == 1200 and info["ma"] <= 1200
+    strip.max_current_ma = 0                       # Begrenzung aus: volle Helligkeit
+    strip.show()
+    assert strip.limit_info()["applied"] == 200

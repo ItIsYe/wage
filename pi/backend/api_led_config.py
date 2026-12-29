@@ -280,7 +280,8 @@ def live_frame():
     if not data:
         return {"ok": False}
     return {"ok": True, "rgb": data.get("rgb", ""), "brightness": data.get("brightness", 0),
-            "status": data.get("status", ""), "age": round(time.time() - float(data.get("at", 0)), 2)}
+            "status": data.get("status", ""), "limit": data.get("limit"),
+            "age": round(time.time() - float(data.get("at", 0)), 2)}
 
 
 def _test_spec(segment=-1, pixel=None, ranges=None, preview=None) -> dict:

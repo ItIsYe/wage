@@ -39,7 +39,10 @@
   const segLabel = (i) => specOf(i).label;
   const count = (seg) => (seg.from && seg.to && seg.to >= seg.from ? seg.to - seg.from + 1 : 0);
   const markDirty = () => {
-    if (!S.dirty) { S.dirty = true; const m = byId('msg'); if (m) { m.textContent = 'Änderungen noch nicht gespeichert.'; m.className = 'msg msg-info'; } }
+    if (S.dirty) return;
+    S.dirty = true;
+    const m = byId('msg'); if (m) { m.textContent = 'Änderungen noch nicht gespeichert.'; m.className = 'msg msg-info'; }
+    byId('save-bar').hidden = false;
   };
   const layoutBody = () => ({ pi_led_total: S.total, pi_led_segments: S.segcfg });
 
@@ -628,10 +631,11 @@
       try {
         const d = await api('/api/v1/config/leds/live');
         if (gen !== S.gen) return;
+        showServiceState(d);
         if (d.ok && d.rgb.length === S.pixels.length * 6) {
           S.liveMissing = 0;
           S.colors = hexToColors(d.rgb);
-          setStatus(`Live · ${d.status || ''}`);
+          setStatus(`Live · ${statusName(d.status)}`);
         } else if (++S.liveMissing === 8) {
           S.colors = null;
           setStatus(d.ok ? 'Live: Pixelzahl passt nicht zur Anzeige – erst speichern.' : 'Live: kein Bild vom LED-Dienst (läuft er?). „Vorschau“ zeigt die Muster ohne Hardware.');
@@ -767,6 +771,59 @@
     if (S.realActive) fetch('/api/v1/config/leds/test', { method: 'DELETE', keepalive: true }).catch(() => {});
   });
 
+  // --- Was die LEDs gerade tun: aktiver Zustand und Strombegrenzung --------------------------
+  // Aendert man ein Muster, das gerade nicht aktiv ist (z.B. "Nach einem Lauf"), sieht man am Rahmen nichts -
+  // deshalb zeigt die Seite, welcher Zustand gerade laeuft, und ob die Strombegrenzung die Helligkeit drosselt.
+  const STATUS_STATE = { 'running:green': 'online', 'running:yellow': 'offline', 'running:blue': 'offline',
+                         'event:run_received': 'run', power_save: 'power_save' };
+  function statusName(code) {
+    code = code || '';
+    if (code === 'running:green') return 'Waage online';
+    if (code === 'running:yellow') return 'Waage offline';
+    if (code === 'running:blue') return 'Waage noch nie gemeldet (Offline-Muster)';
+    if (code === 'event:run_received') return 'Nach einem Lauf';
+    if (code === 'power_save') return 'Power-Save';
+    if (code === 'error:red') return 'Fehler (Datenbank)';
+    if (code === 'test') return 'Testlicht';
+    if (code === 'preview') return 'Vorschau aus dieser Seite';
+    if (code.startsWith('games:')) return 'Spiele-Modus (' + code.slice(6) + ')';
+    if (code.startsWith('starting')) return 'LEDs starten';
+    if (code.startsWith('degraded')) return 'LED-Dienst gestört (' + code.slice(9) + ')';
+    return code || 'unbekannt';
+  }
+
+  function showServiceState(d) {
+    const active = byId('state-active');
+    document.querySelectorAll('.state-row[data-state]').forEach((row) => row.classList.remove('active'));
+    if (!d || !d.ok) {
+      active.textContent = 'Der LED-Dienst meldet gerade nichts (läuft er?).';
+      byId('limit-note').hidden = byId('limit-note-2').hidden = true;
+      return;
+    }
+    const st = STATUS_STATE[d.status];
+    const row = st && document.querySelector(`.state-row[data-state="${st}"]`);
+    if (row) row.classList.add('active');
+    active.innerHTML = `Gerade an den LEDs: <b>${esc(statusName(d.status))}</b>` +
+      (row ? ' – Änderungen an dieser Zeile sieht man nach dem Speichern sofort.' : '') +
+      (d.status === 'preview' || d.status === 'test' ? '' : ' Andere Zeilen: mit „▶ Vorschau“ ansehen.');
+    const l = d.limit;
+    const throttled = l && l.max > 0 && l.applied < l.target;
+    const text = throttled
+      ? `⚡ Strombegrenzung drosselt gerade: Helligkeit ${l.target} → ${l.applied} (≈ ${l.ma} mA, erlaubt ${l.max} mA). ` +
+        'Höhere Regler-Werte bringen erst mit höherem Grenzwert unter „Strombegrenzung“ mehr Licht – Netzteil beachten.'
+      : '';
+    for (const id of ['limit-note', 'limit-note-2']) { byId(id).textContent = text; byId(id).hidden = !throttled; }
+  }
+
+  // In den Modi Vorschau/Zuordnung nur Status und Begrenzung abfragen (seltener als im Live-Modus)
+  async function pollServiceState() {
+    if (S.mode === 'live' || document.hidden) return;
+    try { showServiceState(await api('/api/v1/config/leds/live')); } catch (_) { /* naechster Versuch */ }
+  }
+
+  byId('btn-save-bar').addEventListener('click', () => window.saveLedConfig());
+  byId('btn-discard').addEventListener('click', () => { stopRealPreview(); S.dirty = false; location.reload(); });
+
   // --- Muster je Zustand ----------------------------------------------------------------------
   const sliderId = (key) => key.replace('led_brightness_', 'led-').replace(/_/g, '-');
 
@@ -855,6 +912,7 @@
       setView('iso');
       await fetchLayout();
       setMode('live');
+      setInterval(pollServiceState, 1500);
     } catch (err) {
       flash('LED-Konfiguration konnte nicht geladen werden: ' + err.message);
     }
@@ -885,6 +943,7 @@
     try {
       const d = await api('/api/v1/config/leds', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       S.dirty = false;
+      byId('save-bar').hidden = true;
       if (el) { el.textContent = d.message || 'Gespeichert.'; el.className = 'msg msg-ok'; }
     } catch (err) {
       if (el) { el.textContent = 'Nicht gespeichert: ' + err.message; el.className = 'msg msg-err'; }
