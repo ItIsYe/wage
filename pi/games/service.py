@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from common import mode as mode_mod
 from common.runtime import get_pi_addresses
 from backend.database import get_connection, utc_now_iso
+from backend.web_perf import WebPerfMiddleware
 
 from . import catalog
 from .engine import Game
@@ -155,12 +156,16 @@ class Hub:
         with contextlib.suppress(Exception):
             await ws.send_text(json.dumps(msg, ensure_ascii=False))
 
-    def host_state(self) -> dict:
-        now = time.monotonic()
-        return {"type": "state", "mode": self.mode, "room": self.room.public() if self.room else None,
-                "join": self.join, "games": catalog.public(),
-                "game_id": self.game_id if self.game else "",
-                "game": self.game.host_view(now) if self.game else None}
+    def host_state(self, view: dict | None = None) -> dict:
+        """Zustand fuer den Spielbildschirm. view: schon berechnete host_view (pro Broadcast nur einmal)."""
+        if self.game and view is None:
+            view = self.game.host_view(time.monotonic())
+        state = {"type": "state", "mode": self.mode, "room": self.room.public() if self.room else None,
+                 "join": self.join, "game_id": self.game_id if self.game else "",
+                 "game": view if self.game else None}
+        if not self.game:
+            state["games"] = catalog.public()      # Spieleauswahl nur in der Lobby (sonst ~7,5 KB je Update)
+        return state
 
     def player_state(self, player_id: str) -> dict:
         p = self.room.players.get(player_id) if self.room else None
@@ -249,18 +254,34 @@ class Hub:
             await asyncio.sleep(delay)
 
     async def broadcast(self) -> None:
-        for ws in list(self.hosts):
-            await self._send(ws, self.host_state())
+        view = self.game.host_view(time.monotonic()) if self.game else None
+        if self.hosts:
+            state = self.host_state(view)
+            for ws in list(self.hosts):
+                await self._send(ws, state)
         for pid, ws in list(self.sockets.items()):
             await self._send(ws, self.player_state(pid))
-        await self.publish_light()
+        await self.publish_light(view)
 
-    async def publish_light(self) -> None:
+    async def send_sync(self, ws: WebSocket, player_id: str | None) -> None:
+        """Nach dem (Wieder-)Verbinden: Stand nachholen, den das Spiel sonst nur live verschickt."""
+        if not self.game:
+            return
+        try:
+            events = self.game.sync_events(player_id)
+        except Exception as e:
+            print(f"games sync: {e}", flush=True)
+            return
+        for event in events:
+            await self._send(ws, {"type": "game_event", "event": event})
+
+    async def publish_light(self, view: dict | None = None) -> None:
         """Lichtzustand fuer die LED-Streifen (nur bei Aenderung in die Datenbank)."""
         if self.mode != mode_mod.MODE_GAMES:
             return
         now = time.time()
-        view = self.game.host_view(time.monotonic()) if self.game else None
+        if self.game and view is None:
+            view = self.game.host_view(time.monotonic())
         light = light_for(self.game_id if self.game else "", view, now)
         if same_light(self.light, light):
             return
@@ -368,6 +389,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="wage-pi-games", lifespan=lifespan)
+app.add_middleware(WebPerfMiddleware)      # gzip + Browser-Cache fuer Skripte und games.css
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -466,6 +488,7 @@ async def ws_play(ws: WebSocket, token: str = ""):
         with contextlib.suppress(Exception):
             await old.close()
     await hub.broadcast()
+    await hub.send_sync(ws, player.id)
     try:
         while True:
             msg = json.loads(await ws.receive_text() or "{}")
@@ -496,6 +519,7 @@ async def ws_host(ws: WebSocket):
         return
     hub.hosts.add(ws)
     await hub._send(ws, hub.host_state())
+    await hub.send_sync(ws, None)
     try:
         while True:
             msg = json.loads(await ws.receive_text() or "{}")

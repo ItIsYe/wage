@@ -25,11 +25,8 @@ sudo systemctl enable wage-pi-backend wage-pi-network wage-pi-games wage-pi-oled
 # Netzwerk (AP fuer die Waage, WLAN-Liste fuer den USB-Stick): Dienst wage-pi-network
 sudo systemctl start wage-pi-network || true
 
-# Cronjob: ESP-Firmware alle 5 Minuten automatisch syncen
-chmod +x "$ROOT/scripts/firmware_sync_cron.sh"
-CRON_JOB="*/5 * * * * /bin/bash $ROOT/scripts/firmware_sync_cron.sh >> $ROOT/logs/firmware_sync.log 2>&1"
-( crontab -l 2>/dev/null | grep -v "firmware_sync_cron"; echo "$CRON_JOB" ) | crontab -
-echo "Cronjob eingerichtet: ESP-Firmware-Sync alle 5 Minuten"
+# Cronjob: ESP-Firmware stuendlich automatisch abgleichen
+bash "$ROOT/scripts/install_cron.sh"
 
 echo "Installation abgeschlossen"
 echo "Start: sudo systemctl start wage-pi-backend wage-pi-network wage-pi-games wage-pi-oled wage-pi-leds"

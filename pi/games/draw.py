@@ -14,7 +14,7 @@ import json
 import random
 from pathlib import Path
 
-from .engine import Game
+from .engine import Game, ranking
 from .rooms import Room
 
 DATA = Path(__file__).resolve().parent / "data" / "montagsmaler_de.json"
@@ -245,33 +245,29 @@ class Montagsmaler(Game):
             show = set(rng.sample(letters, min(hints, max(0, len(letters) - 2))))
         return " ".join(ch if (i in show or not ch.isalpha()) else "_" for i, ch in enumerate(self.word))
 
-    def _ranking(self) -> list[dict]:
-        rows = [{"id": pid, "name": p.name, "points": self.total.get(pid, 0)} for pid, p in self.room.players.items()]
-        rows.sort(key=lambda r: (-r["points"], r["name"].casefold()))
-        place, prev = 0, None
-        for i, r in enumerate(rows):
-            if r["points"] != prev:
-                place, prev = i + 1, r["points"]
-            r["place"] = place
-        return rows
-
     def _base(self, now: float) -> dict:
         if self.phase == "final":
-            return {"phase": "final", "ranking": self._ranking()}
+            return {"phase": "final", "ranking": ranking(self.room, self.total)}
         v = {"phase": self.phase, "turn": self.turn + 1, "turns": len(self.order), "drawer": self.drawer,
              "drawer_name": self._name(self.drawer),
              "guessed": [self._name(pid) for pid in self.guessed], "guessers": len(self._guessers())}
         if self.phase in ("choose", "draw"):
             v["remaining_ms"] = max(0, int((self.deadline - now) * 1000))
             v["duration_ms"] = (CHOOSE_SECONDS if self.phase == "choose" else self.seconds) * 1000
+        # Die Zeichnung steht nicht im Zustand (der geht bei jedem richtigen Tipp an alle; eine volle Zeichnung
+        # waeren pro Geraet ueber 100 KB): Live kommt sie als Ereignis, beim Verbinden per sync_events().
         if self.phase == "draw":
             v["hint"] = self._hint()
-            v["strokes"] = self.strokes
         if self.phase == "reveal":
-            v.update({"word": self.word, "strokes": self.strokes, "reveal_ms": max(0, int((self.reveal_until - now) * 1000)),
+            v.update({"word": self.word, "reveal_ms": max(0, int((self.reveal_until - now) * 1000)),
                       "round": [{"name": self._name(pid), "points": pts} for pid, pts in self.guessed.items()],
-                      "drawer_points": self.drawer_points, "ranking": self._ranking()[:5]})
+                      "drawer_points": self.drawer_points, "ranking": ranking(self.room, self.total)[:5]})
         return v
+
+    def sync_events(self, player_id: str | None) -> list[dict]:
+        if self.phase in ("draw", "reveal"):
+            return [{"kind": "sync", "turn": self.turn + 1, "strokes": self.strokes}]
+        return []
 
     def host_view(self, now: float) -> dict:
         return self._base(now)

@@ -130,6 +130,13 @@ sudo systemctl daemon-reload
 log "5/7 Netzwerk: Dienst wage-pi-network"
 progress "Netzwerkdienst..." 70
 
+# Cronjob Firmware-Abgleich (stuendlich; aeltere Installationen liefen alle 5 Minuten)
+if [ "$(id -u)" = "0" ]; then
+    sudo -u wage -H bash "$PI/scripts/install_cron.sh" >/dev/null 2>&1 || log "  Hinweis: Cronjob nicht aktualisiert"
+else
+    bash "$PI/scripts/install_cron.sh" >/dev/null 2>&1 || log "  Hinweis: Cronjob nicht aktualisiert"
+fi
+
 # Desktop-Symbole (Waage-Oberfläche starten, Dienste neu starten) für den Desktop-Benutzer wage
 if [ "$(id -u)" = "0" ]; then
     sudo -u wage -H bash "$PI/scripts/install_desktop_shortcuts.sh" >/dev/null 2>&1 \

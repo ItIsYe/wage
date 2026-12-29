@@ -23,6 +23,7 @@ from .api_hardware_config import router as hardware_config_router
 from .api_stats import router as stats_router
 from .api_led_config import router as led_config_router
 from .activity import ActivityMiddleware
+from .web_perf import WebPerfMiddleware
 from .api_esp_proxy import router as esp_proxy_router
 from .api_scale import router as scale_router
 from .api_mode import router as mode_router
@@ -41,6 +42,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="wage-pi", version=APP_VERSION, lifespan=lifespan)
 app.add_middleware(ActivityMiddleware)  # Bedienung im Browser zählt für Power-Save/Auto-Shutdown
+app.add_middleware(WebPerfMiddleware)   # gzip + Browser-Cache fuer Seiten und Seiten-Dateien
 app.mount("/static", StaticFiles(directory=str(PI_ROOT / "frontend" / "static")), name="static")
 templates = Jinja2Templates(directory=str(PI_ROOT / "frontend" / "templates"))
 

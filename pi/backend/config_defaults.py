@@ -6,10 +6,9 @@ DEFAULTS = {
     "last_network_apply_status": "never",
     "last_network_apply_at": "",
     # Pi Hardware
-    "pi_led_count": "8",
     "pi_led_brightness": "32",
-    "pi_led_strip_count": "4",
-    "pi_led_strip_pixels": "40",
+    # Pixel pro Streifen, kommagetrennt, in der Reihenfolge der Kette (frueher zusaetzlich
+    # pi_led_count / pi_led_strip_count / pi_led_strip_pixels - nicht mehr benutzt)
     "pi_led_strip_sizes": "80,80,82,82",
     # LED Pattern Helligkeiten (0-255, bei 22W Powerbank empfohlen max ~80)
     "led_brightness_rainbow": "80",

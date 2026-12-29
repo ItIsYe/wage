@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Wird per Cronjob alle 5 Minuten ausgeführt.
+# Wird per Cronjob stuendlich ausgeführt (scripts/install_cron.sh).
+# Protokolliert nur Änderungen und Fehler; das Log bleibt unter LOG_MAX_BYTES.
 # Prüft ob eine neue ESP-Firmware auf GitHub verfügbar ist und lädt sie automatisch.
 
 set -euo pipefail
@@ -14,10 +15,15 @@ mkdir -p "$(dirname "$LOG_FILE")"
 
 log() { echo "[$(date -Iseconds)] $*" >> "$LOG_FILE"; }
 
+# Log klein halten (frueher wuchs es mit jeder Pruefung um eine Zeile, ohne Ende)
+LOG_MAX_BYTES=262144
+if [[ -f "$LOG_FILE" ]] && (( $(stat -c %s "$LOG_FILE" 2>/dev/null || echo 0) > LOG_MAX_BYTES )); then
+  tail -n 500 "$LOG_FILE" > "$LOG_FILE.tmp" 2>/dev/null && mv "$LOG_FILE.tmp" "$LOG_FILE" || rm -f "$LOG_FILE.tmp"
+fi
+
 # Internet prüfen
 if ! ip route show default | grep -q "default"; then
-  log "Kein Internet — überspringe Sync"
-  exit 0
+  exit 0                        # kein Internet (z.B. Spiele-Modus): normal, nichts protokollieren
 fi
 
 # Welche Firmware liegt tatsächlich im Cache? (Das gecachte Manifest allein sagt das nicht: es kann
@@ -63,8 +69,7 @@ if [[ -z "$LATEST_VERSION" ]]; then
 fi
 
 if [[ "$CACHED_VERSION" == "$LATEST_VERSION" ]]; then
-  log "Bereits aktuell ($LATEST_VERSION) — kein Sync nötig"
-  exit 0
+  exit 0                        # bereits aktuell: der Normalfall, nichts protokollieren
 fi
 
 log "Neue Version gefunden: $CACHED_VERSION -> $LATEST_VERSION — starte Sync..."

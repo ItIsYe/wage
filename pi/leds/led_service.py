@@ -38,7 +38,7 @@ def _get_hw_config() -> dict:
         with sqlite3.connect(DB) as c:
             rows = c.execute(
                 "SELECT key, value FROM app_state WHERE key IN "
-                "('pi_led_count','pi_led_brightness','pi_led_strip_count','pi_led_strip_pixels','pi_led_strip_sizes','power_save_after_minutes','last_run_received_at','last_activity_at','led_brightness_rainbow','led_brightness_pulse_offline','led_brightness_wave','led_brightness_power_save','led_brightness_boot','led_brightness_error','led_brightness_games','pi_led_max_current_ma',"
+                "('pi_led_brightness','pi_led_strip_sizes','power_save_after_minutes','last_run_received_at','last_activity_at','led_brightness_rainbow','led_brightness_pulse_offline','led_brightness_wave','led_brightness_power_save','led_brightness_boot','led_brightness_error','led_brightness_games','pi_led_max_current_ma',"
                 "'pi_mode','pi_mode_boot','pi_mode_since','games_light')"
             ).fetchall()
         _hw_config_cache = {r[0]: r[1] for r in rows}
@@ -51,22 +51,17 @@ def _get_hw_config() -> dict:
     return _hw_config_cache
 
 
+DEFAULT_STRIP_SIZES = [80, 80, 82, 82]
+
+
 def _get_strip_config() -> list[int]:
-    """Gibt Liste mit Pixel-Anzahl pro Streifen zurück."""
-    hw = _get_hw_config()
-    # Individuelle Größen als kommagetrennte Liste, z.B. "80,80,82,82"
-    sizes_str = hw.get("pi_led_strip_sizes", "")
-    if sizes_str:
-        try:
-            sizes = [max(1, int(x.strip())) for x in sizes_str.split(",") if x.strip()]
-            if sizes:
-                return sizes
-        except ValueError:
-            pass
-    # Fallback: gleichmäßige Aufteilung
-    count = int(hw.get("pi_led_strip_count", "4"))
-    pixels = int(hw.get("pi_led_strip_pixels", "40"))
-    return [pixels] * count
+    """Pixel pro Streifen, kommagetrennt in der Reihenfolge der Kette (z.B. "80,80,82,82")."""
+    sizes_str = _get_hw_config().get("pi_led_strip_sizes", "")
+    try:
+        sizes = [max(1, int(x.strip())) for x in sizes_str.split(",") if x.strip()]
+    except ValueError:
+        sizes = []
+    return sizes or list(DEFAULT_STRIP_SIZES)
 
 
 def _get_led_count() -> int:
