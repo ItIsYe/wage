@@ -15,7 +15,7 @@ import math
 import random
 from pathlib import Path
 
-from .engine import Game
+from .engine import Game, ranking
 from .rooms import Room
 
 DATA = Path(__file__).resolve().parent / "data" / "quiz_de.json"
@@ -200,18 +200,6 @@ class Quiz(Game):
         p = self.room.players.get(pid)
         return p.name if p else "?"
 
-    def _ranking(self) -> list[dict]:
-        ids = set(self.total) | set(self.room.players)
-        rows = [{"id": pid, "name": self._name(pid), "points": self.total.get(pid, 0)} for pid in ids
-                if pid in self.room.players]
-        rows.sort(key=lambda r: (-r["points"], r["name"].casefold()))
-        place, prev = 0, None
-        for i, r in enumerate(rows):
-            if r["points"] != prev:
-                place, prev = i + 1, r["points"]
-            r["place"] = place
-        return rows
-
     def _question(self, now: float) -> dict:
         q = self.rounds[self.index]
         v = {"phase": self.phase, "index": self.index + 1, "total": len(self.rounds), "type": q["type"],
@@ -234,7 +222,7 @@ class Quiz(Game):
 
     def host_view(self, now: float) -> dict:
         if self.phase == "final":
-            return {"phase": "final", "ranking": self._ranking(), "total": len(self.rounds)}
+            return {"phase": "final", "ranking": ranking(self.room, self.total), "total": len(self.rounds)}
         v = self._question(now)
         v["answered"] = len(self.answers)
         v["expected"] = len(self._expected() | set(self.answers))
@@ -256,16 +244,16 @@ class Quiz(Game):
             else:
                 rows.sort(key=lambda r: (-r["points"], r["name"].casefold()))
             v["round"] = rows
-            v["ranking"] = self._ranking()[:5]
+            v["ranking"] = ranking(self.room, self.total)[:5]
         return v
 
     def player_view(self, player_id: str, now: float) -> dict:
-        ranking = self._ranking()
-        me = next((r for r in ranking if r["id"] == player_id), None)
-        mine = {"points": me["points"] if me else 0, "place": me["place"] if me else None, "of": len(ranking)}
+        rows = ranking(self.room, self.total)
+        me = next((r for r in rows if r["id"] == player_id), None)
+        mine = {"points": me["points"] if me else 0, "place": me["place"] if me else None, "of": len(rows)}
         if self.phase == "final":
             return {"phase": "final", "me": mine, "ranking": [{k: r[k] for k in ("name", "points", "place")}
-                                                            for r in ranking]}
+                                                            for r in rows]}
         v = self._question(now)
         q = self.rounds[self.index]
         a = self.answers.get(player_id)

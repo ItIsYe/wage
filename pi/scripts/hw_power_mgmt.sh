@@ -54,14 +54,33 @@ if command -v rfkill &>/dev/null; then
 fi
 
 # === USB Power Management ===
-# USB-Devices dürfen schlafen wenn inaktiv
-for dev in /sys/bus/usb/devices/*/power/autosuspend_delay_ms; do
-    wr 2000 "$dev"
+# Unbenutzte USB-Geräte dürfen schlafen. Ausgenommen sind Geräte, die immer bereit sein müssen:
+# WLAN-Stick (Netzwerk-Schnittstelle: sonst Verbindungsabbrüche) und Eingabegeräte wie der Touchscreen
+# (HID: sonst geht die erste Berührung nach einer Pause verloren). Gespart würde dort ohnehin kaum etwas.
+usb_keep_awake() {
+    local d="$1" intf
+    for intf in "$d":*; do
+        [ -d "$intf" ] || continue
+        [ -d "$intf/net" ] && return 0                                   # Netzwerk (WLAN-Stick, LAN-Adapter)
+        [ "$(cat "$intf/bInterfaceClass" 2>/dev/null)" = "03" ] && return 0   # HID (Touch, Tastatur, Maus)
+    done
+    return 1
+}
+usb_awake=0
+usb_sleep=0
+for d in /sys/bus/usb/devices/*; do
+    case "$(basename "$d")" in *:*) continue ;; esac             # nur Geräte, keine Schnittstellen
+    [ -f "$d/power/control" ] || continue
+    if usb_keep_awake "$d"; then
+        wr on "$d/power/control"
+        usb_awake=$((usb_awake + 1))
+    else
+        wr 2000 "$d/power/autosuspend_delay_ms"
+        wr auto "$d/power/control"
+        usb_sleep=$((usb_sleep + 1))
+    fi
 done
-for dev in /sys/bus/usb/devices/*/power/control; do
-    wr auto "$dev"
-done
-log "USB Auto-Suspend aktiviert"
+log "USB Auto-Suspend: $usb_sleep Geräte dürfen schlafen, $usb_awake bleiben wach (WLAN/Touch)"
 
 # === RAM / Swap Optimierung ===
 # Weniger auf SD-Karte auslagern (0=nie, 100=aggressiv)

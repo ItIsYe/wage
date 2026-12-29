@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import random
 
-from .engine import Game
+from .engine import Game, ranking
 from .rooms import Room
 
 LETTERS = "ABCDEFGHIJKLMNOPRSTUVWZ"          # ohne Q, X, Y
@@ -161,17 +161,6 @@ class StadtLandFluss(Game):
         p = self.room.players.get(pid)
         return p.name if p else "?"
 
-    def _ranking(self) -> list[dict]:
-        rows = [{"id": pid, "name": p.name, "points": self.total.get(pid, 0),
-                 "round": self.round_points.get(pid, 0)} for pid, p in self.room.players.items()]
-        rows.sort(key=lambda r: (-r["points"], r["name"].casefold()))
-        place, prev = 0, None
-        for i, r in enumerate(rows):
-            if r["points"] != prev:
-                place, prev = i + 1, r["points"]
-            r["place"] = place
-        return rows
-
     def _review_entries(self) -> list[dict]:
         k = self.review_index
         counts: dict[str, int] = {}
@@ -197,7 +186,7 @@ class StadtLandFluss(Game):
             v.update({"review_index": self.review_index, "category": self.categories[self.review_index],
                       "entries": self._review_entries()})
         else:
-            v["ranking"] = self._ranking()
+            v["ranking"] = ranking(self.room, self.total, round=self.round_points)
         return v
 
     def host_view(self, now: float) -> dict:
@@ -213,7 +202,7 @@ class StadtLandFluss(Game):
         if self.phase == "write":
             v["my_answers"] = mine or [""] * len(self.categories)
             v["can_stop"] = self.stopped_by is None
-        me = next((r for r in self._ranking() if r["id"] == player_id), None)
+        me = next((r for r in ranking(self.room, self.total, round=self.round_points) if r["id"] == player_id), None)
         v["me"] = {"points": me["points"] if me else 0, "round": me["round"] if me else 0,
                    "place": me["place"] if me else None, "of": len(self.room.players)}
         return v

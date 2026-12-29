@@ -17,7 +17,7 @@ import json
 import random
 from pathlib import Path
 
-from .engine import Game, ranking
+from .engine import Game, option as _choice, pick_fresh, ranking
 from .rooms import Room
 
 DATA_WWE = Path(__file__).resolve().parent / "data" / "werwuerde_de.json"
@@ -36,24 +36,6 @@ def load_wwe(path: Path = DATA_WWE) -> list[str]:
         return json.load(f)["questions"]
 
 
-def _pick(pool: list[str], count: int, used: set[str], rng: random.Random) -> list[str]:
-    fresh = [q for q in pool if q not in used]
-    if len(fresh) < count:
-        used.difference_update(pool)
-        fresh = list(pool)
-    chosen = rng.sample(fresh, min(count, len(fresh)))
-    used.update(chosen)
-    return chosen
-
-
-def _choice(value, allowed: tuple, default):
-    try:
-        value = type(default)(value)
-    except (TypeError, ValueError):
-        return default
-    return value if value in allowed else default
-
-
 class WhoWouldRather(Game):
     id = "wwe"
     title = "Wer würde eher …?"
@@ -66,7 +48,7 @@ class WhoWouldRather(Game):
         opts = options or {}
         self.count = _choice(opts.get("rounds"), WWE_ROUNDS, 10)
         self.seconds = _choice(opts.get("seconds"), WWE_TIMES, 20)
-        self.rounds = _pick(questions if questions is not None else load_wwe(), self.count, _wwe_used, self.rng)
+        self.rounds = pick_fresh(questions if questions is not None else load_wwe(), self.count, _wwe_used, self.rng)
         self.index = -1
         self.total: dict[str, int] = {}
         self.received: dict[str, int] = {}      # wie oft jemand genannt wurde (ganzes Spiel)

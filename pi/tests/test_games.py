@@ -733,6 +733,13 @@ def test_draw_strokes_reach_screen_live(games):
         while ev["kind"] != "stroke":
             ev = _recv(host, "game_event")["event"]
         assert ev == {"kind": "stroke", "id": 7, "p": [1, 2, 3, 4], "start": True, "c": 1, "w": 0}
+        # Die Zeichnung steht nicht mehr in jedem Zustand ...
+        assert "strokes" not in service.hub.game.host_view(time.monotonic())
+        # ... ein neu verbundener Bildschirm bekommt sie einmal als "sync"
+        with gc.websocket_connect("/ws/host") as host2:
+            assert "games" not in _recv(host2, "state")             # Spieleauswahl nur in der Lobby
+            ev = _recv(host2, "game_event")["event"]
+            assert ev["kind"] == "sync" and ev["strokes"] == [{"id": 7, "c": 1, "w": 0, "p": [1, 2, 3, 4]}]
 
 
 # --- LEDs und OLED im Spiele-Modus ------------------------------------------------------------
@@ -1326,7 +1333,7 @@ def test_werwolf_deal_and_secrecy():
 def test_werwolf_night_witch_day_vote_village_wins():
     from games.werwolf import WIN_POINTS
     r, ps, g, by_role = _ww(6)
-    wolf, seer, witch, hunter = by_role["wolf"][0], by_role["seer"][0], by_role["witch"][0], by_role["hunter"][0]
+    wolf, seer, witch = by_role["wolf"][0], by_role["seer"][0], by_role["witch"][0]
     villager = by_role["villager"][0]
     assert g.on_host({"cmd": "night"}, 1) and g.phase == "night"
     assert not g.on_player(wolf, {"target": wolf}, 2)                        # nicht sich selbst
@@ -1372,3 +1379,83 @@ def test_werwolf_hunter_and_poison_and_wolves_win():
     assert g.on_player(hunter, {"target": seer}, 6)                          # trifft die Seherin
     # uebrig: Werwolf + Hexe -> Werwoelfe nicht mehr in der Unterzahl
     assert g.phase == "final" and g.winner == "wolves" and g.points() == {wolf: 500}
+
+
+
+# --- Optimierungen -----------------------------------------------------------------------------------
+def test_engine_helpers():
+    import random
+    from games.engine import option, pick_fresh, ranking
+    assert option("10", (5, 10), 8) == 10 and option("x", (5, 10), 8) == 8 and option(7, (5, 10), 8) == 8
+    used = set()
+    rng = random.Random(1)
+    a = pick_fresh(list(range(5)), 3, used, rng)
+    b = pick_fresh(list(range(5)), 2, used, rng)
+    assert len(set(a) | set(b)) == 5                                  # erst alle, dann von vorn
+    c = pick_fresh(list(range(5)), 3, used, rng)
+    assert len(c) == 3
+    r, (a1, b1, c1) = _quiz_room()
+    rows = ranking(r, {a1.id: 10, b1.id: 10}, round={a1.id: 3})
+    assert [x["place"] for x in rows] == [1, 1, 3] and rows[0]["round"] in (0, 3) and rows[2]["points"] == 0
+
+
+def test_host_state_without_catalog_during_game(games):
+    gc, service = games
+    hub = service.hub
+    assert "games" in hub.host_state()
+    code = hub.room.code
+    t1 = gc.post("/api/join", json={"code": code, "name": "Anna"}).json()["token"]
+    with gc.websocket_connect("/ws/host") as host, gc.websocket_connect(f"/ws/play?token={t1}") as p1:
+        _recv(p1, "state")
+        st = _recv(host, "state")
+        while not any(p["connected"] for p in st["room"]["players"]):
+            st = _recv(host, "state")
+        host.send_text(json.dumps({"action": "start_game", "game": "buzzer", "options": {}}))
+        st = _wait_phase(host, "armed")
+        assert "games" not in st and st["game"]["phase"] == "armed"
+        host.send_text(json.dumps({"action": "end_game"}))
+        st = _recv(host, "state")
+        while st.get("game"):
+            st = _recv(host, "state")
+        assert st["games"]
+
+
+def test_web_perf_gzip_and_cache(client):
+    r = client.get("/static/app.js?v=1", headers={"accept-encoding": "gzip"})
+    assert r.status_code == 200 and r.headers["content-encoding"] == "gzip"
+    assert "immutable" in r.headers["cache-control"]
+    r = client.get("/static/app.js", headers={"accept-encoding": "gzip"})
+    assert r.headers["cache-control"] == "no-cache"
+    assert client.get("/", headers={"accept-encoding": "gzip"}).headers.get("content-encoding") == "gzip"
+    assert client.get("/api/v1/status", headers={"accept-encoding": "gzip"}).headers.get("content-encoding") is None
+    from backend.web_perf import _compressible
+    assert not _compressible("/api/v1/status/stream") and not _compressible("/esp-proxy/")
+    assert not _compressible("/api/v1/esp-firmware/latest.bin") and _compressible("/api/v1/runs")
+
+
+def test_games_static_gzip(games):
+    gc, _ = games
+    r = gc.get("/static/host-party.js?v=12", headers={"accept-encoding": "gzip"})
+    assert r.status_code == 200 and r.headers["content-encoding"] == "gzip" and "immutable" in r.headers["cache-control"]
+    assert "renderWerwolf" in r.text
+    for f in ("common.js", "host.js", "host-games.js", "play.js", "play-games.js", "play-party.js"):
+        assert gc.get(f"/static/{f}").status_code == 200
+    html = gc.get("/host").text
+    assert html.index("common.js") < html.index("host-games.js") < html.index("host-party.js") < html.index("/static/host.js")
+
+
+def test_led_strip_sizes_default():
+    import importlib, sys as _sys
+    from pathlib import Path
+    leds_dir = str(Path(__file__).resolve().parents[1] / "leds")
+    _sys.path.insert(0, leds_dir)
+    try:
+        led = importlib.import_module("led_service")
+        led._hw_config_cache, led._hw_config_cache_at = {"pi_led_strip_sizes": "10, 20,5"}, time.time() + 999
+        assert led._get_strip_config() == [10, 20, 5] and led._get_led_count() == 35
+        led._hw_config_cache = {"pi_led_strip_sizes": "kaputt"}
+        assert led._get_strip_config() == [80, 80, 82, 82]
+        led._hw_config_cache = {}
+        assert led._get_strip_config() == [80, 80, 82, 82]
+    finally:
+        _sys.path.remove(leds_dir)

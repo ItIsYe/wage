@@ -766,3 +766,32 @@ def test_games_band_24_forced(rig):
     # zurueck auf 5 GHz: Profil wird neu aufgesetzt
     st = rec.run(Context(settings=settings(ap_channel="11"), games={**GAMES, "band": "5"}, state={}))
     assert st["games"]["band"] == "5 GHz" and "band=a" in (paths.conn_dir / "wage-games-ap.nmconnection").read_text()
+
+
+def test_run_once_writes_status_only_when_changed(tmp_path, rig):
+    from network.service import Service, Store
+    fake, rec, paths, _ = rig
+    db_path = tmp_path / "wage.sqlite3"
+    c = sqlite3.connect(db_path)
+    c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    c.execute("CREATE TABLE devices(device_id TEXT, last_ip TEXT, last_seen_at TEXT)")
+    net.migrate(c)
+    net.save(c, settings())
+    c.commit()
+    c.close()
+    store = Store(db_path)
+    writes = []
+    real_put = store.put
+    store.put = lambda values: (writes.append(dict(values)), real_put(values))[1]
+    svc = Service(store, rec)
+    s = svc.applied_settings()
+    writes.clear()
+    svc.run_once(s)
+    first = [w for w in writes if "network_status" in w]
+    assert first                                              # erster Abgleich schreibt den Status
+    writes.clear()
+    svc.run_once(s)                                           # nichts geaendert -> kein Schreibzugriff
+    assert not [w for w in writes if "network_status" in w or "network_service_state" in w]
+    svc.events.append("Test-Ereignis")
+    svc.run_once(s)
+    assert [w for w in writes if "network_status" in w]       # Aenderung -> wieder geschrieben

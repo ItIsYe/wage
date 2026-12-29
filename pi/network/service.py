@@ -38,6 +38,7 @@ POLL_SECONDS = 2
 MAX_EVENTS = 30
 
 K_REQUEST, K_DONE, K_APPLIED = "network_apply_request", "network_apply_done", "network_applied"
+STATUS_REFRESH_SECONDS = 600          # Status spaetestens so oft neu schreiben (Zeitstempel frisch halten)
 K_STATUS, K_SERVICE_STATE = "network_status", "network_service_state"
 K_LAST_STATUS, K_LAST_AT = "last_network_apply_status", "last_network_apply_at"
 K_OTA_UNTIL = "esp_ota_active_until"
@@ -170,6 +171,8 @@ def ap_credentials_changed(a: NetworkSettings, b: NetworkSettings) -> bool:
 class Service:
     def __init__(self, store: Store, reconciler: Reconciler, scale: ScaleClient | None = None,
                  wait_seconds: float = SCALE_WAIT_SECONDS, poll_seconds: float = POLL_SECONDS):
+        self._written: dict[str, str] = {}      # zuletzt geschriebene Status-Werte (ohne Zeitstempel)
+        self._written_at = float("-inf")
         self.store = store
         self.reconciler = reconciler
         self.scale = scale or ScaleClient()
@@ -205,8 +208,19 @@ class Service:
         status = self.reconciler.run(ctx)
         status["events"] = list(self.events)
         status["applied_at"] = self.store.get(K_LAST_AT).get(K_LAST_AT, "")
-        self.store.put({K_STATUS: json.dumps(status, ensure_ascii=False),
-                        K_SERVICE_STATE: json.dumps(self.state, ensure_ascii=False)})
+        values = {K_STATUS: json.dumps(status, ensure_ascii=False),
+                  K_SERVICE_STATE: json.dumps(self.state, ensure_ascii=False)}
+        # Nur Geaendertes schreiben: der Abgleich laeuft alle 30 s, meist ohne Aenderung (schont die SD-Karte).
+        # Der Zeitstempel allein zaehlt nicht als Aenderung; spaetestens alle STATUS_REFRESH_SECONDS wird er erneuert.
+        compare = {K_STATUS: json.dumps({k: v for k, v in status.items() if k != "updated_at"}, ensure_ascii=False),
+                   K_SERVICE_STATE: values[K_SERVICE_STATE]}
+        due = time.monotonic() - self._written_at >= STATUS_REFRESH_SECONDS
+        changed = {k: values[k] for k in values if due or self._written.get(k) != compare[k]}
+        if changed:
+            self.store.put(changed)
+            self._written.update({k: compare[k] for k in changed})
+            if due or K_STATUS in changed:
+                self._written_at = time.monotonic()
         return status
 
     def handle_request(self, request_id: str) -> None:

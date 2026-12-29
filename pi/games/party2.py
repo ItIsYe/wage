@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import teams as teams_mod
 from .draw import distance, norm
-from .engine import Game, ranking
+from .engine import Game, option as _choice, pick_fresh, ranking
 from .rooms import Room
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -35,24 +35,6 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 def _load(name: str, key: str) -> list:
     with open(DATA_DIR / name, encoding="utf-8") as f:
         return json.load(f)[key]
-
-
-def _choice(value, allowed: tuple, default):
-    try:
-        value = type(default)(value)
-    except (TypeError, ValueError):
-        return default
-    return value if value in allowed else default
-
-
-def _pick(pool: list, count: int, used: set, key, rng: random.Random) -> list:
-    fresh = [x for x in pool if key(x) not in used]
-    if len(fresh) < count:
-        used.difference_update(key(x) for x in pool)
-        fresh = list(pool)
-    chosen = rng.sample(fresh, min(count, len(fresh)))
-    used.update(key(x) for x in chosen)
-    return chosen
 
 
 def _connected(room: Room) -> list[str]:
@@ -105,7 +87,7 @@ class BluffQuiz(Game):
         self.count = _choice(opts.get("rounds"), BLUFF_ROUNDS, 8)
         self.seconds = _choice(opts.get("seconds"), BLUFF_TIMES, 60)
         pool = questions if questions is not None else _load("bluff_de.json", "questions")
-        self.rounds = _pick(pool, self.count, _bluff_used, lambda q: q["q"], self.rng)
+        self.rounds = pick_fresh(pool, self.count, _bluff_used, self.rng, key=lambda q: q["q"])
         self.index = -1
         self.total: dict[str, int] = {}
         self.lies: dict[str, str] = {}
@@ -288,7 +270,7 @@ class Undercover(Game):
         wanted = _choice((options or {}).get("undercover"), tuple(UC_COUNTS), 1)
         n_uc = 2 if wanted == 2 and len(players) >= 7 else 1
         pool = pairs if pairs is not None else _load("undercover_de.json", "pairs")
-        pair = _pick(pool, 1, _uc_used, lambda p: p[0], self.rng)[0]
+        pair = pick_fresh(pool, 1, _uc_used, self.rng, key=lambda p: p[0])[0]
         civil, under = (pair[0], pair[1]) if self.rng.random() < 0.5 else (pair[1], pair[0])
         self.words = {"civil": civil, "undercover": under}
         self.players = list(players)

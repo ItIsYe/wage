@@ -180,8 +180,10 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   danach 200; exakt getroffen +250. Die Frage endet früher, wenn alle geantwortet haben; die Auflösung geht nach
   12 s von selbst weiter. Punkte kommen beim Zurückkehren in die Gesamtwertung des Raums.
   Fragenkatalog: `pi/games/data/quiz_de.json` (bei Auswahlfragen steht die richtige Antwort vorn).
-- Neues Spiel: Klasse auf Basis von `games/engine.py`, Eintrag in `games/catalog.py`, Ansicht in
-  `games/static/host.js` und `play.js`.
+- Neues Spiel: Klasse auf Basis von `games/engine.py` (Helfer dort: `ranking`, `option`, `pick_fresh`,
+  `sync_events` für Stand nach dem Verbinden), Eintrag in `games/catalog.py`, Ansicht für Bildschirm und Handy in
+  `games/static/host-*.js` und `play-*.js` (gemeinsame Helfer in `common.js`; `host.js`/`play.js` sind Lobby,
+  Verbindung und Verteilung auf die Spiele).
 - **4 gewinnt / Tic-Tac-Toe**: zwei Spieler am Handy (vor dem Start auswählen, sonst zufällig), alle anderen
   schauen am Bildschirm zu. 1 Runde oder Best of 3, wer anfängt wechselt. 30 s pro Zug, danach Zufallszug.
   Punkte: Rundensieg 500, Unentschieden je 200, Sieger des Duells +500.

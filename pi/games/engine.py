@@ -7,6 +7,8 @@ Alle Methoden laufen unter der Sperre des Spieldiensts - kein eigenes Locking no
 """
 from __future__ import annotations
 
+import random
+
 import time
 
 from .rooms import Room
@@ -41,6 +43,11 @@ class Game:
     def tick(self, now: float) -> bool:
         return False
 
+    def sync_events(self, player_id: str | None) -> list[dict]:
+        """Ereignisse, die ein (neu) verbundener Bildschirm (player_id None) oder ein Handy braucht, um den Stand
+        nachzuholen, den sonst nur Live-Ereignisse liefern (Montagsmaler: die bisherige Zeichnung)."""
+        return []
+
     def wake_at(self) -> float | None:
         """Naechster Zeitpunkt (monotonic), zu dem tick() genau laufen soll (z.B. Startsignal beim Buzzer).
         Ohne Angabe laeuft tick() im normalen Takt des Spieldienstes (TICK_SECONDS)."""
@@ -62,9 +69,11 @@ class Game:
         return {}
 
 
-def ranking(room: Room, totals: dict[str, int]) -> list[dict]:
-    """Rangliste aller Spieler im Raum (gleiche Punkte = gleicher Platz)."""
-    rows = [{"id": pid, "name": p.name, "points": totals.get(pid, 0)} for pid, p in room.players.items()]
+def ranking(room: Room, totals: dict[str, int], **columns: dict) -> list[dict]:
+    """Rangliste aller Spieler im Raum (gleiche Punkte = gleicher Platz).
+    columns: weitere Spalten je Spieler, z.B. ranking(room, total, round=round_points)."""
+    rows = [{"id": pid, "name": p.name, "points": totals.get(pid, 0),
+             **{k: col.get(pid, 0) for k, col in columns.items()}} for pid, p in room.players.items()]
     rows.sort(key=lambda r: (-r["points"], r["name"].casefold()))
     place, prev = 0, None
     for i, r in enumerate(rows):
@@ -72,6 +81,26 @@ def ranking(room: Room, totals: dict[str, int]) -> list[dict]:
             place, prev = i + 1, r["points"]
         r["place"] = place
     return rows
+
+
+def option(value, allowed, default):
+    """Spiel-Option aus dem Startdialog: in den Typ von default wandeln, sonst default."""
+    try:
+        value = type(default)(value)
+    except (TypeError, ValueError):
+        return default
+    return value if value in allowed else default
+
+
+def pick_fresh(pool: list, count: int, used: set, rng: random.Random, key=lambda x: x) -> list:
+    """count zufaellige Eintraege, die in used noch nicht vorkamen (ist der Vorrat erschoepft, beginnt er von vorn)."""
+    fresh = [x for x in pool if key(x) not in used]
+    if len(fresh) < count:
+        used.difference_update(key(x) for x in pool)
+        fresh = list(pool)
+    chosen = rng.sample(fresh, min(count, len(fresh)))
+    used.update(key(x) for x in chosen)
+    return chosen
 
 
 def monotonic() -> float:
