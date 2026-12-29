@@ -1,3 +1,4 @@
+import json
 from typing import Literal
 
 from fastapi import APIRouter
@@ -8,6 +9,7 @@ from .database import db_cursor
 router = APIRouter(prefix="/api/v1/config/hardware", tags=["hardware-config"])
 
 _KEYS = ("pi_oled_rotation", "pi_oled_driver", "power_save_after_minutes", "auto_shutdown_after_minutes")
+_SCREEN_INPUT_KEY = "screen_input"   # vom Bildschirm-Dienst: erkannte Eingabegeraete, letzte Bedienung
 
 
 class HardwareConfig(BaseModel):
@@ -29,13 +31,19 @@ def _int(state: dict, key: str, default: int) -> int:
 
 def _read_hardware_config() -> dict:
     with db_cursor() as (_, cur):
-        rows = cur.execute(f"SELECT key, value FROM app_state WHERE key IN ({','.join('?' * len(_KEYS))})", _KEYS).fetchall()
+        keys = _KEYS + (_SCREEN_INPUT_KEY,)
+        rows = cur.execute(f"SELECT key, value FROM app_state WHERE key IN ({','.join('?' * len(keys))})", keys).fetchall()
     state = {r["key"]: r["value"] for r in rows}
+    try:
+        screen_input = json.loads(state.get(_SCREEN_INPUT_KEY) or "null")
+    except ValueError:
+        screen_input = None
     return {
         "pi_oled_rotation": _int(state, "pi_oled_rotation", 0),
         "pi_oled_driver": state.get("pi_oled_driver") if state.get("pi_oled_driver") in ("ssd1306", "sh1106") else "ssd1306",
         "power_save_after_minutes": _int(state, "power_save_after_minutes", 1),
         "auto_shutdown_after_minutes": _int(state, "auto_shutdown_after_minutes", 10),
+        "screen_input": screen_input if isinstance(screen_input, dict) else None,
     }
 
 
