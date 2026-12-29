@@ -146,11 +146,22 @@ def test_test_frame_and_active_test():
     assert all(one[i] == (0, 0, 0) for i in range(100) if not 50 <= i < 60)
     every = effects.test_frame(L, {"segment": -1})
     assert every[0] == every[50] == (255, 255, 255) and every[45] == (0, 0, 0)
+    # eingetragene Bereiche (unabhaengig von der Zuordnung, auch freie Pixel)
+    rng = effects.test_frame(L, {"ranges": [[41, 45, 1], [98, 120, 3]]})
+    assert rng[40] == (255, 255, 255) and rng[41][1] > rng[44][1] > 0 and rng[41][0] == 0
+    assert rng[39] == (0, 0, 0) and rng[45] == (0, 0, 0) and rng[97] == (255, 255, 255) and rng[99][0] > 0
+    assert len(rng) == 100                                       # ueber das Kettenende hinaus abgeschnitten
+    assert effects.parse_ranges([[1, 5, 0]]) == [[1, 5, 0]]
+    for bad in ([[5, 1, 0]], [[0, 3, 0]], [[1, 2]], "x", [[1, 2, 0]] * 17):
+        with pytest.raises(ValueError):
+            effects.parse_ranges(bad)
     finder = effects.test_frame(L, {"pixel": 45})                # Pixel suchen zeigt auch freie Pixel
     assert finder[44] == (255, 255, 255) and finder[43][0] > 0 and finder[45][1] > 0 and finder[30] == (0, 0, 0)
     now = time.time()
     assert effects.active_test({"led_test": json.dumps({"segment": 1, "until": now + 10})}, now) == {"segment": 1}
     assert effects.active_test({"led_test": json.dumps({"pixel": 7, "until": now + 10})}, now) == {"pixel": 7}
+    assert effects.active_test({"led_test": json.dumps({"ranges": [[3, 9, 2]], "until": now + 10})}, now) == {"ranges": [[3, 9, 2]]}
+    assert effects.active_test({"led_test": json.dumps({"ranges": [[9, 3, 2]], "until": now + 10})}, now) is None
     assert effects.active_test({"led_test": json.dumps({"segment": 1, "until": now - 1})}, now) is None
     assert effects.active_test({"led_test": ""}, now) is None
     assert effects.active_test({"led_test": "{kaputt"}, now) is None
@@ -275,6 +286,9 @@ def test_api_model_layout_preview(client):
     assert pv["frames"][0][-120:] == "0" * 120                            # freie Pixel dunkel
     tf = client.post("/api/v1/config/leds/preview", json={**body, "test": {"segment": 1}, "frames": 1}).json()
     assert tf["frames"][0][600:606] == "ffffff"                           # Pixel 101 = Anfang Ring 2 Abschnitt 1
+    rf = client.post("/api/v1/config/leds/preview", json={**body, "test": {"ranges": [[205, 215, 0]]}, "frames": 1}).json()
+    assert rf["frames"][0][204 * 6:205 * 6] == "ffffff" and rf["frames"][0][203 * 6:204 * 6] == "000000"
+    assert client.post("/api/v1/config/leds/preview", json={**body, "test": {"ranges": [[5, 1, 0]]}}).status_code == 422
     pf = client.post("/api/v1/config/leds/preview", json={**body, "test": {"pixel": 210}, "frames": 1}).json()
     assert pf["frames"][0][209 * 6:210 * 6] == "ffffff"
     for game in ("lobby", "countdown", "spin", "flash", "boom", "party"):
@@ -296,6 +310,11 @@ def test_api_test_light_and_live(client, tmp_path, monkeypatch):
     assert effects.active_test({"led_test": saved()}, time.time()) == {"segment": 2}
     assert client.post("/api/v1/config/leds/test", json={"pixel": 101, "seconds": 30}).status_code == 200
     assert effects.active_test({"led_test": saved()}, time.time()) == {"pixel": 101}
+    r = client.post("/api/v1/config/leds/test", json={"ranges": [[101, 150, 1], [151, 160, 2]], "seconds": 30})
+    assert r.status_code == 200
+    assert effects.active_test({"led_test": saved()}, time.time()) == {"ranges": [[101, 150, 1], [151, 160, 2]]}
+    assert client.post("/api/v1/config/leds/test", json={"ranges": [[150, 101, 1]]}).status_code == 422
+    assert client.post("/api/v1/config/leds/test", json={"ranges": [[1, 3000, 1]]}).status_code == 422
     assert client.post("/api/v1/config/leds/test", json={"segment": 2, "seconds": 999}).status_code == 422
     assert client.post("/api/v1/config/leds/test", json={"pixel": 0}).status_code == 422
     assert client.delete("/api/v1/config/leds/test").status_code == 200

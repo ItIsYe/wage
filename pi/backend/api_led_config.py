@@ -281,7 +281,7 @@ def effect_preview(req: PreviewRequest):
     for i in range(req.frames):
         t = req.t0 + i / req.fps
         if req.test is not None:
-            colors = led_effects.test_frame(lay, _test_spec(req.test.get("segment", -1), req.test.get("pixel")))
+            colors = led_effects.test_frame(lay, _test_spec(req.test.get("segment", -1), req.test.get("pixel"), req.test.get("ranges")))
         elif light is not None:
             colors = game_lights.strip_frame(light, lay.sizes, t, light.get("at"), lay)
         else:
@@ -303,23 +303,30 @@ def live_frame():
             "status": data.get("status", ""), "age": round(time.time() - float(data.get("at", 0)), 2)}
 
 
-def _test_spec(segment, pixel) -> dict:
+def _test_spec(segment=-1, pixel=None, ranges=None) -> dict:
     try:
+        if ranges is not None:
+            parsed = led_effects.parse_ranges(ranges)
+            if any(b > MAX_PIXELS for _, b, _ in parsed):
+                raise ValueError
+            return {"ranges": parsed}
         return {"pixel": int(pixel)} if pixel is not None else {"segment": int(segment)}
     except (TypeError, ValueError):
-        raise HTTPException(422, "Testlicht: Abschnitt bzw. Pixel als Zahl angeben")
+        raise HTTPException(422, "Testlicht: Bereiche als [von, bis, Farbe] (von ≤ bis), Abschnitt bzw. Pixel als Zahl")
 
 
 class TestRequest(BaseModel):
     segment: int = Field(default=-1, ge=-1, le=63)                 # -1 = alle Abschnitte
     pixel: Optional[int] = Field(default=None, ge=1, le=MAX_PIXELS)  # Pixel suchen (1 = erstes Pixel)
+    ranges: Optional[list] = None                                  # genau diese Bereiche: [[von, bis, Farbe], ...]
     seconds: int = Field(default=30, ge=1, le=led_effects.TEST_MAX_SECONDS)
 
 
 @router.post("/test")
 def start_test(req: TestRequest):
-    """Testlicht: Abschnitt (Pixel "von" weiß, Verlauf in Laufrichtung), alle Abschnitte farbig oder ein Pixel suchen."""
-    spec = _test_spec(req.segment, req.pixel)
+    """Testlicht: eingetragene Bereiche (Pixel "von" weiß, Rest in der Farbe des Abschnitts), Abschnitte der
+    gespeicherten Zuordnung oder ein Pixel suchen."""
+    spec = _test_spec(req.segment, req.pixel, req.ranges)
     with db_cursor() as (_, cur):
         _set(cur, "led_test", json.dumps({**spec, "until": time.time() + req.seconds}))
     return {"ok": True, "message": "Testlicht an"}

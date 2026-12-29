@@ -61,7 +61,8 @@
     <span id="test-info" class="hint" style="margin:0"></span>
   </div>
   <p class="hint">Die Pixelnummern zählen durchgehend über die ganze Kette (1 = erstes Pixel am Pi). Pixel ohne Abschnitt bleiben aus.
-    Testlicht: Pixel „von“ leuchtet weiß, danach wird der Abschnitt in Laufrichtung dunkler – stimmt es mit der Ansicht oben („Zuordnung“) überein, passt die Richtung.
+    „Bereich zeigen“ lässt genau die eingetragenen Pixel an den echten LEDs leuchten (auch vor dem Speichern): Pixel „von“ weiß, der Rest in der Farbe des Abschnitts.
+    Die Ansicht oben („Zuordnung“) zeigt dasselbe – sitzt das weiße Pixel an derselben Stelle, stimmen Bereich und Richtung.
     „Pixel suchen“ lässt eine Nummer weiß aufleuchten (davor rot, danach grün).</p>
 </div>
 
@@ -115,5 +116,5 @@
     <button type="button" onclick="window.location.href='/config'" class="btn-secondary">← Zurück</button>
   </div>
 </div>
-<script defer src="/static/led-config.js?v=2"></script>
+<script defer src="/static/led-config.js?v=3"></script>
 {% endblock %}

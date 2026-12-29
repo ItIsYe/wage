@@ -298,9 +298,11 @@ LED-Ringe hintereinander, Ringe 2 und 3 mit Lücken). Unter **Konfiguration → 
   und bei den ganzen Ringen der Startpunkt (Anteil des Umlaufs, 0 % = rechts Mitte). Pixel ohne Abschnitt bleiben
   aus; Überschneidungen oder Nummern außerhalb der Kette werden angezeigt und nicht gespeichert.
 - Ein Klick auf einen Abschnitt im Modell wählt ihn aus, beim ganzen Ring setzt ein zweiter Klick dort den Startpunkt.
-- **Testlicht** je Abschnitt oder für alle: an den echten LEDs leuchtet Pixel „von“ weiß, danach wird der
-  Abschnitt in Laufrichtung dunkler. **Pixel suchen**: eine Nummer leuchtet weiß (davor rot, danach grün), auch
-  wenn sie keinem Abschnitt gehört.
+- **Bereich zeigen** (Knopf je Abschnitt, nochmal drücken = aus) bzw. **Alle Abschnitte testen**: an den echten
+  LEDs leuchten genau die eingetragenen Pixel, auch vor dem Speichern – Pixel „von“ weiß, der Rest in der Farbe
+  des Abschnitts. Ändert man die Zahlen, während es leuchtet, folgt das Licht. Die 3D-Ansicht („Zuordnung“) zeigt
+  dasselbe an der Stelle, an der das Modell die Pixel vermutet. **Pixel suchen**: eine Nummer leuchtet weiß (davor
+  rot, danach grün), auch wenn sie keinem Abschnitt gehört.
 - Ältere Stände (Pixel pro Streifen + Ring je Streifen) werden beim ersten Öffnen in Bereiche je Abschnitt umgerechnet.
 
 Neue Modell-Version (z.B. V43): STEP-Datei mit denselben Teilenamen (`COB_<ring>_<abschnitt>` für die

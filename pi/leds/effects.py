@@ -220,11 +220,22 @@ FINDER_SPAN = 4      # Pixel suchen: so viele Nachbarn davor (rot) und danach (g
 def test_frame(layout, test: dict) -> list[tuple]:
     """Testlicht an den echten LEDs (zeigt bewusst auch Pixel ohne Abschnitt).
 
-    {"segment": i}   nur dieser Abschnitt: Pixel "von" weiss, danach Verlauf gruen -> blau, der dunkler wird
-    {"segment": -1}  alle Abschnitte, jeder in seiner Farbe (Pixel "von" weiss, Verlauf zum Ende dunkler)
-    {"pixel": n}     Pixel suchen: Nummer n (1 = erstes) hell weiss, die Nachbarn davor rot, danach gruen"""
+    {"ranges": [[von, bis, farbe], ...]}  genau diese Pixelnummern (1 = erstes, einschliesslich), unabhaengig
+                     von der gespeicherten Zuordnung: Pixel "von" weiss, der Rest in TEST_COLORS[farbe], zum
+                     Ende hin dunkler (so leuchtet, was gerade in der Oberflaeche eingetragen ist)
+    {"segment": i}   Abschnitt i der Zuordnung: Pixel "von" weiss, danach Verlauf gruen -> blau
+    {"segment": -1}  alle Abschnitte, jeder in seiner Farbe
+    {"pixel": n}     Pixel suchen: Nummer n hell weiss, die Nachbarn davor rot, danach gruen"""
     n = layout.n
     out = [(0, 0, 0)] * n
+    if "ranges" in test:
+        for a, b, c in test["ranges"]:
+            a, b = max(1, int(a)), min(n, int(b))
+            color = TEST_COLORS[int(c) % len(TEST_COLORS)]
+            for p in range(a, b + 1):
+                f = (p - a) / (b - a) if b > a else 0.0
+                out[p - 1] = (255, 255, 255) if p == a else scale(color, 1 - 0.7 * f)
+        return out
     if "pixel" in test:
         p = int(test["pixel"]) - 1
         for d in range(-FINDER_SPAN, FINDER_SPAN + 1):
@@ -247,8 +258,27 @@ def test_frame(layout, test: dict) -> list[tuple]:
     return out
 
 
+MAX_TEST_RANGES = 16
+
+
+def parse_ranges(raw) -> list[list[int]]:
+    """[[von, bis, farbe], ...] pruefen (von <= bis, hoechstens MAX_TEST_RANGES); wirft ValueError."""
+    if not isinstance(raw, list) or len(raw) > MAX_TEST_RANGES:
+        raise ValueError("Bereiche als Liste angeben")
+    out = []
+    for item in raw:
+        if not isinstance(item, (list, tuple)) or len(item) != 3:
+            raise ValueError("Bereich als [von, bis, farbe]")
+        a, b, c = (int(v) for v in item)
+        if a < 1 or b < a:
+            raise ValueError("Bereich: von >= 1 und bis >= von")
+        out.append([a, b, c])
+    return out
+
+
 def active_test(values: dict, now: float):
-    """Laufendes Testlicht aus app_state "led_test" ({"segment": i} oder {"pixel": n}, dazu "until") oder None."""
+    """Laufendes Testlicht aus app_state "led_test" ({"ranges": ...}, {"segment": i} oder {"pixel": n}, dazu
+    "until") oder None."""
     import json
     try:
         test = json.loads(values.get("led_test") or "null")
@@ -260,6 +290,8 @@ def active_test(values: dict, now: float):
         until = float(test.get("until", 0))
         if "pixel" in test:
             out = {"pixel": int(test["pixel"])}
+        elif "ranges" in test:
+            out = {"ranges": parse_ranges(test["ranges"])}
         else:
             out = {"segment": int(test.get("segment", -1))}
     except (TypeError, ValueError):

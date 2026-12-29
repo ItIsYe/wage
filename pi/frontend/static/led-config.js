@@ -319,7 +319,7 @@
           <small class="seg-count">${n ? n + ' Pixel' : 'frei'}</small></td>
         <td>${start}</td>
         <td><button type="button" class="btn-secondary seg-dir">${dir}</button></td>
-        <td><button type="button" class="btn-secondary seg-test">Testlicht</button></td>
+        <td><button type="button" class="btn-secondary seg-test" ${n ? '' : 'disabled'} title="Leuchtet genau die eingetragenen Pixel an den echten LEDs">Bereich zeigen</button></td>
       </tr>`;
     }).join('');
   }
@@ -353,7 +353,7 @@
   function selectSegment(i) {
     S.selected = i;
     // Laeuft gerade das Testlicht eines einzelnen Abschnitts, folgt es der Auswahl
-    if (S.testUntil > Date.now() && S.test && S.test.segment >= 0 && S.test.segment !== i) { startTest({ segment: i }); return; }
+    if (testActive() && S.test.segment >= 0 && S.test.segment !== i && count(segOf(i))) { startTest(rangeTest(i)); return; }
     document.querySelectorAll('#seg-rows tr[data-seg]').forEach((tr) => tr.classList.toggle('selected', Number(tr.dataset.seg) === i));
     renderSummary();
     if (S.mode === 'assign') startAssign();
@@ -369,7 +369,8 @@
       e.target.closest('.seg-dir').textContent = segOf(i).reverse ? '⟳ im Uhrzeigersinn' : '⟲ gegen Uhrzeiger';
       layoutChanged();
     } else if (e.target.closest('.seg-test')) {
-      startTest({ segment: i });
+      if (testActive() && S.test.segment === i) stopTest();
+      else startTest(rangeTest(i));
       return;
     }
     if (i !== S.selected) selectSegment(i);
@@ -386,6 +387,8 @@
       seg[e.target.classList.contains('seg-from') ? 'from' : 'to'] = Number.isFinite(v) ? v : null;
       const n = count(seg);
       tr.querySelector('.seg-count').textContent = n ? n + ' Pixel' : 'frei';
+      tr.querySelector('.seg-test').disabled = !n;
+      followTest(i);
     } else return;
     if (i !== S.selected) selectSegment(i);
     layoutChanged();
@@ -431,12 +434,52 @@
   }
 
   // --- Testlicht an den echten LEDs ------------------------------------------------------------
-  const testName = (t) => (t.pixel ? `Pixel ${t.pixel}` : t.segment < 0 ? 'alle Abschnitte' : segLabel(t.segment));
+  // Bereiche werden so geschickt, wie sie gerade eingetragen sind (auch ungespeichert): der LED-Dienst
+  // leuchtet genau diese Pixelnummern, unabhaengig von der gespeicherten Zuordnung.
+  const testActive = () => !!S.test && S.testUntil > Date.now();
+  const rangeTest = (i) => ({ segment: i, ranges: [[segOf(i).from, segOf(i).to, i]] });
+  const allRangesTest = () => ({ segment: -1, ranges: S.specs.map((_, i) => [segOf(i).from, segOf(i).to, i]).filter((r) => r[0] && r[1] && r[1] >= r[0]) });
+  const testName = (t) => {
+    if (t.pixel) return `Pixel ${t.pixel}`;
+    if (t.segment < 0) return 'alle Abschnitte';
+    const r = t.ranges && t.ranges[0];
+    return segLabel(t.segment) + (r ? ` (Pixel ${r[0]}–${r[1]})` : '');
+  };
+
+  let followTimer = null;
+  function followTest(i) {
+    // laeuft das Testlicht fuer diesen Abschnitt (oder fuer alle), folgt es den neuen Zahlen
+    if (!testActive() || S.test.pixel || (S.test.segment >= 0 && S.test.segment !== i)) return;
+    clearTimeout(followTimer);
+    followTimer = setTimeout(() => {
+      if (S.test.segment < 0) startTest(allRangesTest());
+      else if (count(segOf(i))) startTest(rangeTest(i));
+      else stopTest();
+    }, 350);
+  }
+
+  function markTestButtons() {
+    document.querySelectorAll('#seg-rows tr[data-seg]').forEach((tr) => {
+      const on = testActive() && S.test.segment === Number(tr.dataset.seg);
+      const b = tr.querySelector('.seg-test');
+      b.classList.toggle('active', on);
+      b.textContent = on ? 'Aus' : 'Bereich zeigen';
+    });
+  }
+
+  async function stopTest() {
+    try { await api('/api/v1/config/leds/test', { method: 'DELETE' }); } catch (err) { flash(err.message); }
+    S.testUntil = 0;
+    updateTestInfo();
+    if (S.mode === 'assign') startAssign();
+  }
 
   async function startTest(test) {
+    if (test.ranges && !test.ranges.length) { flash('Noch kein Abschnitt hat einen Bereich.'); return; }
+    const body = test.pixel ? { pixel: test.pixel } : test.ranges ? { ranges: test.ranges } : { segment: test.segment };
     try {
       await api('/api/v1/config/leds/test', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...test, seconds: 60 }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, seconds: 60 }),
       });
       S.test = test;
       S.testUntil = Date.now() + 60000;
@@ -461,16 +504,14 @@
       clearInterval(S.testTimer);
       info.textContent = '';
       byId('btn-test-stop').disabled = true;
+      markTestButtons();
       return;
     }
     info.textContent = `Testlicht ${testName(S.test)} · noch ${left} s`;
+    markTestButtons();
   }
-  byId('btn-test-all').addEventListener('click', () => startTest({ segment: -1 }));
-  byId('btn-test-stop').addEventListener('click', async () => {
-    try { await api('/api/v1/config/leds/test', { method: 'DELETE' }); } catch (err) { flash(err.message); }
-    S.testUntil = 0;
-    updateTestInfo();
-  });
+  byId('btn-test-all').addEventListener('click', () => startTest(allRangesTest()));
+  byId('btn-test-stop').addEventListener('click', stopTest);
 
   // --- Anzeigemodi: Live, Vorschau, Zuordnung --------------------------------------------------
   function stopSources() {
@@ -523,19 +564,19 @@
   }
 
   async function startAssign(test) {
-    const t = test || (S.testUntil > Date.now() && S.test && (S.test.pixel || S.test.segment < 0) ? S.test : { segment: S.selected });
+    const t = test || (testActive() ? S.test : (count(segOf(S.selected)) ? rangeTest(S.selected) : { segment: S.selected }));
     const gen = S.gen;
     if (t.pixel) {
       const p = S.pixels[t.pixel - 1];
       setStatus(p && p[3] >= 0 ? `Pixel ${t.pixel}: ${segLabel(p[3])} (weiß, davor rot, danach grün)`
         : `Pixel ${t.pixel} ist frei – hat keinen Platz im Modell, leuchtet aber an den echten LEDs.`);
     } else {
-      setStatus(`Zuordnung: ${testName(t)} (Pixel „von“ weiß, Verlauf zeigt die Richtung)`);
+      setStatus(`Zuordnung: ${testName(t)} – Pixel „von“ weiß, Rest in der Farbe des Abschnitts`);
     }
     try {
       const d = await api('/api/v1/config/leds/preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...layoutBody(), test: t, frames: 1 }),
+        body: JSON.stringify({ ...layoutBody(), test: t.pixel ? { pixel: t.pixel } : t.ranges ? { ranges: t.ranges } : { segment: t.segment }, frames: 1 }),
       });
       if (gen !== S.gen) return;
       S.colors = hexToColors(d.frames[0]);

@@ -417,3 +417,4 @@ pre { white-space: pre-wrap; word-wrap: break-word; background: var(--bg-card2);
 .seg-errors { margin-top: 8px; color: var(--err); font-size: 0.85rem; font-weight: 600; }
 .seg-errors[hidden] { display: none; }
 .seg-top .form-group, .seg-top .form-group:last-child { margin-bottom: 12px; }
+.seg-table button.seg-test.active { background: var(--accent); border-color: var(--accent); color: #fff; }
