@@ -680,3 +680,46 @@ def test_esp_proxy_nav_full_width(client, monkeypatch):
 def test_favicon(client):
     r = client.get("/favicon.ico")
     assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+
+
+def _usb_section(tmp_path):
+    """USB-Teil von hw_power_mgmt.sh (mit log/wr) als eigenes Skript, damit nichts am echten System geschieht."""
+    src = (Path(__file__).resolve().parents[1] / "scripts" / "hw_power_mgmt.sh").read_text()
+    head = src[src.index("log() {"):src.index("# === CPU Governor")]
+    usb = src[src.index("# === USB: Stromsparen"):src.index("# === RAM / Swap")]
+    script = tmp_path / "usb.sh"
+    script.write_text("set -uo pipefail\n" + head + usb)
+    return script
+
+
+def _fake_sysfs(root):
+    (root / "module/usbcore/parameters").mkdir(parents=True)
+    (root / "module/usbcore/parameters/autosuspend").write_text("2\n")
+    for dev in ("usb1", "1-1", "1-1.2", "1-1.3", "1-1.4"):
+        (root / f"bus/usb/devices/{dev}/power").mkdir(parents=True)
+        (root / f"bus/usb/devices/{dev}/power/control").write_text("auto\n")
+    (root / "bus/usb/devices/1-1.2:1.0/net/wlan1").mkdir(parents=True)        # WLAN-Stick
+    (root / "bus/usb/devices/1-1.3:1.0").mkdir(parents=True)
+    (root / "bus/usb/devices/1-1.3:1.0/bInterfaceClass").write_text("03\n")   # Touch (HID)
+    (root / "bus/usb/devices/1-1.4:1.0").mkdir(parents=True)
+    (root / "bus/usb/devices/1-1.4:1.0/bInterfaceClass").write_text("08\n")   # Speicher
+
+
+def test_hw_power_mgmt_usb_autosuspend_off(tmp_path):
+    import os
+    root = tmp_path / "sys"
+    _fake_sysfs(root)
+    script = _usb_section(tmp_path)
+    control = lambda d: (root / f"bus/usb/devices/{d}/power/control").read_text().strip()
+    out = subprocess.run(["bash", str(script)], env={**os.environ, "WAGE_SYS_ROOT": str(root)},
+                         capture_output=True, text=True, check=True).stdout
+    # Standard: Stromsparen komplett aus - alle Geraete (auch Hubs) an, neue Geraete ohne Auto-Suspend
+    assert all(control(d) == "on" for d in ("usb1", "1-1", "1-1.2", "1-1.3", "1-1.4"))
+    assert (root / "module/usbcore/parameters/autosuspend").read_text().strip() == "-1"
+    assert "alle 5 USB-Geräte bleiben immer an" in out
+    # Wieder einschaltbar: nur WLAN-Stick und Touch bleiben wach
+    (root / "module/usbcore/parameters/autosuspend").write_text("2\n")
+    out = subprocess.run(["bash", str(script)], env={**os.environ, "WAGE_SYS_ROOT": str(root), "WAGE_USB_AUTOSUSPEND": "1"},
+                         capture_output=True, text=True, check=True).stdout
+    assert [control(d) for d in ("1-1.2", "1-1.3", "1-1.4")] == ["on", "on", "auto"]
+    assert (root / "module/usbcore/parameters/autosuspend").read_text().strip() == "2"

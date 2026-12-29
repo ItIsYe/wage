@@ -21,7 +21,7 @@ Pi fragt keine Messwerte ab
 | `wage-pi-oled` | OLED Info-Display (I2C) |
 | `wage-pi-kiosk` | Chromium Kiosk-Browser |
 | `wage-pi-screen-save` | Bildschirm-Schoner + Auto-Shutdown |
-| `wage-pi-hw-mgmt` | Hardware Power-Management (Boot) |
+| `wage-pi-hw-mgmt` | Hardware Power-Management (Boot und nach jedem Update): CPU-Takt, Bluetooth aus, USB-Stromsparen aus (kein USB-Gerät geht in den Ruhezustand; wieder einschaltbar mit `WAGE_USB_AUTOSUSPEND=1`) |
 
 ## Installation
 
