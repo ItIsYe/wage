@@ -2,6 +2,7 @@ import json
 import sqlite3
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -105,7 +106,7 @@ def test_stats(client):
 def test_hardware_config_roundtrip(client):
     cfg = {"pi_oled_rotation": 2, "pi_oled_driver": "sh1106", "power_save_after_minutes": 5, "auto_shutdown_after_minutes": 0}
     assert client.post("/api/v1/config/hardware", json=cfg).status_code == 200
-    assert client.get("/api/v1/config/hardware").json() == cfg
+    assert client.get("/api/v1/config/hardware").json() == {**cfg, "screen_input": None}
     assert client.post("/api/v1/config/hardware", json={**cfg, "pi_oled_driver": "xyz"}).status_code == 422
 
 
@@ -547,6 +548,120 @@ def test_screen_decide_debug_mode_keeps_screen_on_and_pi_running():
     assert ss.decide({}, up) == (False, False)                          # Datenbank nicht lesbar -> nichts tun
     assert ss.decide(cfg(30, auto_shutdown_after_minutes="0"), up) == (True, False)
     assert ss.decide(cfg(30, power_save_after_minutes="0"), up) == (False, True)
+
+
+class _Ecodes:
+    # echte Linux-Werte (linux/input-event-codes.h)
+    EV_SYN, EV_KEY, EV_REL, EV_ABS, EV_MSC = 0, 1, 2, 3, 4
+    ABS_X, ABS_VOLUME, ABS_MT_POSITION_X = 0x00, 0x20, 0x35
+    REL_X = 0x00
+    KEY_A, KEY_SPACE, KEY_POWER, KEY_VOLUMEUP = 30, 57, 116, 115
+    BTN_LEFT, BTN_TOUCH, BTN_STYLUS = 0x110, 0x14A, 0x14B
+
+
+class _Ev:
+    def __init__(self, type_, code=0, value=1):
+        self.type, self.code, self.value = type_, code, value
+
+
+def test_screen_classify_input_devices():
+    ss = _load_screen_save()
+    e = _Ecodes
+    assert ss.classify_device({e.EV_ABS: [e.ABS_X, e.ABS_MT_POSITION_X], e.EV_KEY: [e.BTN_TOUCH]}, e) == "touch"
+    assert ss.classify_device({e.EV_ABS: [e.ABS_X], e.EV_KEY: [e.BTN_TOUCH]}, e) == "touch"
+    assert ss.classify_device({e.EV_ABS: [e.ABS_X], e.EV_KEY: [e.BTN_LEFT]}, e) == "touch"     # Touch als absolute Maus
+    assert ss.classify_device({e.EV_REL: [e.REL_X], e.EV_KEY: [e.BTN_LEFT]}, e) == "mouse"
+    assert ss.classify_device({e.EV_KEY: list(range(1, 120))}, e) == "keyboard"
+    # Funkempfaenger "Consumer Control" mit Lautstaerke-Achse: frueher als Touch genommen (erstes EV_ABS-Geraet)
+    assert ss.classify_device({e.EV_ABS: [e.ABS_VOLUME], e.EV_KEY: [e.KEY_VOLUMEUP]}, e) is None
+    assert ss.classify_device({e.EV_KEY: [e.KEY_POWER]}, e) is None                            # Ein/Aus-Taste
+    assert ss.is_wake_event(_Ev(e.EV_ABS), e) and ss.is_wake_event(_Ev(e.EV_KEY, value=1), e)
+    assert not ss.is_wake_event(_Ev(e.EV_KEY, value=0), e) and not ss.is_wake_event(_Ev(e.EV_SYN), e)
+
+
+def test_screen_input_watcher_watches_all_devices(tmp_path, monkeypatch):
+    """Touch auf dem zweiten Geraet weckt den Bildschirm; Geraete ohne Zugriff und Abstecken werden gemeldet."""
+    import os
+    import sqlite3
+    import threading
+    import types
+    ss = _load_screen_save()
+    db = tmp_path / "wage_pi.sqlite3"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    monkeypatch.setattr(ss, "DB", db)
+    monkeypatch.setattr(ss, "TOUCH_RETRY_SECONDS", 0.2)
+    e = _Ecodes
+    pipes, events, present = {}, {}, {"event0", "event1", "event2"}
+    caps = {"event0": ("Funkempfaenger Consumer Control", {e.EV_ABS: [e.ABS_VOLUME]}),
+            "event1": ("ILITEK Multi-Touch", {e.EV_ABS: [e.ABS_X, e.ABS_MT_POSITION_X], e.EV_KEY: [e.BTN_TOUCH]})}
+
+    class Dev:
+        def __init__(self, path):
+            key = path.rsplit("/", 1)[1]
+            if key == "event2":
+                raise PermissionError(13, "Permission denied")
+            if key not in present:
+                raise OSError(19, "No such device")
+            self.path, self.key = path, key
+            self.name, self._caps = caps[key]
+            self.fd, self._w = os.pipe()
+            pipes[key] = self
+        def capabilities(self, absinfo=True):
+            return self._caps
+        def read(self):
+            os.read(self.fd, 64)
+            if self.key not in present:
+                raise OSError(19, "No such device")
+            return events.pop(self.key, [])
+        def close(self):
+            for fd in (self.fd, self._w):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+    fake = types.SimpleNamespace(ecodes=e, InputDevice=Dev,
+                                 list_devices=lambda: [f"/dev/input/{k}" for k in sorted(present)])
+    monkeypatch.setitem(sys.modules, "evdev", fake)
+
+    def wait_for(cond, timeout=3.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if cond():
+                return True
+            time.sleep(0.02)
+        return False
+
+    t = threading.Thread(target=ss._input_watcher, daemon=True)
+    t.start()
+    try:
+        assert wait_for(lambda: ss._input_info["devices"] == ["ILITEK Multi-Touch (touch)"])
+        assert ss._input_info["denied"] == 1
+        ss._screen_off = True
+        events["event1"] = [_Ev(e.EV_ABS, e.ABS_MT_POSITION_X, 300), _Ev(e.EV_SYN, 0, 0)]
+        os.write(pipes["event1"]._w, b"x")
+        assert wait_for(lambda: ss._touch_wakeup and ss._wake.is_set())
+        with sqlite3.connect(db) as c:
+            stored = json.loads(c.execute("SELECT value FROM app_state WHERE key='screen_input'").fetchone()[0])
+        assert stored["devices"] == ["ILITEK Multi-Touch (touch)"] and stored["last_input_at"]
+        # Monitor schaltet den Touch im Standby ab: wird vermerkt
+        present.discard("event1")
+        os.write(pipes["event1"]._w, b"x")
+        assert wait_for(lambda: ss._input_info["lost_while_off"] == 1 and ss._input_info["devices"] == [])
+    finally:
+        ss._stop_watcher.set()
+        t.join(2)
+        ss._screen_off = False
+
+
+def test_hardware_config_reports_screen_input(client):
+    from backend.database import db_cursor
+    info = {"devices": ["ILITEK Multi-Touch (touch)"], "denied": 0, "error": "", "last_input_at": "", "lost_while_off": 0}
+    with db_cursor() as (_, cur):
+        cur.execute("INSERT INTO app_state(key,value) VALUES('screen_input',?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(info),))
+    assert client.get("/api/v1/config/hardware").json()["screen_input"] == info
 
 
 def _fake_scale(monkeypatch, response=None, exc=None):

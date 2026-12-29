@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 wage-pi-screen-save: Schaltet den Pi-Bildschirm aus, wenn X Minuten weder ein Lauf
-eingegangen ist noch der Bildschirm bedient wurde. Aktiviert ihn bei neuem Lauf oder Touch wieder.
+eingegangen ist noch der Bildschirm bedient wurde. Aktiviert ihn bei neuem Lauf, Touch, Maus oder Tastatur wieder.
 Nach auto_shutdown_after_minutes (Standard 10, 0 = aus) faehrt der Pi herunter.
 Debug-Modus: Bildschirm bleibt an und kein Auto-Shutdown (zum Arbeiten am Pi).
 Spiele-Modus: Bildschirm bleibt an; Auto-Shutdown erst, wenn so lange niemand spielt.
@@ -12,7 +12,9 @@ dort wird der Ausgang unter Wayland (labwc) per wlopm (DPMS) bzw. wlr-randr abge
 Bedienung (Touch, Dienststart) wird als last_activity_at gespeichert, Laeufe als last_run_received_at
 (frueher schrieb dieser Dienst die Bedienung in last_run_received_at).
 """
+import json
 import os
+import select
 import shutil
 import sqlite3
 import subprocess
@@ -233,48 +235,156 @@ def _screen_on_cmd():
         _display_power(True)
 
 
-def _find_touch_device(evdev):
-    """Erstes Eingabegeraet mit Absolutkoordinaten (Touchscreen), sonst None."""
-    for path in evdev.list_devices():
-        try:
-            dev = evdev.InputDevice(path)
-            caps = dev.capabilities()
-        except OSError:
-            continue
-        if evdev.ecodes.EV_ABS in caps:
-            return dev
-        dev.close()
+# --- Bedienung erkennen (Touch, Maus, Tastatur) ----------------------------------------------------
+# Frueher wurde nur das ERSTE Eingabegeraet mit Absolutkoordinaten beobachtet. Ein HDMI-Touchmonitor meldet sich
+# aber oft mit mehreren Geraeten (z.B. "Touchscreen" und "Mouse"), und auch manche Tastatur-/Funkempfaenger haben
+# Absolutachsen (Lautstaerke). Erwischte es das falsche, weckte eine Beruehrung den Bildschirm nie. Jetzt werden
+# alle Touch-, Maus- und Tastaturgeraete gleichzeitig beobachtet; was erkannt wurde, steht in app_state
+# (screen_input) und auf der Konfig-Seite.
+INPUT_STATE_KEY = "screen_input"
+LAST_INPUT_WRITE_SECONDS = 5.0
+_input_info = {"devices": [], "denied": 0, "error": "", "last_input_at": "", "lost_while_off": 0}
+_last_input_write = 0.0
+_stop_watcher = threading.Event()    # nur fuer Tests
+
+
+def classify_device(caps: dict, ecodes) -> str | None:
+    """Art eines Eingabegeraets aus seinen Faehigkeiten (evdev capabilities ohne absinfo): touch, mouse, keyboard
+    oder None (z.B. Ein/Aus-Taste, HDMI-CEC, Lautstaerke-Regler)."""
+    abs_codes = set(caps.get(ecodes.EV_ABS, []))
+    keys = set(caps.get(ecodes.EV_KEY, []))
+    rel = set(caps.get(ecodes.EV_REL, []))
+    if ecodes.ABS_MT_POSITION_X in abs_codes or (ecodes.ABS_X in abs_codes and ecodes.BTN_TOUCH in keys):
+        return "touch"
+    if ecodes.ABS_X in abs_codes and (ecodes.BTN_LEFT in keys or ecodes.BTN_STYLUS in keys):
+        return "touch"                       # Touch, der sich als absolute Maus meldet
+    if ecodes.REL_X in rel and ecodes.BTN_LEFT in keys:
+        return "mouse"
+    if ecodes.KEY_A in keys and ecodes.KEY_SPACE in keys:
+        return "keyboard"
     return None
 
 
-def _touch_watcher():
-    """Überwacht Touch-Events und setzt _touch_wakeup=True bei Berührung.
-    Sucht erneut, wenn kein Touch-Geraet da ist oder es verschwindet: USB-Touch (HDMI-Monitor)
-    meldet sich teils erst nach dem Dienststart an."""
-    global _touch_wakeup
+def is_wake_event(event, ecodes) -> bool:
+    """Beruehrung, Mausbewegung/-klick oder Tastendruck (kein Loslassen/Wiederholen, keine SYN/MSC)."""
+    if event.type in (ecodes.EV_ABS, ecodes.EV_REL):
+        return True
+    return event.type == ecodes.EV_KEY and event.value == 1
+
+
+def _store_input_info() -> None:
+    try:
+        with sqlite3.connect(DB) as c:
+            c.execute(
+                "INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (INPUT_STATE_KEY, json.dumps(_input_info, ensure_ascii=False)),
+            )
+            c.commit()
+    except Exception:
+        pass
+
+
+def _open_input_devices(evdev, known: dict) -> dict:
+    """Alle Touch-/Maus-/Tastaturgeraete oeffnen (bereits offene bleiben). Liefert {Pfad: (Geraet, Art)}."""
+    found, denied = {}, 0
+    for path in evdev.list_devices():
+        if path in known:
+            found[path] = known[path]
+            continue
+        try:
+            dev = evdev.InputDevice(path)
+        except PermissionError:
+            denied += 1
+            continue
+        except OSError:
+            continue
+        try:
+            kind = classify_device(dev.capabilities(absinfo=False), evdev.ecodes)
+        except OSError:
+            kind = None
+        if kind is None:
+            dev.close()
+            continue
+        found[path] = (dev, kind)
+    for path, (dev, _) in known.items():
+        if path not in found:
+            try:
+                dev.close()
+            except OSError:
+                pass
+    _input_info["denied"] = denied
+    return found
+
+
+def _note_input() -> None:
+    """Bedienung erkannt: Hauptschleife wecken, Zeitpunkt fuer die Konfig-Seite merken (hoechstens alle 5 s)."""
+    global _touch_wakeup, _last_input_write
+    _touch_wakeup = True
+    if _screen_off:
+        _wake.set()
+    now = time.monotonic()
+    if now - _last_input_write >= LAST_INPUT_WRITE_SECONDS:
+        _last_input_write = now
+        _input_info["last_input_at"] = datetime.now(timezone.utc).isoformat()
+        _store_input_info()
+
+
+def _input_watcher():
+    """Beobachtet alle Eingabegeraete und meldet Bedienung (_note_input). Sucht alle TOUCH_RETRY_SECONDS neu:
+    USB-Touch (HDMI-Monitor) meldet sich teils erst nach dem Dienststart an oder verschwindet zwischendurch."""
     try:
         import evdev
     except ImportError:
+        _input_info["error"] = "Python-Paket evdev fehlt"
+        _store_input_info()
+        print("screen-save: evdev fehlt - Bildschirm laesst sich nicht per Touch wecken", flush=True)
         return
-    while True:
-        dev = None
+    ecodes = evdev.ecodes
+    devices: dict = {}
+    names: list = []
+    next_scan = 0.0
+    while not _stop_watcher.is_set():
         try:
-            dev = _find_touch_device(evdev)
-            if dev is not None:
-                for event in dev.read_loop():
-                    if event.type == evdev.ecodes.EV_ABS:
-                        _touch_wakeup = True
-                        if _screen_off:
-                            _wake.set()
-        except OSError:
-            pass
-        finally:
-            if dev is not None:
+            now = time.monotonic()
+            if now >= next_scan:
+                next_scan = now + TOUCH_RETRY_SECONDS
+                devices = _open_input_devices(evdev, devices)
+                current = sorted(f"{dev.name} ({kind})" for dev, kind in devices.values())
+                if current != names:
+                    lost = set(names) - set(current)
+                    if lost and _screen_off:
+                        # Typisch fuer Monitore, die im Standby auch den Touch abschalten
+                        _input_info["lost_while_off"] = _input_info.get("lost_while_off", 0) + 1
+                        print(f"screen-save: bei dunklem Bildschirm verschwunden: {', '.join(sorted(lost))}", flush=True)
+                    names = current
+                    _input_info["devices"] = current
+                    _input_info["error"] = ""
+                    _store_input_info()
+                    print(f"screen-save: Eingabegeraete: {', '.join(current) or 'keine'}"
+                          + (f" ({_input_info['denied']} ohne Zugriff - Gruppe input?)" if _input_info["denied"] else ""),
+                          flush=True)
+            if not devices:
+                time.sleep(max(0.5, next_scan - time.monotonic()))
+                continue
+            by_fd = {dev.fd: (path, dev) for path, (dev, _) in devices.items()}
+            ready, _, _ = select.select(list(by_fd), [], [], max(0.1, next_scan - time.monotonic()))
+            for fd in ready:
+                path, dev = by_fd[fd]
                 try:
-                    dev.close()
-                except OSError:
+                    if any(is_wake_event(ev, ecodes) for ev in dev.read()):
+                        _note_input()
+                except BlockingIOError:
                     pass
-        time.sleep(TOUCH_RETRY_SECONDS)
+                except OSError:
+                    devices.pop(path, None)       # abgesteckt / Monitor aus: beim naechsten Suchen neu
+                    next_scan = 0.0
+                    try:
+                        dev.close()
+                    except OSError:
+                        pass
+        except Exception as exc:                  # der Thread darf nie still sterben (sonst weckt nichts mehr)
+            print(f"screen-save: Eingabe-Ueberwachung: {exc}", flush=True)
+            time.sleep(TOUCH_RETRY_SECONDS)
 
 
 def main():
@@ -284,8 +394,8 @@ def main():
     _screen_on_cmd()
     _mark_activity()
 
-    # Touch-Watcher in Hintergrund-Thread starten
-    t = threading.Thread(target=_touch_watcher, daemon=True)
+    # Eingabe-Ueberwachung (Touch, Maus, Tastatur) in Hintergrund-Thread starten
+    t = threading.Thread(target=_input_watcher, daemon=True)
     t.start()
 
     while True:

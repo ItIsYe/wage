@@ -1096,10 +1096,29 @@ async function loadHardwareConfig() {
     if (drvEl) drvEl.value = d.pi_oled_driver || 'ssd1306';
     const sdEl = document.getElementById('auto-shutdown-after-minutes');
     if (sdEl) sdEl.value = d.auto_shutdown_after_minutes ?? 10;
+    showScreenInput(d.screen_input);
   } catch (e) {
     const el = document.getElementById('hardware-msg');
     if (el) { el.textContent = 'Laden fehlgeschlagen: ' + e.message; el.className = 'msg msg-err'; }
   }
+}
+
+// Womit sich der Bildschirm im Energiesparmodus wecken laesst (vom Bildschirm-Dienst gemeldet)
+function showScreenInput(info) {
+  const el = document.getElementById('screen-input-info');
+  if (!el) return;
+  if (!info) { el.textContent = 'Bildschirm wecken: noch keine Meldung vom Bildschirm-Dienst.'; return; }
+  const parts = [];
+  if (info.error) parts.push(info.error);
+  const devs = info.devices || [];
+  parts.push(devs.length ? 'Bildschirm wecken per: ' + devs.join(', ') : 'Kein Touch-/Maus-/Tastaturgerät erkannt – Wecken nur über einen Lauf oder die Weboberfläche.');
+  if (info.denied) parts.push(`${info.denied} Eingabegerät(e) ohne Zugriff (Gruppe input fehlt?)`);
+  if (info.last_input_at) {
+    const s = Math.max(0, Math.round((Date.now() - Date.parse(info.last_input_at)) / 1000));
+    parts.push('letzte Bedienung vor ' + (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`));
+  }
+  if (info.lost_while_off) parts.push('Achtung: Der Touch war weg, während der Bildschirm aus war – der Monitor schaltet ihn im Standby offenbar mit ab.');
+  el.textContent = parts.join(' · ');
 }
 
 async function saveHardwareConfig() {
