@@ -9,7 +9,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.runtime import ServiceStop, install_stop_handler, seconds_since, seconds_since_latest  # noqa: E402
 
-DB = Path(__file__).resolve().parents[1] / "data" / "wage_pi.sqlite3"
+# WAGE_PI_DATA_DIR wie beim Backend (Tests, Entwicklung); Standard pi/data
+DB = Path(os.getenv("WAGE_PI_DATA_DIR", str(Path(__file__).resolve().parents[1] / "data"))) / "wage_pi.sqlite3"
 POLL_SECONDS = 1.0           # DB-Status alle 1s abfragen
 POLL_SECONDS_POWERSAVE = 10.0 # DB-Status im Power-Save alle 10s
 ANIM_SECONDS = 0.08          # LED-Animation alle 80ms (12 FPS) - stabiler bei 322 Pixeln
@@ -39,7 +40,9 @@ def _get_hw_config() -> dict:
             rows = c.execute(
                 "SELECT key, value FROM app_state WHERE key IN "
                 "('pi_led_brightness','pi_led_strip_sizes','power_save_after_minutes','last_run_received_at','last_activity_at','led_brightness_rainbow','led_brightness_pulse_offline','led_brightness_wave','led_brightness_power_save','led_brightness_boot','led_brightness_error','led_brightness_games','pi_led_max_current_ma',"
-                "'pi_mode','pi_mode_boot','pi_mode_since','games_light')"
+                "'pi_mode','pi_mode_boot','pi_mode_since','games_light','pi_led_layout','led_test',"
+                "'led_effect_online','led_effect_offline','led_effect_run','led_effect_power_save',"
+                "'led_color_online','led_color_offline','led_color_run','led_color_power_save')"
             ).fetchall()
         _hw_config_cache = {r[0]: r[1] for r in rows}
     except Exception:
@@ -66,6 +69,20 @@ def _get_strip_config() -> list[int]:
 
 def _get_led_count() -> int:
     return sum(_get_strip_config())
+
+
+_layout_cache: tuple | None = None   # ((Streifen, Zuordnung als Text), Layout)
+
+
+def _get_layout():
+    """Pixelpositionen aus dem Rahmen-Modell (layout.py); neu berechnet nur bei geaenderter Konfiguration."""
+    global _layout_cache
+    from layout import Layout
+    sizes = _get_strip_config()
+    key = (tuple(sizes), _get_hw_config().get("pi_led_layout", ""))
+    if _layout_cache is None or _layout_cache[0] != key:
+        _layout_cache = (key, Layout(sizes, key[1]))
+    return _layout_cache[1]
 
 
 def _get_max_current_ma() -> int:
@@ -208,30 +225,6 @@ def release_strip(strip) -> None:
 DB_ERROR_RED_AFTER = 5
 
 
-def green_wave(strip, Color, strip_sizes: list):
-    """Grüne Welle läuft nacheinander durch alle Streifen nach einem Lauf."""
-    apply_brightness(strip, _get_led_brightness_for("led_brightness_wave", 120))
-    tail = 8
-    speed = 0.02
-    start = 0
-    for sp in strip_sizes:
-        for pos in range(sp + tail):
-            for t in range(tail + 1):
-                pixel = start + pos - t
-                if start <= pixel < start + sp and pixel < strip.numPixels():
-                    brightness = int(180 * (1 - t / tail))
-                    strip.setPixelColor(pixel, Color(0, brightness, 0))
-            clear_pos = start + pos - tail - 1
-            if start <= clear_pos < start + sp and clear_pos < strip.numPixels():
-                strip.setPixelColor(clear_pos, Color(0, 0, 0))
-            strip.show()
-            time.sleep(speed)
-        for i in range(start, min(start + sp, strip.numPixels())):
-            strip.setPixelColor(i, Color(0, 0, 0))
-        strip.show()
-        start += sp
-
-
 def boot_sequence(strip, Color):
     """Langsames Hochdimmen beim Start: 0 -> volle Helligkeit in 2 Sekunden."""
     apply_brightness(strip, _get_led_brightness_for("led_brightness_boot", 40))
@@ -244,50 +237,6 @@ def boot_sequence(strip, Color):
         time.sleep(2.0 / steps)
 
 
-
-# === LED Patterns (nicht-blockierend via State) ===
-
-class RainbowState:
-    def __init__(self):
-        self.offset = 0   # 0-255, Adafruit rainbowCycle-Stil
-
-class PulseState:
-    def __init__(self, color_fn): self.phase = 0.0; self.color_fn = color_fn
-
-
-def _wheel(pos: int) -> tuple:
-    """Adafruit wheel() - bewährte stückweise lineare HSV-Näherung (0-255)."""
-    pos = pos & 255
-    if pos < 85:
-        return (pos * 3, 255 - pos * 3, 0)
-    if pos < 170:
-        pos -= 85
-        return (255 - pos * 3, 0, pos * 3)
-    pos -= 170
-    return (0, pos * 3, 255 - pos * 3)
-
-
-def rainbow_tick(strip, Color, state: RainbowState, total_pixels: int):
-    """Flüssiger Regenbogen. Die Helligkeit kommt über apply_brightness (led_brightness_rainbow)."""
-    n = min(total_pixels, strip.numPixels())
-    offset = state.offset
-    for i in range(n):
-        pos = (i * 256 // n + offset) & 255
-        r, g, b = _wheel(pos)
-        strip.setPixelColor(i, Color(r, g, b))
-    strip.show()
-    state.offset = (state.offset + 1) & 255
-
-
-def pulse_tick(strip, Color, state: PulseState, total_pixels: int, max_brightness: int = 80):
-    """Pulsen/Atmen: Helligkeit sinusförmig."""
-    import math
-    brightness = int((math.sin(state.phase) + 1) / 2 * max_brightness + max(1, max_brightness // 8))
-    r, g, b = state.color_fn(brightness)
-    for i in range(min(total_pixels, strip.numPixels())):
-        strip.setPixelColor(i, Color(r, g, b))
-    strip.show()
-    state.phase = (state.phase + 0.02) % (2 * math.pi)  # Sehr langsam = sehr flüssig
 
 def _get_led_brightness_for(key: str, default: int) -> int:
     """Liest Pattern-spezifische Helligkeit aus der DB."""
@@ -302,7 +251,40 @@ def fill(strip, value):
     strip.show()
 
 
+def show_frame(strip, Color, colors: list, color_scale: float = 1.0) -> list:
+    """Farben (Kettenreihenfolge) an den Streifen geben; color_scale dimmt die Farben selbst (0..1).
+    Liefert die gesetzten Farben (fuer das Live-Bild der Oberflaeche)."""
+    n = strip.numPixels()
+    sent = []
+    for i in range(n):
+        r, g, b = colors[i] if i < len(colors) else (0, 0, 0)
+        if color_scale < 1.0:
+            r, g, b = int(r * color_scale), int(g * color_scale), int(b * color_scale)
+        strip.setPixelColor(i, Color(r, g, b))
+        sent.append((r, g, b))
+    strip.show()
+    return sent
+
+
+def state_frame(state: str, layout, t: float) -> tuple[list, int, float]:
+    """Muster eines Zustands (online/offline/run/power_save): (Farben, Streifen-Helligkeit, Farbskalierung).
+
+    Die Regler der LED-Konfiguration behalten ihre Bedeutung: bei "strip" legen sie die Helligkeit des
+    Streifens fest, bei "scale" dimmen sie die Farben und der Streifen laeuft mit der globalen Helligkeit."""
+    import effects
+    spec = effects.STATES[state]
+    effect, color = effects.state_choice(_get_hw_config(), state)
+    value = _get_led_brightness_for(spec["brightness_key"], spec["brightness_default"])
+    colors = effects.render(effect, layout, t, color)
+    if spec["brightness_mode"] == "strip":
+        return colors, value, 1.0
+    return colors, _get_led_brightness(), value / 255.0
+
+
 if __name__ == "__main__":
+    import effects
+    from common import ledlive
+
     set_state("led_status", "starting:white")
 
     strip = None
@@ -311,12 +293,11 @@ if __name__ == "__main__":
     last_led_count = None
     last_run_id = None
     blink_until = 0.0
+    run_started = 0.0
     last_db_poll = 0.0
+    last_live_write = 0.0
     status = "running:blue"
     online = False
-    twinkle_state = None
-    rainbow_state = RainbowState()
-    pulse_offline_state = PulseState(lambda b: (b, b, 0))     # reines Gelb
     from game_lights import GameLightState
     game_light_state = GameLightState()
     db_errors = 0
@@ -344,8 +325,6 @@ if __name__ == "__main__":
                 try:
                     strip, Color = make_strip()
                     last_led_count = _get_led_count()
-                    from twinkle import TwinkleState
-                    twinkle_state = TwinkleState(strip.numPixels())
                     boot_sequence(strip, Color)
                     set_state("led_status", "starting:white")
                 except Exception as exc:
@@ -384,11 +363,10 @@ if __name__ == "__main__":
                     current_status = "running:blue" if not s["last_seen"] else ("running:green" if online else "running:yellow")
 
                     new_run_id = s["last_run_id"]
-                    # Im Spiele-Modus zeigt das Spiel selbst das Ergebnis an (keine blockierende Welle)
+                    # Im Spiele-Modus zeigt das Spiel selbst das Ergebnis an (kein eigenes Lauf-Muster)
                     if last_run_id is not None and new_run_id and new_run_id != last_run_id and _games_light() is None:
-                        blink_until = now + 5.0
-                        if strip and Color:
-                            green_wave(strip, Color, _get_strip_config())
+                        run_started = now
+                        blink_until = now + effects.RUN_EFFECT_SECONDS
                     last_run_id = new_run_id
 
                     if now < blink_until:
@@ -409,37 +387,44 @@ if __name__ == "__main__":
             if strip and Color:
                 try:
                     total = strip.numPixels()
+                    layout = _get_layout()
                     power_save = _is_power_save()
                     status_shown = None
-                    if power_save and now >= blink_until:
-                        if twinkle_state is None or twinkle_state.n != total:
-                            from twinkle import TwinkleState
-                            twinkle_state = TwinkleState(total)
-                        apply_brightness(strip, _get_led_brightness())
-                        twinkle_state.tick(strip, Color, _get_led_brightness_for("led_brightness_power_save", 12))
+                    test_strip = effects.active_test(_get_hw_config(), now)
+                    if test_strip is not None:
+                        # Testlicht aus der LED-Konfiguration: zeigt Anfang und Laufrichtung der Streifen
+                        apply_brightness(strip, max(40, _get_led_brightness()))
+                        sent = show_frame(strip, Color, effects.test_frame(layout, test_strip))
+                        status_shown = "test"
+                    elif now < blink_until:
+                        colors, bright, cscale = state_frame("run", layout, now - run_started)
+                        apply_brightness(strip, bright)
+                        sent = show_frame(strip, Color, colors, cscale)
+                    elif power_save:
+                        colors, bright, cscale = state_frame("power_save", layout, now)
+                        apply_brightness(strip, bright)
+                        sent = show_frame(strip, Color, colors, cscale)
                         set_state("led_status", "power_save")
-                    elif status == "event:run_received":
-                        pass
                     elif status == "error:red":
                         apply_brightness(strip, _get_led_brightness())
-                        fill(strip, Color(_get_led_brightness_for("led_brightness_error", 100), 0, 0))
+                        sent = show_frame(strip, Color, [(_get_led_brightness_for("led_brightness_error", 100), 0, 0)] * total)
                     elif (game_light := _games_light()) is not None:
                         apply_brightness(strip, _get_led_brightness_for("led_brightness_games", 90))
                         sizes = _get_strip_config()
-                        for i, (r, g, b) in enumerate(game_light_state.frame(game_light, sizes, time.time())[:total]):
-                            strip.setPixelColor(i, Color(r, g, b))
-                        strip.show()
+                        sent = show_frame(strip, Color, game_light_state.frame(game_light, sizes, now, layout)[:total])
                         status_shown = f"games:{game_light.get('effect', 'lobby')}"
-                    elif not online:
-                        apply_brightness(strip, _get_led_brightness())
-                        pulse_tick(strip, Color, pulse_offline_state, total, _get_led_brightness_for("led_brightness_pulse_offline", 60))
                     else:
-                        apply_brightness(strip, _get_led_brightness_for("led_brightness_rainbow", 80))
-                        rainbow_tick(strip, Color, rainbow_state, total)
+                        colors, bright, cscale = state_frame("online" if online else "offline", layout, now)
+                        apply_brightness(strip, bright)
+                        sent = show_frame(strip, Color, colors, cscale)
                     if status_shown:
                         set_state("led_status", status_shown)
                     elif not power_save or now < blink_until:
                         set_state("led_status", status)
+                    # Live-Bild fuer die Oberflaeche, nur solange jemand zuschaut
+                    if now - last_live_write >= ledlive.WRITE_EVERY_SECONDS and ledlive.live_requested(now):
+                        last_live_write = now
+                        ledlive.write_frame(sent, _applied_brightness or 0, status_shown or status)
                 except Exception as exc:
                     set_state("led_status", f"degraded:{type(exc).__name__}")
                     release_strip(strip)

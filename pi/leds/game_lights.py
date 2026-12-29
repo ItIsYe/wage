@@ -13,6 +13,10 @@ Reine Rechnung ohne Hardware (testbar); led_service.py setzt die Pixel. Lichtzus
   night      Werwolf-Nacht: tiefblaues, langsames Atmen
   bomb       Heisse Kartoffel: orange-rotes Pulsieren, das immer schneller wird
   boom       Knall: rotes Aufblitzen, das abklingt
+
+Mit einem Layout (layout.py, Pixelpositionen aus dem Rahmen-Modell) laufen Lobby-Verlauf, Countdown,
+Gluecksrad, Blitz und Knall raeumlich: rund um den Rahmen, von vorne nach hinten bzw. von der Mitte aus.
+Ohne Layout (Tests, alte Aufrufer) wie bisher entlang der Pixelkette.
 """
 from __future__ import annotations
 
@@ -53,7 +57,8 @@ def _breathe(n: int, now: float, color: tuple, speed: float = 1.2, low: float = 
     return [_scale(color, f)] * n
 
 
-def _countdown(n: int, now: float, light: dict) -> list[tuple]:
+def _countdown_color(now: float, light: dict) -> tuple[tuple, float]:
+    """Farbe (gruen -> gelb -> rot, die letzten Sekunden blinkend) und verbleibender Anteil 0..1."""
     duration = max(0.1, float(light.get("duration", 1)))
     left = max(0.0, float(light.get("end", now)) - now)
     frac = min(1.0, left / duration)
@@ -63,6 +68,11 @@ def _countdown(n: int, now: float, light: dict) -> list[tuple]:
         color = _mix((255, 0, 0), (255, 200, 0), frac * 2)
     if 0 < left <= HURRY_SECONDS and int(now * 4) % 2:
         color = _scale(color, 0.35)                       # die letzten Sekunden blinken
+    return color, frac
+
+
+def _countdown(n: int, now: float, light: dict) -> list[tuple]:
+    color, frac = _countdown_color(now, light)
     lit = int(round(frac * n))
     dim = _scale(color, 0.06)
     return [color if i < lit else dim for i in range(n)]
@@ -131,8 +141,88 @@ def _boom(n: int, now: float, started: float | None) -> list[tuple]:
     return [_scale((255, 0, 0), 0.12)] * n
 
 
-def frame(light: dict | None, n: int, now: float, flash_started: float | None = None) -> list[tuple]:
+# --- raeumliche Varianten (mit Layout) -----------------------------------------------------------------
+
+def _lobby_spatial(L, now: float) -> list[tuple]:
+    out = []
+    for i in range(L.n):
+        t = (math.sin(2 * math.pi * (2 * L.u[i] + 0.25 * L.depth[i]) - now * 0.8) + 1) / 2
+        out.append(_scale(_mix(PURPLE, CYAN, t), 0.7))
+    return out
+
+
+def _countdown_spatial(L, now: float, light: dict) -> list[tuple]:
+    """Countdown als Bogen, der auf allen Ringen von unten zur Mitte oben hin kuerzer wird."""
+    color, frac = _countdown_color(now, light)
+    dim = _scale(color, 0.06)
+    out = []
+    for i in range(L.n):
+        if L.ring[i] < 0:
+            pos = L.f[i]                                   # Streifen ohne Platz im Modell: entlang des Streifens
+        else:
+            pos = abs(((L.a[i] - 0.25 + 0.5) % 1.0) - 0.5) * 2   # 0 oben Mitte .. 1 unten Mitte
+        out.append(color if frac > 0 and pos <= frac else dim)
+    return out
+
+
+SPIN_LAP_PIXELS = 80.0     # Umrechnung der Lauflicht-Geschwindigkeit (Pixel) auf eine Runde um den Rahmen
+
+
+def _spin_spatial(L, now: float, until: float) -> list[tuple]:
+    left = max(0.0, until - now)
+    head0 = -SPIN_DECEL * left * left / SPIN_LAP_PIXELS
+    tail = SPIN_TAIL / SPIN_LAP_PIXELS
+    out = []
+    for i in range(L.n):
+        best = (0, 0, 0)
+        for h in range(SPIN_HEADS):
+            behind = (head0 + h / SPIN_HEADS - L.u[i] - 0.05 * L.depth[i]) % 1.0
+            if behind < tail:
+                c = _scale(SPIN_COLORS[h % len(SPIN_COLORS)], 1 - behind / tail)
+                if sum(c) > sum(best):
+                    best = c
+        out.append(best)
+    return out
+
+
+def _flash_spatial(L, now: float, flash_started: float) -> list[tuple]:
+    """Weisser Blitz, der von vorne nach hinten durch die Ringe laeuft."""
+    out = []
+    breathe = _breathe(1, now, PURPLE)[0]
+    for i in range(L.n):
+        age = now - flash_started - 0.25 * L.depth[i]
+        if age < 0:
+            out.append(breathe)
+        elif age < FLASH_SECONDS:
+            out.append(_scale(WHITE, 1 - age / FLASH_SECONDS))
+        else:
+            out.append(breathe)
+    return out
+
+
+def _boom_spatial(L, now: float, started: float | None) -> list[tuple]:
+    """Knall von der Mitte nach aussen."""
+    base = 0.0 if started is None else now - started
+    out = []
+    for i in range(L.n):
+        age = base - 0.4 * math.hypot(L.nx[i], L.ny[i]) / math.sqrt(2)
+        out.append(_boom(1, now, now - age)[0] if age >= 0 else _scale((255, 0, 0), 0.12))
+    return out
+
+
+def frame(light: dict | None, n: int, now: float, flash_started: float | None = None, layout=None) -> list[tuple]:
     effect = (light or {}).get("effect", "lobby")
+    if layout is not None and layout.n == n:
+        if effect == "countdown":
+            return _countdown_spatial(layout, now, light)
+        if effect == "spin" and now < float(light.get("until", 0)):
+            return _spin_spatial(layout, now, float(light["until"]))
+        if effect == "flash" and flash_started is not None and now - flash_started < FLASH_SECONDS + 0.3:
+            return _flash_spatial(layout, now, flash_started)
+        if effect == "boom":
+            return _boom_spatial(layout, now, flash_started)
+        if effect not in ("night", "bomb", "buzzer", "scale", "spin", "party", "flash", "game", "off"):
+            return _lobby_spatial(layout, now)
     if effect == "night":
         return _breathe(n, now, (10, 30, 160), speed=0.6, low=0.12)
     if effect == "bomb":
@@ -158,8 +248,12 @@ def frame(light: dict | None, n: int, now: float, flash_started: float | None = 
     return _lobby(n, now)
 
 
-def strip_frame(light: dict | None, sizes: list[int], now: float, flash_started: float | None = None) -> list[tuple]:
-    """Wie frame(), aber der Countdown-Balken laeuft auf jedem Streifen fuer sich (alle gleich lang)."""
+def strip_frame(light: dict | None, sizes: list[int], now: float, flash_started: float | None = None,
+                layout=None) -> list[tuple]:
+    """Wie frame(), aber der Countdown-Balken laeuft auf jedem Streifen fuer sich (alle gleich lang).
+    Mit Layout entscheidet frame() raeumlich."""
+    if layout is not None and layout.n == sum(sizes):
+        return frame(light, sum(sizes), now, flash_started, layout)
     if (light or {}).get("effect") == "countdown" and len(sizes) > 1:
         out: list[tuple] = []
         for size in sizes:
@@ -198,9 +292,9 @@ class GameLightState:
         self.flash_key = None
         self.flash_started = None
 
-    def frame(self, light: dict, sizes: list[int], now: float) -> list[tuple]:
+    def frame(self, light: dict, sizes: list[int], now: float, layout=None) -> list[tuple]:
         if light.get("effect") in ("flash", "boom"):
             key = (light.get("key"), light.get("at"))
             if key != self.flash_key:
                 self.flash_key, self.flash_started = key, now
-        return strip_frame(light, sizes, now, self.flash_started)
+        return strip_frame(light, sizes, now, self.flash_started, layout)
