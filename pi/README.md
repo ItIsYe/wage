@@ -286,6 +286,12 @@ man am Rahmen nur über „▶ Vorschau“ oder wenn der Zustand eintritt. Dross
 Helligkeit, steht das mit Soll- und Ist-Wert dabei (höhere Regler bringen dann erst mit höherem Grenzwert mehr
 Licht). Ungespeicherte Änderungen zeigt eine Leiste am unteren Rand (Speichern / Verwerfen).
 
+Ruhige Animationen: Die Strombegrenzung dimmt atmende und wandernde Muster als Ganzes (gerechnet wird mit dem
+hellsten Bild der letzten 15 s) statt sie oben abzuschneiden. Die Helligkeit rechnet der LED-Dienst selbst auf die
+Farben, mit Zwischenstufen, die über die Pixel verteilt werden (Dithering) – so wird es auch bei wenig Helligkeit
+stufenlos heller und dunkler. Der Dienst zeichnet in festem Takt (12,5 Bilder/s, Power-Save 4 Bilder/s) und läuft
+mit etwas Vorrang (`Nice=-5`).
+
 Helligkeiten: Jeder Zustand (Waage online, Waage offline, Nach einem Lauf, Power-Save, Spiele, Boot, Fehler) hat
 einen eigenen Regler, der die Helligkeit des Streifens direkt festlegt (0–255); die Farben des Musters laufen voll.
 Die globale Helligkeit gilt nur noch für das Testlicht. (Früher wurden Offline, Power-Save und Fehler zusätzlich

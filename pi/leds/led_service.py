@@ -14,7 +14,11 @@ DB = Path(os.getenv("WAGE_PI_DATA_DIR", str(Path(__file__).resolve().parents[1] 
 POLL_SECONDS = 1.0           # DB-Status alle 1s abfragen
 POLL_SECONDS_POWERSAVE = 10.0 # DB-Status im Power-Save alle 10s
 ANIM_SECONDS = 0.08          # LED-Animation alle 80ms (12 FPS) - stabiler bei 322 Pixeln
-ANIM_SECONDS_POWERSAVE = 0.5  # Power-Save: 2 FPS reichen
+ANIM_SECONDS_POWERSAVE = 0.25 # Power-Save: 4 FPS (Sternenhimmel blendet langsam)
+# Strombegrenzung: bei atmenden/wandernden Mustern mit dem hellsten Bild der letzten Sekunden rechnen, damit das
+# Muster als Ganzes gedimmt wird statt oben abgeschnitten (siehe power_limit.py). Blitze nicht festhalten.
+LIMIT_HOLD_SECONDS = 15.0
+SPIKE_GAME_EFFECTS = ("flash", "boom")
 REINIT_SECONDS = 10.0
 # Wartezeit nach Dienststart, bevor die LEDs eingeschaltet werden: in den ersten Sekunden
 # nach dem Booten braucht der Pi selbst den meisten Strom (Desktop, Kiosk-Browser, WLAN).
@@ -283,6 +287,12 @@ def fill(strip, value):
     strip.show()
 
 
+def set_pattern(strip, key, hold: bool = True) -> None:
+    """Der Strombegrenzung sagen, welches Muster laeuft (siehe LIMIT_HOLD_SECONDS)."""
+    if hasattr(strip, "set_pattern"):
+        strip.set_pattern(key, LIMIT_HOLD_SECONDS if hold else 0.0)
+
+
 def show_frame(strip, Color, colors: list, color_scale: float = 1.0) -> list:
     """Farben (Kettenreihenfolge) an den Streifen geben; color_scale dimmt die Farben selbst (0..1).
     Liefert die gesetzten Farben (fuer das Live-Bild der Oberflaeche)."""
@@ -385,6 +395,7 @@ if __name__ == "__main__":
     except Exception:
         pass
 
+    next_tick = time.monotonic()
     try:
         while True:
             now = time.time()
@@ -459,34 +470,45 @@ if __name__ == "__main__":
                     test = effects.active_test(_get_hw_config(), now)
                     if test is not None and "preview" in test:
                         # Muster-Vorschau aus der LED-Konfiguration (auch ungespeicherte Einstellungen)
-                        colors, bright, cscale = preview_frame(test["preview"], total, now)
+                        spec = test["preview"]
+                        colors, bright, cscale = preview_frame(spec, total, now)
+                        set_pattern(strip, ("preview", spec.get("game") or spec.get("effect")),
+                                    spec.get("game") not in SPIKE_GAME_EFFECTS)
                         apply_brightness(strip, bright)
                         sent = show_frame(strip, Color, colors, cscale)
                         status_shown = "preview"
                     elif test is not None:
                         # Testlicht aus der LED-Konfiguration: zeigt Anfang und Laufrichtung der Streifen
+                        set_pattern(strip, ("test",), hold=False)
                         apply_brightness(strip, max(40, _get_led_brightness()))
                         sent = show_frame(strip, Color, effects.test_frame(layout, test))
                         status_shown = "test"
                     elif now < blink_until:
                         colors, bright, cscale = state_frame("run", layout, now - run_started)
+                        set_pattern(strip, ("state", "run"))
                         apply_brightness(strip, bright)
                         sent = show_frame(strip, Color, colors, cscale)
                     elif power_save:
                         colors, bright, cscale = state_frame("power_save", layout, now)
+                        set_pattern(strip, ("state", "power_save"))
                         apply_brightness(strip, bright)
                         sent = show_frame(strip, Color, colors, cscale)
                         status_shown = "power_save"
                     elif status == "error:red":
                         # Regler "Fehler" = Helligkeit des Streifens (wie bei allen Zustaenden)
+                        set_pattern(strip, ("error",), hold=False)
                         apply_brightness(strip, _get_led_brightness_for("led_brightness_error", 100))
                         sent = show_frame(strip, Color, layout.apply_mask([(255, 0, 0)] * total))
                     elif (game_light := _games_light()) is not None:
+                        effect = game_light.get("effect", "lobby")
+                        set_pattern(strip, ("games", effect), effect not in SPIKE_GAME_EFFECTS)
                         apply_brightness(strip, _get_led_brightness_for("led_brightness_games", 90))
                         sent = show_frame(strip, Color, game_light_state.frame(game_light, layout.sizes, now, layout)[:total])
                         status_shown = f"games:{game_light.get('effect', 'lobby')}"
                     else:
-                        colors, bright, cscale = state_frame("online" if online else "offline", layout, now)
+                        state_id = "online" if online else "offline"
+                        colors, bright, cscale = state_frame(state_id, layout, now)
+                        set_pattern(strip, ("state", state_id, effects.state_choice(_get_hw_config(), state_id)[0]))
                         apply_brightness(strip, bright)
                         sent = show_frame(strip, Color, colors, cscale)
                     set_state("led_status", status_shown or status)
@@ -501,8 +523,15 @@ if __name__ == "__main__":
                     strip = None
                     Color = None
 
-            # Im Power-Save: langsamer schlafen spart CPU
-            time.sleep(ANIM_SECONDS_POWERSAVE if _is_power_save() else ANIM_SECONDS)
+            # Fester Takt: bis zum naechsten Bild-Zeitpunkt schlafen (frueher: Arbeitszeit + 80 ms, dadurch
+            # ungleichmaessige Abstaende). Im Power-Save langsamer, das spart CPU.
+            period = ANIM_SECONDS_POWERSAVE if _is_power_save() else ANIM_SECONDS
+            next_tick += period
+            wait = next_tick - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            else:
+                next_tick = time.monotonic()      # zu spaet dran (z.B. Neuinitialisierung): nicht aufholen
     except ServiceStop:
         # Dienst wird gestoppt (Herunterfahren, Neustart, Update): LEDs ausschalten. Ohne das behielt der
         # Streifen die letzte Farbe, auch wenn der Pi schon aus war (die LEDs haben eigene Versorgung).

@@ -59,13 +59,17 @@
     requestDraw();
   }
 
+  let trig = { yaw: NaN, pitch: NaN, cy: 1, sy: 0, cp: 1, sp: 0 };
   function rot(x, y, z) {
-    const yaw = S.view.yaw * Math.PI / 180, pitch = S.view.pitch * Math.PI / 180;
+    if (trig.yaw !== S.view.yaw || trig.pitch !== S.view.pitch) {
+      const yaw = S.view.yaw * Math.PI / 180, pitch = S.view.pitch * Math.PI / 180;
+      trig = { yaw: S.view.yaw, pitch: S.view.pitch, cy: Math.cos(yaw), sy: Math.sin(yaw), cp: Math.cos(pitch), sp: Math.sin(pitch) };
+    }
     const X = x - center[0], Y = y - center[1], Z = z - center[2];
-    const x1 = X * Math.cos(yaw) + Z * Math.sin(yaw);
-    const z1 = -X * Math.sin(yaw) + Z * Math.cos(yaw);
-    const y2 = Y * Math.cos(pitch) + z1 * Math.sin(pitch);
-    const z2 = -Y * Math.sin(pitch) + z1 * Math.cos(pitch);
+    const x1 = X * trig.cy + Z * trig.sy;
+    const z1 = -X * trig.sy + Z * trig.cy;
+    const y2 = Y * trig.cp + z1 * trig.sp;
+    const z2 = -Y * trig.sp + z1 * trig.cp;
     return [x1, y2, z2];
   }
 
@@ -103,10 +107,18 @@
     return S.colors.map((c) => c.map((v) => Math.min(255, Math.round(v * gain))));
   }
 
-  function draw() {
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    if (!S.model) return;
+  // Was sich beim Abspielen nicht aendert (Platten, Traeger, Schrauben, Streifen, alle Pixel dunkel), wird je
+  // Ansicht einmal in ein Hintergrundbild gezeichnet; je Bild kommen nur die leuchtenden Pixel darauf. Vorher
+  // wurde bei jedem Bild das ganze Modell neu gerechnet und gezeichnet - auf dem Pi spuerbare Last.
+  const base = document.createElement('canvas');
+  const bctx = base.getContext('2d');
+  let baseKey = '', baseModel = null, basePixels = null, pxProj = [], pxOrder = [];
+
+  function drawBase() {
+    base.width = canvas.width; base.height = canvas.height;
+    const g = bctx;
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.clearRect(0, 0, W, H);
     const items = [];
     const m = S.model;
     const selName = specOf(S.selected) ? specOf(S.selected).name : '';
@@ -138,57 +150,72 @@
         items.push({ d: avgDepth([pts]) + 0.5, kind: 'strip', pts, sel: seg.name === selName });
       }
     }
-    // Pixel: dunkle zwischen den Bauteilen einsortiert, leuchtende zuletzt (sonst verdecken die dunklen
-    // Pixel der vorderen Ringe das Licht der hinteren, vor allem in der Ansicht von vorne)
-    const colors = displayColors();
-    const lit = [];
-    S.pixels.forEach((p, i) => {
-      if (p[0] === null) return;
-      const q = project(p[0], p[1], p[2]);
-      const c = colors ? colors[i] : null;
-      const item = { d: q[2] - 1, kind: 'px', q, c, lit: !!c && (c[0] + c[1] + c[2]) > 12 };
-      (item.lit ? lit : items).push(item);
+    // Pixel dunkel zwischen den Bauteilen einsortiert; leuchtende kommen je Bild obendrauf (sonst verdecken
+    // die dunklen Pixel der vorderen Ringe das Licht der hinteren, vor allem in der Ansicht von vorne)
+    pxProj = S.pixels.map((p) => (p[0] === null ? null : project(p[0], p[1], p[2])));
+    pxOrder = [];
+    pxProj.forEach((q, i) => {
+      if (!q) return;
+      pxOrder.push(i);
+      items.push({ d: q[2] - 1, kind: 'px', q });
     });
+    pxOrder.sort((a, b) => pxProj[b][2] - pxProj[a][2]);
     items.sort((a, b) => b.d - a.d);
-    lit.sort((a, b) => b.d - a.d);
-    items.push(...lit);
     for (const it of items) {
       if (it.kind === 'plate' || it.kind === 'carrier') {
-        ctx.beginPath();
+        g.beginPath();
         for (const path of it.paths) {
-          path.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
-          ctx.closePath();
+          path.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])));
+          g.closePath();
         }
         if (it.kind === 'plate') {
-          ctx.fillStyle = 'rgba(70,100,150,0.13)';
-          ctx.fill('evenodd');
-          ctx.strokeStyle = 'rgba(140,170,220,0.5)';
+          g.fillStyle = 'rgba(70,100,150,0.13)';
+          g.fill('evenodd');
+          g.strokeStyle = 'rgba(140,170,220,0.5)';
         } else {
-          ctx.strokeStyle = 'rgba(150,160,180,0.28)';
+          g.strokeStyle = 'rgba(150,160,180,0.28)';
         }
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        g.lineWidth = 1;
+        g.stroke();
       } else if (it.kind === 'hw') {
-        ctx.beginPath(); ctx.moveTo(it.a[0], it.a[1]); ctx.lineTo(it.b[0], it.b[1]);
-        ctx.strokeStyle = 'rgba(160,165,175,0.45)'; ctx.lineWidth = it.w; ctx.lineCap = 'round'; ctx.stroke();
+        g.beginPath(); g.moveTo(it.a[0], it.a[1]); g.lineTo(it.b[0], it.b[1]);
+        g.strokeStyle = 'rgba(160,165,175,0.45)'; g.lineWidth = it.w; g.lineCap = 'round'; g.stroke();
       } else if (it.kind === 'strip') {
-        ctx.beginPath();
-        it.pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
-        ctx.strokeStyle = it.sel ? 'rgba(37,99,235,0.85)' : '#2b3448';
-        ctx.lineWidth = Math.max(2, (it.sel ? 3.4 : 2.2) * it.pts[0][3]); ctx.lineCap = 'round'; ctx.stroke();
+        g.beginPath();
+        it.pts.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])));
+        g.strokeStyle = it.sel ? 'rgba(37,99,235,0.85)' : '#2b3448';
+        g.lineWidth = Math.max(2, (it.sel ? 3.4 : 2.2) * it.pts[0][3]); g.lineCap = 'round'; g.stroke();
       } else {
         const r = Math.max(1.6, 2.4 * it.q[3]);
-        const c = it.c;
-        if (it.lit) {
-          ctx.beginPath(); ctx.arc(it.q[0], it.q[1], r * 2.2, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},0.18)`; ctx.fill();
-          ctx.beginPath(); ctx.arc(it.q[0], it.q[1], r, 0, Math.PI * 2);
-          ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-        } else {
-          ctx.beginPath(); ctx.arc(it.q[0], it.q[1], r * 0.75, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(80,92,118,0.55)';
-        }
-        ctx.fill();
+        g.beginPath(); g.arc(it.q[0], it.q[1], r * 0.75, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(80,92,118,0.55)';
+        g.fill();
+      }
+    }
+  }
+
+  function draw() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!S.model) return;
+    const key = [canvas.width, canvas.height, DPR, S.view.yaw, S.view.pitch, S.view.zoom, S.selected].join('|');
+    if (key !== baseKey || baseModel !== S.model || basePixels !== S.pixels) {
+      drawBase();
+      baseKey = key; baseModel = S.model; basePixels = S.pixels;
+    }
+    ctx.drawImage(base, 0, 0);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const colors = displayColors();
+    if (colors) {
+      for (const i of pxOrder) {
+        const c = colors[i];
+        if (!c || c[0] + c[1] + c[2] <= 12) continue;
+        const q = pxProj[i];
+        const r = Math.max(1.6, 2.4 * q[3]);
+        ctx.beginPath(); ctx.arc(q[0], q[1], r * 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},0.18)`; ctx.fill();
+        ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; ctx.fill();
       }
     }
     drawStartMarker();
@@ -203,7 +230,7 @@
     const pa = project(a[0], a[1], a[2]);
     const r = Math.max(5, 5 * pa[3]);
     ctx.beginPath(); ctx.arc(pa[0], pa[1], r, 0, Math.PI * 2);
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke();
     if (idx.length < 2) return;
     const b = S.pixels[idx[Math.min(2, idx.length - 1)]];
     const pb = project(b[0], b[1], b[2]);

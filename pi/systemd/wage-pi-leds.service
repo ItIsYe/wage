@@ -11,6 +11,8 @@ ExecStart=/home/wage/wage/pi/.venv/bin/python leds/led_service.py
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
+# Etwas Vorrang vor Kiosk-Browser und Co., damit die Animationen auch unter Last gleichmaessig laufen
+Nice=-5
 
 [Install]
 WantedBy=multi-user.target
