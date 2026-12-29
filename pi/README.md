@@ -272,7 +272,7 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
 | Waage online | Regenbogen rund um den Rahmen |
 | Waage offline | Atmen in Gelb |
 | Nach einem Lauf (5 s) | Welle rundum in Grün |
-| Power-Save | Sternenhimmel (bunt, sanftes Fading) |
+| Power-Save | Sternenhimmel wie an der Waage (wenige Sterne aus je 3 Pixeln, gedämpft in sanften Farben, leicht flimmernd) |
 | Fehler (DB nicht lesbar) | Rot (fest) |
 | Spiele-Modus | Lila/türkis, Countdown-Bogen, Lauflicht, Funken (siehe [Spiele](#spiele-minispiele)) |
 | Testlicht | Erstes Pixel weiß, Verlauf in Laufrichtung (aus der LED-Konfiguration, max. 2 min) |
@@ -286,10 +286,17 @@ man am Rahmen nur über „▶ Vorschau“ oder wenn der Zustand eintritt. Dross
 Helligkeit, steht das mit Soll- und Ist-Wert dabei (höhere Regler bringen dann erst mit höherem Grenzwert mehr
 Licht). Ungespeicherte Änderungen zeigt eine Leiste am unteren Rand (Speichern / Verwerfen).
 
+Ruhige Animationen: Die Strombegrenzung dimmt atmende und wandernde Muster als Ganzes (gerechnet wird mit dem
+hellsten Bild der letzten 15 s) statt sie oben abzuschneiden. Die Helligkeit rechnet der LED-Dienst selbst auf die
+Farben, mit Zwischenstufen, die über die Pixel verteilt werden (Dithering) – so wird es auch bei wenig Helligkeit
+stufenlos heller und dunkler. Der Dienst zeichnet in festem Takt (12,5 Bilder/s, Power-Save wie die Waage alle 120 ms) und läuft
+mit etwas Vorrang (`Nice=-5`).
+
 Helligkeiten: Jeder Zustand (Waage online, Waage offline, Nach einem Lauf, Power-Save, Spiele, Boot, Fehler) hat
 einen eigenen Regler, der die Helligkeit des Streifens direkt festlegt (0–255); die Farben des Musters laufen voll.
 Die globale Helligkeit gilt nur noch für das Testlicht. (Früher wurden Offline, Power-Save und Fehler zusätzlich
 mit der globalen Helligkeit malgenommen – mit den Vorgaben war der Sternenhimmel dadurch unsichtbar.)
+Beim Sternenhimmel entspricht der Regler „Power-Save“ ≈ 23 der Waage (dort 90 % Standby-Helligkeit); Vorgabe 23.
 
 ## LED-Rahmen (3D-Modell)
 

@@ -14,7 +14,7 @@ DEFAULTS = {
     "led_brightness_rainbow": "80",
     "led_brightness_pulse_offline": "60",
     "led_brightness_wave": "120",
-    "led_brightness_power_save": "12",
+    "led_brightness_power_save": "23",
     "led_brightness_boot": "40",
     "led_brightness_error": "100",
     "led_brightness_games": "90",
