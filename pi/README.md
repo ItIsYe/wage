@@ -78,11 +78,12 @@ pi/
 ├── frontend/       Jinja2-Templates + CSS/JS
 ├── games/          Spieldienst (Minispiele): Räume, Beitritt, Spielbildschirm, Handy-Seite
 ├── network/        Netzwerkdienst (Waage-WLAN, WLAN des Sticks, Spiele-WLAN)
-├── leds/           LED-Service + Twinkle-Pattern
+├── leds/           LED-Service, Muster (effects.py), Pixelpositionen (layout.py), Rahmen-Modelle (models/)
 ├── oled/           OLED-Service
 ├── screen/         Screen-Save + Auto-Shutdown
 ├── scripts/        Install, Update, Kiosk, Netzwerk
 ├── systemd/        Service-Dateien
+├── tools/          Entwickler-Werkzeuge (z.B. STEP-Modell → LED-Daten), laufen nicht auf dem Pi
 ├── data/           SQLite (wage_pi.sqlite3) — nicht im Repo
 └── logs/           Logs — nicht im Repo
 ```
@@ -100,7 +101,12 @@ pi/
 | GET/POST | `/api/v1/config/network` | Netzwerk-Konfiguration |
 | GET | `/api/v1/config/network/scan` | WLAN-Scan |
 | POST | `/api/v1/config/network/apply` | Netzwerk anwenden |
-| GET/POST | `/api/v1/config/leds` | LED-Streifengrößen und -Helligkeiten (inkl. globaler Helligkeit) |
+| GET/POST | `/api/v1/config/leds` | LED-Streifengrößen, Helligkeiten, Zuordnung Streifen → Ring (`pi_led_layout`), Muster je Zustand (`led_states`) |
+| GET | `/api/v1/config/leds/model` | Rahmen-Modell (Umrisse, LED-Abschnitte) und Liste der Muster |
+| POST | `/api/v1/config/leds/layout` | Pixelpositionen für eine (noch nicht gespeicherte) Zuordnung |
+| POST | `/api/v1/config/leds/preview` | Vorschau-Bilder eines Musters, Spiele-Lichts oder Testlichts |
+| GET | `/api/v1/config/leds/live` | Was die LEDs gerade zeigen (vom LED-Dienst) |
+| POST/DELETE | `/api/v1/config/leds/test` | Testlicht an den echten LEDs (Streifen oder alle) an/aus |
 | GET/POST | `/api/v1/config/hardware` | OLED-Drehung und -Typ, Energiesparmodus, Auto-Shutdown |
 | GET/POST | `/api/v1/system/debug-mode` | Debug-Modus |
 | POST | `/api/v1/system/shutdown` | Pi herunterfahren |
@@ -248,9 +254,10 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   **Tag**: Diskussion am Tisch, dann „Abstimmen“ am Handy (Mehrheit scheidet aus, Gleichstand niemand). Das Dorf
   gewinnt ohne Werwölfe, die Werwölfe, sobald sie nicht mehr in der Unterzahl sind; je 500 Punkte. LEDs nachts blau.
 - **LEDs im Spiele-Modus** (Helligkeit „Spiele“ unter **Konfiguration → 3) LED-Konfiguration**): Lobby lila-türkiser
-  Verlauf; läuft die Zeit (Frage, Zug, Malen, Schreiben), zeigt jeder Streifen einen Balken, der kürzer wird
-  (grün → gelb → rot, die letzten 5 s blinkend); kurzer weißer Blitz bei Auflösung/Rundenende; Glücksrad =
-  bremsendes Lauflicht; türkises Pulsieren = jemand muss an die Waage; bunte Funken zum Endstand. Die grüne Welle
+  Verlauf rund um den Rahmen; läuft die Zeit (Frage, Zug, Malen, Schreiben), zeigt jeder Ring einen Bogen, der von
+  unten zur Mitte oben hin kürzer wird (grün → gelb → rot, die letzten 5 s blinkend); weißer Blitz, der bei
+  Auflösung/Rundenende von vorne nach hinten durch die Ringe läuft; Glücksrad = bremsendes Lauflicht rund um den
+  Rahmen; Knall von der Mitte nach außen; türkises Pulsieren = jemand muss an die Waage; bunte Funken zum Endstand. Die grüne Welle
   nach einem Lauf entfällt im Spiele-Modus (das Spiel zeigt das Ergebnis). Sternenhimmel/Power-Save gibt es dann nicht.
 - **OLED im Spiele-Modus**: wechselt alle 4 s zwischen QR-Code Spiele-WLAN (mit Name und Passwort), QR-Code
   Spielseite mit Raumcode und einer Textseite mit großem Raumcode und Adresse. Bleibt an, solange der Modus läuft.
@@ -259,20 +266,45 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
 
 ## LED-Status
 
-| Farbe/Pattern | Bedeutung |
+| Zustand | Muster (Vorgabe, unter **Konfiguration → 3) LED-Konfiguration** wählbar) |
 |---|---|
-| Weiß (Boot) | Pi startet |
-| Regenbogen | Waage online, Standby |
-| Gelb pulsend | Waage offline |
-| Grüne Welle | Lauf empfangen |
-| Sternenhimmel (bunt, 25–45 % der Pixel, sanftes Fading) | Power-Save Modus |
-| Rot | Fehler (API/DB) |
-| Rot blinkend | Schwerer Fehler |
-| Lila/türkis, Balken, Lauflicht, Funken | Spiele-Modus (siehe [Spiele](#spiele-minispiele)) |
+| Pi startet | Weiß hochdimmen (fest) |
+| Waage online | Regenbogen rund um den Rahmen |
+| Waage offline | Atmen in Gelb |
+| Nach einem Lauf (5 s) | Welle rundum in Grün |
+| Power-Save | Sternenhimmel (bunt, sanftes Fading) |
+| Fehler (DB nicht lesbar) | Rot (fest) |
+| Spiele-Modus | Lila/türkis, Countdown-Bogen, Lauflicht, Funken (siehe [Spiele](#spiele-minispiele)) |
+| Testlicht | Erstes Pixel weiß, Verlauf in Laufrichtung (aus der LED-Konfiguration, max. 2 min) |
 
-Helligkeiten konfigurierbar unter **Konfiguration → 3) LED-Konfiguration**:
-- **Regenbogen, Grüne Welle, Boot, Spiele:** legen die Helligkeit des Streifens (0–255) für das jeweilige Muster direkt fest.
-- **Gelb pulsend, Sternenhimmel, Fehler:** Farbwert des Musters, wirkt zusätzlich zur globalen Helligkeit (**Konfiguration → 4) Pi Hardware**).
+Muster zur Auswahl: Regenbogen, Regenbogen-Tiefe (vorne → hinten), Atmen, Dauerlicht, Welle rundum, Tiefenwelle,
+Rundlauf (drei kreisende Punkte, Ring für Ring versetzt), Füllstand (unten → oben), Scanner (links ↔ rechts),
+Sternenhimmel, Aus. Muster mit Farbe nehmen die Farbe des Zustands.
+
+Helligkeiten je Zustand:
+- **Waage online, Nach einem Lauf, Boot, Spiele:** legen die Helligkeit des Streifens (0–255) direkt fest.
+- **Waage offline, Power-Save, Fehler:** dimmen die Farben, wirken zusätzlich zur globalen Helligkeit.
+
+## LED-Rahmen (3D-Modell)
+
+Die Effekte wissen, wo jedes Pixel sitzt: `pi/leds/models/v42.json` beschreibt den Rahmen (Front, Heck, vier
+LED-Ringe hintereinander, Ringe 2 und 3 mit Lücken). Unter **Konfiguration → 3) LED-Konfiguration**:
+
+- **3D-Ansicht** (ziehen = drehen, Mausrad/zwei Finger = zoomen): *Live* zeigt, was die LEDs gerade zeigen,
+  *Vorschau* ein gewähltes Muster oder Spiele-Licht, *Zuordnung* das Testlicht-Muster.
+- **Zuordnung je Streifen** (Reihenfolge der Kette): Ring, Startpunkt (Anteil des Umlaufs; 0 % = rechts Mitte)
+  und Richtung (von vorne gesehen). Ein Klick auf einen Ring im Modell setzt dort den Startpunkt des gewählten
+  Streifens. Die Pixel verteilen sich gleichmäßig über die beleuchtete Strecke des Rings, Lücken werden übersprungen.
+- **Testlicht** je Streifen oder für alle: an den echten LEDs leuchtet das erste Pixel weiß, danach wird der
+  Streifen in Laufrichtung dunkler. Stimmt das mit der Ansicht überein, passt die Zuordnung.
+
+Neue Modell-Version (z.B. V43): STEP-Datei mit denselben Teilenamen (`COB_<ring>_<abschnitt>` für die
+LED-Hüllräume, `*_Front`, `*_Heck`) auf einem Entwicklungsrechner umrechnen und als JSON einchecken:
+
+```bash
+pip install cadquery-ocp
+python pi/tools/step_to_led_model.py V43_LED_intern.step pi/leds/models/v43.json --name V43
+```
 
 ## Pi-Desktop und Dienste
 

@@ -1361,65 +1361,7 @@ async function saveRunDetail() {
 loadRunDetail();
 
 
-// === LED Konfiguration ===
-
-async function loadLedConfig() {
-  if (!document.getElementById('led-rainbow')) return;
-  try {
-    const d = await api('/api/v1/config/leds');
-    const set = (id, valId, val) => {
-      const el = document.getElementById(id);
-      const valEl = document.getElementById(valId);
-      if (el) { el.value = val; }
-      if (valEl) { valEl.textContent = val; }
-    };
-    const sizesEl = document.getElementById('pi-led-strip-sizes');
-    if (sizesEl) sizesEl.value = d.pi_led_strip_sizes ?? '80,80,82,82';
-    set('led-global', 'led-global-val', d.pi_led_brightness ?? 32);
-    set('led-rainbow', 'led-rainbow-val', d.led_brightness_rainbow ?? 80);
-    set('led-pulse-offline', 'led-pulse-offline-val', d.led_brightness_pulse_offline ?? 60);
-    set('led-wave', 'led-wave-val', d.led_brightness_wave ?? 120);
-    set('led-power-save', 'led-power-save-val', d.led_brightness_power_save ?? 12);
-    set('led-boot', 'led-boot-val', d.led_brightness_boot ?? 40);
-    set('led-error', 'led-error-val', d.led_brightness_error ?? 100);
-    set('led-games', 'led-games-val', d.led_brightness_games ?? 90);
-    const maxEl = document.getElementById('pi-led-max-current');
-    if (maxEl) maxEl.value = d.pi_led_max_current_ma ?? 1200;
-  } catch (e) {
-    flash('LED-Config konnte nicht geladen werden: ' + e.message);
-  }
-}
-
-async function saveLedConfig() {
-  const el = document.getElementById('msg');
-  try {
-    const payload = {
-      pi_led_strip_sizes: document.getElementById('pi-led-strip-sizes')?.value ?? '80,80,82,82',
-      pi_led_brightness: parseInt(document.getElementById('led-global').value),
-      led_brightness_rainbow: parseInt(document.getElementById('led-rainbow').value),
-      led_brightness_pulse_offline: parseInt(document.getElementById('led-pulse-offline').value),
-      led_brightness_wave: parseInt(document.getElementById('led-wave').value),
-      led_brightness_power_save: parseInt(document.getElementById('led-power-save').value),
-      led_brightness_boot: parseInt(document.getElementById('led-boot').value),
-      led_brightness_error: parseInt(document.getElementById('led-error').value),
-    };
-    const gamesEl = document.getElementById('led-games');
-    if (gamesEl) payload.led_brightness_games = parseInt(gamesEl.value);
-    const maxEl = document.getElementById('pi-led-max-current');
-    if (maxEl && maxEl.value !== '') payload.pi_led_max_current_ma = parseInt(maxEl.value);
-    const d = await api('/api/v1/config/leds', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(payload),
-    });
-    // Kein Dienst-Neustart noetig: der LED-Dienst liest die Werte selbst (~1 s)
-    if (el) { el.textContent = d.message || 'Gespeichert.'; el.className = 'msg msg-ok'; }
-  } catch (e) {
-    if (el) { el.textContent = 'Fehler: ' + e.message; el.className = 'msg msg-err'; }
-  }
-}
-
-loadLedConfig();
+// === LED Konfiguration: siehe led-config.js (nur auf /config/leds geladen) ===
 
 
 // === WLAN Scan ===

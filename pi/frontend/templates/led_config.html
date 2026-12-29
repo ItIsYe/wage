@@ -5,75 +5,103 @@
 
 <div class="warn">
   ⚡ Bei 22W Powerbank (4,4A): Pi benötigt ~2–3A → max ~1–1,5A für LEDs.
-  Empfehlung: Regenbogen ≤ 80, Grüne Welle ≤ 120, Boot ≤ 40.
-  <br><small>Regenbogen, Grüne Welle und Boot legen die Helligkeit des Streifens direkt fest. Gelb pulsend, Sternenhimmel und Fehler wirken zusätzlich zur globalen Helligkeit (Konfiguration → Pi Hardware).</small>
+  Empfehlung: Online ≤ 80, Nach einem Lauf ≤ 120, Boot ≤ 40.
+  <br><small>Bei „Waage online“, „Nach einem Lauf“ und „Boot“ legt der Regler die Helligkeit des Streifens direkt fest. Bei „Waage offline“, „Power-Save“ und „Fehler“ wirkt er zusätzlich zur globalen Helligkeit.</small>
 </div>
 
 <div class="card">
-  <h3>Streifen</h3>
+  <h3>Rahmen <span id="led3d-model-name"></span></h3>
+  <div class="led3d-bar">
+    <div class="seg" id="led3d-mode" role="tablist">
+      <button type="button" data-mode="live">Live</button>
+      <button type="button" data-mode="preview">Vorschau</button>
+      <button type="button" data-mode="assign">Zuordnung</button>
+    </div>
+    <div class="seg" id="led3d-views">
+      <button type="button" data-view="front">Vorne</button>
+      <button type="button" data-view="iso">Schräg</button>
+      <button type="button" data-view="side">Seite</button>
+      <button type="button" data-view="top">Oben</button>
+    </div>
+  </div>
+  <div class="led3d-wrap">
+    <canvas id="led3d" aria-label="3D-Ansicht des LED-Rahmens"></canvas>
+    <div id="led3d-status" class="led3d-status"></div>
+  </div>
+  <div id="led3d-legend" class="led3d-legend"></div>
+  <p class="hint">Ziehen dreht das Modell, Mausrad oder zwei Finger zoomen. Ein Klick auf einen LED-Ring setzt dort den Startpunkt des gewählten Streifens.</p>
+</div>
+
+<div class="card">
+  <h3>Streifen und Zuordnung</h3>
   <div class="form-group">
-    <label>Pixel pro Streifen (kommagetrennt)</label>
+    <label for="pi-led-strip-sizes">Pixel pro Streifen (kommagetrennt, in der Reihenfolge der Kette)</label>
     <input type="text" id="pi-led-strip-sizes" value="80,80,82,82">
   </div>
+  <div class="strip-table-wrap">
+    <table class="strip-table">
+      <thead><tr><th>Streifen</th><th>Ring</th><th>Startpunkt</th><th>Richtung</th><th></th></tr></thead>
+      <tbody id="strip-rows"></tbody>
+    </table>
+  </div>
+  <div class="toolbar" style="margin-top:12px">
+    <button type="button" class="btn-secondary" id="btn-test-all">Alle Streifen testen</button>
+    <button type="button" class="btn-secondary" id="btn-test-stop" disabled>Testlicht aus</button>
+    <span id="test-info" class="hint" style="margin:0"></span>
+  </div>
+  <p class="hint">Testlicht: Das erste Pixel eines Streifens leuchtet weiß, danach wird der Streifen in Laufrichtung dunkler.
+    Vergleiche die echten LEDs mit der Ansicht oben („Zuordnung“) und stelle Ring, Startpunkt und Richtung so ein, dass beide gleich aussehen.</p>
+</div>
+
+<div class="card">
+  <h3>Muster je Zustand</h3>
+  <div id="state-rows" class="state-rows"></div>
+  <div class="state-row">
+    <div class="state-name"><b>🎮 Spiele-Modus</b><small>Die Spiele wählen ihr Licht selbst</small></div>
+    <div class="state-controls">
+      <select id="game-preview-select" aria-label="Spiele-Licht"></select>
+      <span class="color-spacer" aria-hidden="true"></span>
+      <button type="button" class="btn-secondary" id="btn-game-preview">▶ Vorschau</button>
+    </div>
+    <div class="slider-row state-slider">
+      <label for="led-games">Helligkeit</label>
+      <input type="range" id="led-games" min="0" max="255" value="90" oninput="byId('led-games-val').textContent=this.value">
+      <span id="led-games-val" class="slider-val">90</span>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Weitere Helligkeiten (0–255)</h3>
   <div class="slider-row">
-    <label>🔆 Global <small>— Gelb pulsend, Sternenhimmel, Fehler</small></label>
+    <label for="led-global">🔆 Global <small>— Offline, Power-Save, Fehler, Testlicht</small></label>
     <input type="range" id="led-global" min="0" max="255" value="32" oninput="byId('led-global-val').textContent=this.value">
     <span id="led-global-val" class="slider-val">32</span>
+  </div>
+  <div class="slider-row">
+    <label for="led-boot">⚪ Boot <small>— Hochfahren</small></label>
+    <input type="range" id="led-boot" min="0" max="255" value="40" oninput="byId('led-boot-val').textContent=this.value">
+    <span id="led-boot-val" class="slider-val">40</span>
+  </div>
+  <div class="slider-row">
+    <label for="led-error">🔴 Fehler <small>— Datenbank nicht lesbar</small></label>
+    <input type="range" id="led-error" min="0" max="255" value="100" oninput="byId('led-error-val').textContent=this.value">
+    <span id="led-error-val" class="slider-val">100</span>
   </div>
 </div>
 
 <div class="card">
   <h3>Strombegrenzung</h3>
   <div class="form-group">
-    <label>Max. LED-Strom (mA) <small>— 0 = aus</small></label>
+    <label for="pi-led-max-current">Max. LED-Strom (mA) <small>— 0 = aus</small></label>
     <input type="number" id="pi-led-max-current" min="0" max="10000" step="100" value="1200">
     <small>Die LEDs werden automatisch gedimmt, wenn das Muster mehr Strom bräuchte. Verhindert, dass der Pi
     durch Unterspannung neu startet. Startet der Pi trotzdem neu, Wert verringern.</small>
   </div>
-</div>
-
-<div class="card">
-  <h3>Pattern-Helligkeiten (0–255)</h3>
-
-  <div class="slider-row">
-    <label>🌈 Regenbogen <small>— Waage online</small></label>
-    <input type="range" id="led-rainbow" min="0" max="255" value="80" oninput="byId('led-rainbow-val').textContent=this.value">
-    <span id="led-rainbow-val" class="slider-val">80</span>
-  </div>
-  <div class="slider-row">
-    <label>🟡 Gelb pulsend <small>— Waage offline</small></label>
-    <input type="range" id="led-pulse-offline" min="0" max="255" value="60" oninput="byId('led-pulse-offline-val').textContent=this.value">
-    <span id="led-pulse-offline-val" class="slider-val">60</span>
-  </div>
-  <div class="slider-row">
-    <label>💚 Grüne Welle <small>— nach Lauf</small></label>
-    <input type="range" id="led-wave" min="0" max="255" value="120" oninput="byId('led-wave-val').textContent=this.value">
-    <span id="led-wave-val" class="slider-val">120</span>
-  </div>
-  <div class="slider-row">
-    <label>✨ Sternenhimmel <small>— Power-Save</small></label>
-    <input type="range" id="led-power-save" min="0" max="255" value="12" oninput="byId('led-power-save-val').textContent=this.value">
-    <span id="led-power-save-val" class="slider-val">12</span>
-  </div>
-  <div class="slider-row">
-    <label>⚪ Boot <small>— Hochfahren</small></label>
-    <input type="range" id="led-boot" min="0" max="255" value="40" oninput="byId('led-boot-val').textContent=this.value">
-    <span id="led-boot-val" class="slider-val">40</span>
-  </div>
-  <div class="slider-row">
-    <label>🔴 Fehler</label>
-    <input type="range" id="led-error" min="0" max="255" value="100" oninput="byId('led-error-val').textContent=this.value">
-    <span id="led-error-val" class="slider-val">100</span>
-  </div>
-  <div class="slider-row">
-    <label>🎮 Spiele <small>— Spiele-Modus</small></label>
-    <input type="range" id="led-games" min="0" max="255" value="90" oninput="byId('led-games-val').textContent=this.value">
-    <span id="led-games-val" class="slider-val">90</span>
-  </div>
-
   <div class="toolbar" style="margin-top:20px">
-    <button onclick="saveLedConfig()">Speichern</button>
-    <button onclick="window.location.href='/config'" class="btn-secondary">← Zurück</button>
+    <button type="button" onclick="saveLedConfig()">Speichern</button>
+    <button type="button" onclick="window.location.href='/config'" class="btn-secondary">← Zurück</button>
   </div>
 </div>
+<script defer src="/static/led-config.js?v=1"></script>
 {% endblock %}
