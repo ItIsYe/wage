@@ -104,7 +104,8 @@ def test_stats(client):
 
 
 def test_hardware_config_roundtrip(client):
-    cfg = {"pi_oled_rotation": 2, "pi_oled_driver": "sh1106", "power_save_after_minutes": 5, "auto_shutdown_after_minutes": 0}
+    cfg = {"pi_oled_rotation": 2, "pi_oled_driver": "sh1106", "power_save_after_minutes": 5, "auto_shutdown_after_minutes": 0,
+           "screen_off_mode": "off"}
     assert client.post("/api/v1/config/hardware", json=cfg).status_code == 200
     assert client.get("/api/v1/config/hardware").json() == {**cfg, "screen_input": None}
     assert client.post("/api/v1/config/hardware", json={**cfg, "pi_oled_driver": "xyz"}).status_code == 422
@@ -484,11 +485,56 @@ def test_screen_hdmi_uses_wlopm_with_wayland_env(tmp_path, monkeypatch):
     monkeypatch.setattr(ss, "BACKLIGHT", None)
     monkeypatch.setattr(ss.shutil, "which", lambda name: f"/usr/bin/{name}")
     calls = []
+    monkeypatch.setattr(ss, "DB", tmp_path / "fehlt.sqlite3")
     monkeypatch.setattr(ss.subprocess, "run",
                         lambda cmd, **kw: calls.append((cmd, kw["env"]["WAYLAND_DISPLAY"])) or _Done())
-    ss._screen_off_cmd()
+    ss._screen_off_cmd("off")
     ss._screen_on_cmd()
     assert calls == [(["wlopm", "--off", "*"], "wayland-0"), (["wlopm", "--on", "*"], "wayland-0")]
+    assert not (tmp_path / "fehlt.sqlite3").exists()     # legt keine leere Datenbank an
+
+
+def test_screen_black_mode_keeps_monitor_on(tmp_path, monkeypatch):
+    """Schwarzbild: Monitor bleibt an (Touch aktiv), der Kiosk bekommt screen_blank_since."""
+    import sqlite3
+    ss = _load_screen_save()
+    (tmp_path / "wayland-0").touch()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(ss, "BACKLIGHT", None)
+    monkeypatch.setattr(ss.shutil, "which", lambda name: f"/usr/bin/{name}")
+    db = tmp_path / "wage_pi.sqlite3"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    monkeypatch.setattr(ss, "DB", db)
+    calls = []
+    monkeypatch.setattr(ss.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or _Done())
+    blank = lambda: sqlite3.connect(db).execute("SELECT value FROM app_state WHERE key='screen_blank_since'").fetchone()[0]
+    assert ss.screen_mode({}) == "black" and ss.screen_mode({"screen_off_mode": "off"}) == "off"
+    assert ss.screen_mode({"screen_off_mode": "quatsch"}) == "black"
+    ss._screen_off_cmd(ss.screen_mode({}))
+    assert calls == [["wlopm", "--on", "*"]] and blank()
+    ss._screen_on_cmd()
+    assert blank() == "" and calls[-1] == ["wlopm", "--on", "*"]
+    ss._screen_off_cmd("off")
+    assert calls[-1] == ["wlopm", "--off", "*"] and blank() == ""
+
+
+def test_kiosk_screen_blank_state(client):
+    from datetime import timedelta
+    from backend.api_mode import screen_blank
+    from backend.database import db_cursor
+    ago = lambda s: (datetime.now(timezone.utc) - timedelta(seconds=s)).isoformat()
+    assert screen_blank({"screen_blank_since": ago(60), "last_activity_at": ago(200)}) is True
+    assert screen_blank({"screen_blank_since": ago(60), "last_activity_at": ago(5)}) is False      # beruehrt
+    assert screen_blank({"screen_blank_since": ago(60), "last_run_received_at": ago(5)}) is False  # Lauf
+    assert screen_blank({"screen_blank_since": "", "last_activity_at": ago(200)}) is False
+    with db_cursor() as (_, cur):
+        for k, v in (("screen_blank_since", ago(60)), ("last_activity_at", ago(300)), ("last_run_received_at", ago(300))):
+            cur.execute("INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+    assert client.get("/api/v1/mode").json()["screen_blank"] is True
+    assert client.post("/api/v1/screen/wake").json()["ok"] is True
+    assert client.get("/api/v1/mode").json()["screen_blank"] is False
 
 
 def test_screen_hdmi_falls_back_to_wlr_randr(tmp_path, monkeypatch):

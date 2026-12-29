@@ -4,11 +4,13 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from .database import db_cursor
+from .database import db_cursor, utc_now_iso
 
 router = APIRouter(prefix="/api/v1/config/hardware", tags=["hardware-config"])
+screen_router = APIRouter(prefix="/api/v1/screen", tags=["screen"])
 
-_KEYS = ("pi_oled_rotation", "pi_oled_driver", "power_save_after_minutes", "auto_shutdown_after_minutes")
+_KEYS = ("pi_oled_rotation", "pi_oled_driver", "power_save_after_minutes", "auto_shutdown_after_minutes",
+         "screen_off_mode")
 _SCREEN_INPUT_KEY = "screen_input"   # vom Bildschirm-Dienst: erkannte Eingabegeraete, letzte Bedienung
 
 
@@ -20,6 +22,8 @@ class HardwareConfig(BaseModel):
     pi_oled_driver: Literal["ssd1306", "sh1106"] = "ssd1306"
     power_save_after_minutes: int = Field(ge=0, le=1440)
     auto_shutdown_after_minutes: int = Field(default=10, ge=0, le=1440)  # 0 = aus
+    # HDMI-Monitor im Energiesparmodus: "black" = Schwarzbild (Monitor und Touch bleiben an), "off" = Monitor aus
+    screen_off_mode: Literal["black", "off"] = "black"
 
 
 def _int(state: dict, key: str, default: int) -> int:
@@ -43,6 +47,7 @@ def _read_hardware_config() -> dict:
         "pi_oled_driver": state.get("pi_oled_driver") if state.get("pi_oled_driver") in ("ssd1306", "sh1106") else "ssd1306",
         "power_save_after_minutes": _int(state, "power_save_after_minutes", 1),
         "auto_shutdown_after_minutes": _int(state, "auto_shutdown_after_minutes", 10),
+        "screen_off_mode": state.get("screen_off_mode") if state.get("screen_off_mode") in ("black", "off") else "black",
         "screen_input": screen_input if isinstance(screen_input, dict) else None,
     }
 
@@ -61,3 +66,13 @@ def save_hardware_config(cfg: HardwareConfig):
                 (key, str(value)),
             )
     return {"ok": True, "message": "Hardware-Konfiguration gespeichert. OLED-Drehung und -Typ wirken nach dem Neustart des OLED-Dienstes (erfolgt automatisch)."}
+
+
+@screen_router.post("/wake")
+def wake_screen():
+    """Beruehrung auf dem Schwarzbild im Kiosk: als Bedienung vermerken. Damit gilt das Schwarzbild sofort als
+    beendet (siehe api_mode.screen_blank), der Bildschirm-Dienst schaltet beim naechsten Durchlauf mit."""
+    with db_cursor() as (_, cur):
+        cur.execute("INSERT INTO app_state(key,value) VALUES('last_activity_at',?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (utc_now_iso(),))
+    return {"ok": True}

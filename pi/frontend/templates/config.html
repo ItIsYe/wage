@@ -156,6 +156,13 @@
         <label>Auto-Shutdown nach Inaktivität (Minuten, 0 = aus; im Debug-Modus nie)</label>
         <input type="number" id="auto-shutdown-after-minutes" min="0" max="1440" value="10">
       </div>
+      <div class="form-group">
+        <label>HDMI-Bildschirm im Energiesparmodus</label>
+        <select id="screen-off-mode">
+          <option value="black">Schwarzbild – Touch weckt (für Monitore, die den Touch im Standby abschalten)</option>
+          <option value="off">Monitor ausschalten (spart mehr Strom, Touch weckt evtl. nicht)</option>
+        </select>
+      </div>
     </div>
     <p class="hint" id="screen-input-info"></p>
     <p class="hint">Streifengrößen und LED-Helligkeiten stehen unter <a href="/config/leds">3) LED-Konfiguration</a>.</p>

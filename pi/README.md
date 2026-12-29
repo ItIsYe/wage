@@ -66,7 +66,7 @@ Der LED-Service läuft als `root` (Zugriff auf `/dev/mem` für rpi_ws281x).
 |---|---|
 | WS2812B Strip | GPIO 18, 4 Streifen: 80+80+82+82 = 324 Pixel |
 | OLED | I2C Bus 1, Adresse 0x3C (SSD1306 oder SH1106 – Typ unter **Konfiguration → 4) Pi Hardware** wählen) |
-| Touchscreen | DSI (Abschalten über `/sys/class/backlight/*`) oder HDMI (Abschalten per `wlopm`/`wlr-randr` unter Wayland, Ausgang optional über `WAGE_PI_DISPLAY_OUTPUT`, z. B. `HDMI-A-1`) |
+| Touchscreen | DSI (Abschalten über `/sys/class/backlight/*`) oder HDMI: im Energiesparmodus Schwarzbild (Vorgabe, Monitor und Touch bleiben an) oder Monitor aus per `wlopm`/`wlr-randr` unter Wayland (Ausgang optional über `WAGE_PI_DISPLAY_OUTPUT`, z. B. `HDMI-A-1`) |
 | Touch-Input | evdev, alle Touch-, Maus- und Tastaturgeräte gleichzeitig (DSI-ft5x06 oder USB-Touch des HDMI-Monitors); Dienst läuft mit Gruppe `input` |
 
 ## Ordnerstruktur
@@ -355,6 +355,7 @@ python pi/tools/step_to_led_model.py V43_LED_intern.step pi/leds/models/v43.json
 - Nach Y Minuten Inaktivität (insgesamt, nicht zusätzlich zu X; Standard **10**, 0 = aus) → Pi fährt herunter (OLED zeigt Meldung). Einstellbar unter **Konfiguration → 4) Pi Hardware**
 - In den ersten Minuten nach dem Start greifen weder Power-Save noch Auto-Shutdown (Schonfrist)
 - Ein Touch auf den Bildschirm (oder Maus/Tastatur) startet die Zeit neu und weckt ihn sofort (ein HDMI-Monitor braucht danach meist 1–3 s, bis er das Signal wieder anzeigt). Unter Konfiguration → 4) Pi Hardware steht, welche Geräte erkannt wurden, wann zuletzt bedient wurde und ob der Touch verschwindet, während der Bildschirm aus ist (manche Monitore schalten ihn im Standby mit ab).
+- HDMI-Bildschirm im Energiesparmodus (Konfiguration → 4): **Schwarzbild** (Vorgabe) legt im Kiosk eine schwarze Fläche über die Seite, der Monitor bleibt an und sein Touch aktiv – eine Berührung nimmt sie sofort weg, ohne auf der Seite etwas auszulösen. **Monitor ausschalten** schaltet das HDMI-Signal ab (spart mehr Strom); Monitore, die dabei ihren Touch mit abschalten, lassen sich dann nicht per Touch wecken. Beim Auto-Shutdown geht der Monitor immer ganz aus.
 - **Debug-Modus** (Schalter unter **Status**): Bildschirm bleibt an und kein Auto-Shutdown – zum Arbeiten am Pi.
 - **Spiele-Modus**: Bildschirm bleibt an; verbundene Spieler zählen als Bedienung, der Auto-Shutdown greift erst, wenn so lange niemand spielt.
 - Unter **Status** gibt es außerdem Buttons für **Neu starten** und **Herunterfahren**

@@ -6,8 +6,12 @@ Nach auto_shutdown_after_minutes (Standard 10, 0 = aus) faehrt der Pi herunter.
 Debug-Modus: Bildschirm bleibt an und kein Auto-Shutdown (zum Arbeiten am Pi).
 Spiele-Modus: Bildschirm bleibt an; Auto-Shutdown erst, wenn so lange niemand spielt.
 
-Abschalten: DSI-Displays ueber ihr Backlight (/sys/class/backlight). HDMI-Monitore haben keins;
-dort wird der Ausgang unter Wayland (labwc) per wlopm (DPMS) bzw. wlr-randr abgeschaltet.
+Abschalten: DSI-Displays ueber ihr Backlight (/sys/class/backlight). HDMI-Monitore haben keins; dort gibt es zwei
+Arten (Einstellung screen_off_mode):
+- "black" (Vorgabe): Schwarzbild. Der Kiosk legt eine schwarze Flaeche ueber die Seite (app_state screen_blank_since),
+  der Monitor bleibt an. Noetig fuer Monitore, die im Standby auch ihren Touch abschalten - sonst weckt keine
+  Beruehrung den Bildschirm.
+- "off": Ausgang unter Wayland (labwc) per wlopm (DPMS) bzw. wlr-randr abschalten.
 
 Bedienung (Touch, Dienststart) wird als last_activity_at gespeichert, Laeufe als last_run_received_at
 (frueher schrieb dieser Dienst die Bedienung in last_run_received_at).
@@ -50,6 +54,9 @@ def _max_brightness() -> int:
     except (AttributeError, OSError, ValueError):
         return 255
 
+
+SCREEN_MODES = ("black", "off")
+BLANK_KEY = "screen_blank_since"      # Schwarzbild seit (ISO-Zeit), leer = Bildschirm normal
 
 # HDMI-Ausgang fuer wlr-randr/wlopm, z.B. "HDMI-A-1"; leer = alle Ausgaenge
 DISPLAY_OUTPUT = os.getenv("WAGE_PI_DISPLAY_OUTPUT", "").strip()
@@ -124,7 +131,7 @@ def _get_config() -> dict:
             rows = c.execute(
                 "SELECT key, value FROM app_state WHERE key IN "
                 "('power_save_after_minutes','auto_shutdown_after_minutes','last_run_received_at','last_activity_at',"
-                "'debug_mode','pi_mode','pi_mode_boot')"
+                "'debug_mode','pi_mode','pi_mode_boot','screen_off_mode')"
             ).fetchall()
             return {r[0]: r[1] for r in rows}
     except Exception:
@@ -206,8 +213,8 @@ def _shutdown():
     # LEDs und OLED schalten ihre Dienste beim Herunterfahren selbst aus bzw. zeigen "Ausgeschaltet"
     # (SIGTERM-Handler in leds/led_service.py und oled/oled_service.py). Ein zweiter Zugriff auf das
     # OLED von hier aus konkurrierte mit dem OLED-Dienst um den I2C-Bus.
-    # Bildschirm aus
-    _screen_off_cmd()
+    # Bildschirm wirklich aus (nicht nur schwarz)
+    _screen_off_cmd("off")
     time.sleep(1)
     try:
         subprocess.run(["sudo", "shutdown", "-h", "now"], timeout=10)
@@ -225,13 +232,39 @@ def _set_backlight(value: str) -> bool:
         return False
 
 
-def _screen_off_cmd():
-    if not _set_backlight("0\n"):
+def screen_mode(cfg: dict) -> str:
+    mode = str(cfg.get("screen_off_mode") or "black")
+    return mode if mode in SCREEN_MODES else "black"
+
+
+def _set_blank(on: bool) -> None:
+    """Schwarzbild im Kiosk an/aus (die Seite fragt alle paar Sekunden nach, siehe /api/v1/mode)."""
+    try:
+        # mode=rw: legt keine leere Datenbank an, falls es (noch) keine gibt
+        with sqlite3.connect(f"file:{DB}?mode=rw", uri=True) as c:
+            c.execute(
+                "INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (BLANK_KEY, datetime.now(timezone.utc).isoformat() if on else ""),
+            )
+            c.commit()
+    except Exception:
+        pass
+
+
+def _screen_off_cmd(mode: str = "black"):
+    if _set_backlight("0\n"):
+        return
+    if mode == "off":
+        _set_blank(False)
         _display_power(False)
+    else:
+        _display_power(True)        # Monitor bleibt an (falls er vorher per DPMS aus war), Touch bleibt aktiv
+        _set_blank(True)
 
 
 def _screen_on_cmd():
     if not _set_backlight(f"{_max_brightness()}\n"):
+        _set_blank(False)
         _display_power(True)
 
 
@@ -390,7 +423,8 @@ def _input_watcher():
 def main():
     global _screen_off, _touch_wakeup
 
-    # Beim Start: Bildschirm einschalten, Inaktivitaets-Zeit beginnt jetzt
+    # Beim Start: Bildschirm einschalten (auch ein altes Schwarzbild weg), Inaktivitaets-Zeit beginnt jetzt
+    off_mode = "black"
     _screen_on_cmd()
     _mark_activity()
 
@@ -413,8 +447,14 @@ def main():
                 _mark_activity()  # Timer fuer Power-Save und Auto-Shutdown zuruecksetzen
 
             elif should_save and not _screen_off:
-                _screen_off_cmd()
+                off_mode = screen_mode(cfg)
+                _screen_off_cmd(off_mode)
                 _screen_off = True
+            elif should_save and screen_mode(cfg) != off_mode:
+                # Art des Ausschaltens geaendert, waehrend der Bildschirm aus ist
+                _screen_on_cmd()
+                off_mode = screen_mode(cfg)
+                _screen_off_cmd(off_mode)
             elif not should_save and _screen_off:
                 # auch: Debug-Modus eingeschaltet, waehrend der Bildschirm aus war
                 _screen_on_cmd()
