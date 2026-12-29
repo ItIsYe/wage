@@ -106,7 +106,7 @@ pi/
 | POST | `/api/v1/config/leds/layout` | Pixelpositionen und Fehler für eine (noch nicht gespeicherte) Zuordnung |
 | POST | `/api/v1/config/leds/preview` | Vorschau-Bilder eines Musters, Spiele-Lichts oder Testlichts |
 | GET | `/api/v1/config/leds/live` | Was die LEDs gerade zeigen (vom LED-Dienst) |
-| POST/DELETE | `/api/v1/config/leds/test` | Testlicht an den echten LEDs (Abschnitt, alle Abschnitte oder ein Pixel suchen) an/aus |
+| POST/DELETE | `/api/v1/config/leds/test` | Testlicht bzw. Muster-Vorschau an den echten LEDs (Bereiche, Abschnitt, Pixel suchen, `preview`) an/aus |
 | GET/POST | `/api/v1/config/hardware` | OLED-Drehung und -Typ, Energiesparmodus, Auto-Shutdown |
 | GET/POST | `/api/v1/system/debug-mode` | Debug-Modus |
 | POST | `/api/v1/system/shutdown` | Pi herunterfahren |
@@ -291,7 +291,10 @@ Die Effekte wissen, wo jedes Pixel sitzt: `pi/leds/models/v42.json` beschreibt d
 LED-Ringe hintereinander, Ringe 2 und 3 mit Lücken). Unter **Konfiguration → 3) LED-Konfiguration**:
 
 - **3D-Ansicht** (ziehen = drehen, Mausrad/zwei Finger = zoomen): *Live* zeigt, was die LEDs gerade zeigen,
-  *Vorschau* ein gewähltes Muster oder Spiele-Licht, *Zuordnung* das Testlicht-Muster.
+  *Vorschau* ein gewähltes Muster oder Spiele-Licht, *Zuordnung* das Testlicht-Muster. Mit „Vorschau auch an den
+  LEDs“ (Standard an) zeigen die echten LEDs während der Vorschau dasselbe Muster mit den gerade eingestellten
+  Werten (Muster, Farbe, Helligkeit, Zuordnung – auch ungespeichert); beim Verlassen der Vorschau oder der Seite
+  kehren sie zum normalen Muster zurück (spätestens nach 30 s).
 - **Pixel je Ring / Abschnitt** als Baum: Ring 1, Ring 2 mit Abschnitt 1–3 darunter, Ring 3 mit Abschnitt 1–3,
   Ring 4 (Nummern wie im CAD `COB_<ring>_<abschnitt>`). Je Eintrag **Start** und **Ende** (erste und letzte
   Pixelnummer, durchgehend über die ganze Kette gezählt, 1 = erstes Pixel am Pi), dazu die Richtung (von vorne

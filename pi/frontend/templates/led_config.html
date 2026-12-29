@@ -17,6 +17,9 @@
       <button type="button" data-mode="preview">Vorschau</button>
       <button type="button" data-mode="assign">Zuordnung</button>
     </div>
+    <label class="led3d-real" title="Vorschau zusätzlich an den echten LEDs zeigen (bis du die Vorschau verlässt)">
+      <input type="checkbox" id="led3d-real" checked> Vorschau auch an den LEDs
+    </label>
     <div class="seg" id="led3d-views">
       <button type="button" data-view="front">Vorne</button>
       <button type="button" data-view="iso">Schräg</button>
@@ -113,5 +116,5 @@
     <button type="button" onclick="window.location.href='/config'" class="btn-secondary">← Zurück</button>
   </div>
 </div>
-<script defer src="/static/led-config.js?v=4"></script>
+<script defer src="/static/led-config.js?v=5"></script>
 {% endblock %}

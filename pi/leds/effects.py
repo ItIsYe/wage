@@ -206,7 +206,7 @@ def catalog() -> list[dict]:
 
 def states_catalog() -> list[dict]:
     return [{"id": k, "name": v["name"], "effect": v["effect"], "color": v["color"],
-             "brightness_key": v["brightness_key"]} for k, v in STATES.items()]
+             "brightness_key": v["brightness_key"], "brightness_mode": v["brightness_mode"]} for k, v in STATES.items()]
 
 
 # --- Testlicht (Zuordnung der Abschnitte pruefen) -----------------------------------------------------
@@ -276,6 +276,45 @@ def parse_ranges(raw) -> list[list[int]]:
     return out
 
 
+def parse_preview(raw, game_ids=()) -> dict:
+    """Muster-Vorschau der LED-Konfiguration pruefen (wirft ValueError):
+    {"effect": id, "color": "#rrggbb"} oder {"game": id}, dazu "brightness" (0..255), "mode" ("strip" = Regler
+    setzt die Streifen-Helligkeit, "scale" = Regler dimmt die Farben bei globaler Helligkeit "global"),
+    optional "total" und "segments" (die gerade eingetragene Zuordnung, sonst gilt die gespeicherte)."""
+    import json
+    if not isinstance(raw, dict):
+        raise ValueError("Angaben fehlen")
+    out = {}
+    if raw.get("game") is not None:
+        if raw["game"] not in game_ids:
+            raise ValueError("unbekanntes Spiele-Licht")
+        out["game"] = raw["game"]
+    else:
+        if raw.get("effect") not in EFFECTS:
+            raise ValueError("unbekanntes Muster")
+        out["effect"] = raw["effect"]
+        color = str(raw.get("color", "#ffffff"))
+        if parse_color(color, None) is None:
+            raise ValueError("Farbe als #rrggbb")
+        out["color"] = color.lower()
+    out["mode"] = "scale" if raw.get("mode") == "scale" else "strip"
+    for key, default in (("brightness", 80), ("global", 32)):
+        value = int(raw.get(key, default))
+        if not 0 <= value <= 255:
+            raise ValueError(f"{key} 0..255")
+        out[key] = value
+    if raw.get("total") is not None:
+        total = int(raw["total"])
+        if not 1 <= total <= 2000:
+            raise ValueError("total 1..2000")
+        out["total"] = total
+    if raw.get("segments") is not None:
+        if not isinstance(raw["segments"], dict):
+            raise ValueError("segments als Objekt")
+        out["segments"] = json.dumps(raw["segments"], sort_keys=True)
+    return out
+
+
 def active_test(values: dict, now: float):
     """Laufendes Testlicht aus app_state "led_test" ({"ranges": ...}, {"segment": i} oder {"pixel": n}, dazu
     "until") oder None."""
@@ -292,6 +331,8 @@ def active_test(values: dict, now: float):
             out = {"pixel": int(test["pixel"])}
         elif "ranges" in test:
             out = {"ranges": parse_ranges(test["ranges"])}
+        elif "preview" in test:
+            out = {"preview": test["preview"] if isinstance(test["preview"], dict) else {}}
         else:
             out = {"segment": int(test.get("segment", -1))}
     except (TypeError, ValueError):

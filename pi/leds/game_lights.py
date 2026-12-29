@@ -298,3 +298,28 @@ class GameLightState:
             if key != self.flash_key:
                 self.flash_key, self.flash_started = key, now
         return strip_frame(light, sizes, now, self.flash_started, layout)
+
+
+# --- Vorschau in der LED-Konfiguration ----------------------------------------------------------------
+
+PREVIEWS = [
+    {"id": "lobby", "name": "Lobby"},
+    {"id": "countdown", "name": "Countdown"},
+    {"id": "spin", "name": "Glücksrad"},
+    {"id": "flash", "name": "Blitz (Auflösung)"},
+    {"id": "boom", "name": "Knall"},
+    {"id": "party", "name": "Party (Endstand)"},
+]
+PREVIEW_LOOP_SECONDS = 10.0
+
+
+def preview_light(game: str, t: float) -> dict:
+    """Lichtzustand wie ihn games/lights.py setzt, alle 10 s neu (Countdown, Gluecksrad, Blitz wiederholen sich)."""
+    start = t - (t % PREVIEW_LOOP_SECONDS)
+    if game == "countdown":
+        return {"effect": "countdown", "end": start + PREVIEW_LOOP_SECONDS, "duration": PREVIEW_LOOP_SECONDS}
+    if game == "spin":
+        return {"effect": "spin", "until": start + 5.0}
+    if game in ("flash", "boom"):
+        return {"effect": game, "key": int(start), "at": start}
+    return {"effect": game if game in {g["id"] for g in PREVIEWS} else "lobby"}
