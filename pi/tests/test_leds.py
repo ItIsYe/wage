@@ -223,8 +223,9 @@ def test_led_service_state_frame_and_show():
         assert L.n == TOTAL and L.free == 0 and led._get_layout() is L          # zwischengespeichert
         colors, bright, scale = led.state_frame("online", L, 1.0)
         assert bright == 70 and scale == 1.0 and len(colors) == L.n
+        # alle Regler wirken direkt auf die Streifen-Helligkeit (frueher Offline = global x Regler)
         colors, bright, scale = led.state_frame("offline", L, 1.0)
-        assert bright == 32 and abs(scale - 0.2) < 1e-9 and colors[0] == (255, 0, 0)
+        assert bright == 51 and scale == 1.0 and colors[0] == (255, 0, 0)
         # Pixel gesamt + Bereiche je Abschnitt
         led._hw_config_cache = {**led._hw_config_cache, "pi_led_total": "120",
                                 "pi_led_segments": json.dumps({"segments": [{"name": "COB_4_1", "from": 11, "to": 100}]})}
@@ -454,3 +455,12 @@ def test_limited_strip_limit_info():
     strip.max_current_ma = 0                       # Begrenzung aus: volle Helligkeit
     strip.show()
     assert strip.limit_info()["applied"] == 200
+
+
+def test_all_states_brightness_direct():
+    assert {spec["brightness_mode"] for spec in effects.STATES.values()} == {"strip"}
+    # Sternenhimmel im Power-Save mit Regler 12: am Streifen kommt sichtbares Licht an
+    # (rpi_ws281x rechnet Farbe * (Helligkeit + 1) >> 8; frueher hoechstens 1 von 255)
+    L = Layout(TOTAL, segments_from_strips(SIZES))
+    peak = max(max(c) for t in range(0, 70) for c in effects.render("twinkle", L, t / 10, (0, 0, 0)))
+    assert peak * (12 + 1) >> 8 >= 10

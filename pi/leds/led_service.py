@@ -216,9 +216,8 @@ _applied_brightness = None
 
 
 def apply_brightness(strip, value: int) -> None:
-    """Strip-Helligkeit (0-255) setzen. Die Slider "Regenbogen", "Gruene Welle" und "Boot"
-    der LED-Konfiguration legen diese Helligkeit fuer ihr Muster fest; alle anderen
-    Muster laufen mit der globalen Helligkeit (Konfiguration -> Pi Hardware)."""
+    """Strip-Helligkeit (0-255) setzen. Jeder Zustand hat in der LED-Konfiguration seinen eigenen Regler, der
+    diese Helligkeit direkt festlegt; die globale Helligkeit gilt nur noch fuer das Testlicht."""
     global _applied_brightness
     value = max(0, min(255, int(value)))
     if value != _applied_brightness:
@@ -338,8 +337,8 @@ def preview_frame(spec: dict, total: int, t: float) -> tuple[list, int, float]:
 def state_frame(state: str, layout, t: float) -> tuple[list, int, float]:
     """Muster eines Zustands (online/offline/run/power_save): (Farben, Streifen-Helligkeit, Farbskalierung).
 
-    Die Regler der LED-Konfiguration behalten ihre Bedeutung: bei "strip" legen sie die Helligkeit des
-    Streifens fest, bei "scale" dimmen sie die Farben und der Streifen laeuft mit der globalen Helligkeit."""
+    Der Regler des Zustands legt die Helligkeit des Streifens fest ("strip"); "scale" (Regler dimmt die Farben,
+    Streifen mit globaler Helligkeit) gibt es nur noch fuer aeltere Aufrufer."""
     import effects
     spec = effects.STATES[state]
     effect, color = effects.state_choice(_get_hw_config(), state)
@@ -479,9 +478,9 @@ if __name__ == "__main__":
                         sent = show_frame(strip, Color, colors, cscale)
                         status_shown = "power_save"
                     elif status == "error:red":
-                        apply_brightness(strip, _get_led_brightness())
-                        red = (_get_led_brightness_for("led_brightness_error", 100), 0, 0)
-                        sent = show_frame(strip, Color, layout.apply_mask([red] * total))
+                        # Regler "Fehler" = Helligkeit des Streifens (wie bei allen Zustaenden)
+                        apply_brightness(strip, _get_led_brightness_for("led_brightness_error", 100))
+                        sent = show_frame(strip, Color, layout.apply_mask([(255, 0, 0)] * total))
                     elif (game_light := _games_light()) is not None:
                         apply_brightness(strip, _get_led_brightness_for("led_brightness_games", 90))
                         sent = show_frame(strip, Color, game_light_state.frame(game_light, layout.sizes, now, layout)[:total])
