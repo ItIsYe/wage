@@ -1096,6 +1096,8 @@ async function loadHardwareConfig() {
     if (drvEl) drvEl.value = d.pi_oled_driver || 'ssd1306';
     const sdEl = document.getElementById('auto-shutdown-after-minutes');
     if (sdEl) sdEl.value = d.auto_shutdown_after_minutes ?? 10;
+    const smEl = document.getElementById('screen-off-mode');
+    if (smEl) smEl.value = d.screen_off_mode || 'black';
     showScreenInput(d.screen_input);
   } catch (e) {
     const el = document.getElementById('hardware-msg');
@@ -1117,7 +1119,7 @@ function showScreenInput(info) {
     const s = Math.max(0, Math.round((Date.now() - Date.parse(info.last_input_at)) / 1000));
     parts.push('letzte Bedienung vor ' + (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`));
   }
-  if (info.lost_while_off) parts.push('Achtung: Der Touch war weg, während der Bildschirm aus war – der Monitor schaltet ihn im Standby offenbar mit ab.');
+  if (info.lost_while_off) parts.push('Der Touch war weg, während der Monitor aus war – der Monitor schaltet ihn im Standby mit ab. Dafür „Schwarzbild“ wählen.');
   el.textContent = parts.join(' · ');
 }
 
@@ -1129,6 +1131,7 @@ async function saveHardwareConfig() {
       power_save_after_minutes: parseInt(document.getElementById('power-save-after-minutes')?.value ?? '1'),
       pi_oled_driver: document.getElementById('pi-oled-driver')?.value || 'ssd1306',
       auto_shutdown_after_minutes: parseInt(document.getElementById('auto-shutdown-after-minutes')?.value ?? '10'),
+      screen_off_mode: document.getElementById('screen-off-mode')?.value || 'black',
     };
     const d = await api('/api/v1/config/hardware', {
       method: 'POST',
@@ -1658,9 +1661,37 @@ function renderGamesJoin(on, m) {
   byId('games-join-url').textContent = j.url_short || '';
 }
 
+// Schwarzbild im Energiesparmodus (nur am Pi-Bildschirm): der Monitor bleibt an, damit sein Touch aktiv bleibt.
+// Eine Beruehrung nimmt es sofort weg; sie loest dabei nichts auf der Seite darunter aus.
+let screenWokeAt = 0;
+function applyScreenBlank(on) {
+  let el = byId('screen-blank');
+  if (on && Date.now() - screenWokeAt < 5000) on = false;    // gerade geweckt, Abfrage noch vom alten Stand
+  if (!on) { if (el) el.remove(); return; }
+  if (el) return;
+  el = document.createElement('div');
+  el.id = 'screen-blank';
+  el.style.cssText = 'position:fixed;inset:0;background:#000;z-index:2147483647;cursor:none;touch-action:none;';
+  const swallow = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+  for (const type of ['click', 'mousedown', 'mouseup', 'touchstart', 'touchmove', 'touchend', 'contextmenu']) {
+    el.addEventListener(type, swallow, { passive: false });
+  }
+  el.addEventListener('pointerdown', (ev) => {
+    swallow(ev);
+    screenWokeAt = Date.now();
+    fetch('/api/v1/screen/wake', { method: 'POST' }).catch(() => {});
+    setTimeout(() => el.remove(), 3000);                       // falls kein pointerup kommt
+  });
+  const done = (ev) => { swallow(ev); if (screenWokeAt) setTimeout(() => el.remove(), 60); };
+  el.addEventListener('pointerup', done);
+  el.addEventListener('pointercancel', done);
+  document.body.appendChild(el);
+}
+
 async function checkPiMode() {
   try {
     const m = await api('/api/v1/mode');
+    if (IS_KIOSK) applyScreenBlank(!!m.screen_blank);
     if (m.mode === 'games' && IS_KIOSK && m.games_service_ok) {
       location.href = `http://${location.hostname}:${m.games_port}/host`;
       return;

@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from common import mode as mode_mod
+from common.runtime import seconds_since
 
 from .database import db_cursor
 
@@ -37,12 +38,29 @@ class GamesWifiIn(BaseModel):
     band: str | None = None      # "5" oder "2.4"
 
 
+SCREEN_KEYS = ("screen_blank_since", "last_activity_at", "last_run_received_at")
+
+
+def screen_blank(values: dict) -> bool:
+    """Soll der Kiosk gerade schwarz sein? Ja, solange der Bildschirm-Dienst ein Schwarzbild gesetzt hat und seitdem
+    weder bedient wurde noch ein Lauf kam. So endet es sofort mit der Beruehrung (POST /api/v1/screen/wake) oder
+    einem Lauf, auch bevor der Dienst nachzieht - und bleibt nicht haengen, falls er nicht laeuft."""
+    since = seconds_since(values.get("screen_blank_since"))
+    if since is None:
+        return False
+    for key in ("last_activity_at", "last_run_received_at"):
+        age = seconds_since(values.get(key))
+        if age is not None and age < since:
+            return False
+    return True
+
+
 def _snapshot() -> dict:
     with db_cursor() as (conn, cur):
         current = mode_mod.get_mode(conn)
         wifi = mode_mod.games_wifi(conn)
         row = cur.execute("SELECT value FROM app_state WHERE key='network_status'").fetchone()
-        keys = (mode_mod.K_MODE, mode_mod.K_MODE_BOOT, mode_mod.K_MODE_SINCE, mode_mod.K_GAMES_JOIN)
+        keys = (mode_mod.K_MODE, mode_mod.K_MODE_BOOT, mode_mod.K_MODE_SINCE, mode_mod.K_GAMES_JOIN) + SCREEN_KEYS
         values = {r["key"]: r["value"] for r in cur.execute(
             f"SELECT key, value FROM app_state WHERE key IN ({','.join('?' * len(keys))})", keys)}
     try:
@@ -61,6 +79,8 @@ def _snapshot() -> dict:
         "games_service_ok": _games_service_ok() if current == mode_mod.MODE_GAMES else None,
         # Raumcode und Spieladresse vom Spieldienst (nur im Spiele-Modus; {} solange er nichts veroeffentlicht hat)
         "join": mode_mod.published_join(values),
+        # Schwarzbild im Energiesparmodus (nur der Kiosk am Pi zeigt es an; diese Abfrage macht er ohnehin)
+        "screen_blank": screen_blank(values),
     }
 
 

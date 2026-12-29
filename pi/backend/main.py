@@ -19,7 +19,7 @@ from .api_status import router as status_router
 from .api_network_config import router as network_config_router
 from .api_update import router as update_router
 from .api_esp_firmware import router as esp_firmware_router
-from .api_hardware_config import router as hardware_config_router
+from .api_hardware_config import router as hardware_config_router, screen_router
 from .api_stats import router as stats_router
 from .api_led_config import router as led_config_router
 from .activity import ActivityMiddleware
@@ -86,6 +86,7 @@ app.include_router(network_config_router)
 app.include_router(update_router)
 app.include_router(esp_firmware_router)
 app.include_router(hardware_config_router)
+app.include_router(screen_router)
 app.include_router(stats_router)
 app.include_router(led_config_router)
 app.include_router(scale_router)
