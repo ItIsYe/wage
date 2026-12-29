@@ -404,3 +404,26 @@ def test_api_preview_on_real_leds(client):
     assert bad.status_code == 422 and "Vorschau" in bad.json()["detail"]
     assert client.post("/api/v1/config/leds/test", json={"preview": {"game": "nix"}}).status_code == 422
     assert client.delete("/api/v1/config/leds/test").status_code == 200
+
+
+def test_led_service_run_watch_and_bad_brightness():
+    sys.path.insert(0, LEDS_DIR)
+    try:
+        led = importlib.import_module("led_service")
+        w = led.RunWatch()
+        assert w.new_run(None) is False            # erste Abfrage: leere Tabelle, nur Stand merken
+        assert w.new_run(1) is True                # allererster Lauf wird erkannt
+        assert w.new_run(1) is False
+        assert w.new_run(2) is True
+        w2 = led.RunWatch()
+        assert w2.new_run(57) is False             # Dienststart mit vorhandenen Laeufen: kein Lauf-Muster
+        assert w2.new_run(58) is True
+        led._hw_config_cache, led._hw_config_cache_at = {
+            "pi_led_brightness": "hell", "led_brightness_rainbow": "", "led_brightness_wave": "300"}, time.monotonic() + 999
+        assert led._get_led_brightness() == 32
+        assert led._get_led_brightness_for("led_brightness_rainbow", 80) == 80
+        assert led._get_led_brightness_for("led_brightness_wave", 120) == 255
+        colors, bright, scale = led.state_frame("online", led._get_layout(), 1.0)
+        assert bright == 80 and len(colors) == TOTAL
+    finally:
+        sys.path.remove(LEDS_DIR)
