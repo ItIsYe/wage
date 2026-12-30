@@ -1,14 +1,19 @@
 # wage-pi
 
-Raspberry Pi Backend — empfängt Läufe vom ESP32, speichert sie in SQLite, stellt Webinterface und Statusanzeigen bereit.
+Raspberry Pi Backend — empfängt Läufe vom ESP32, speichert sie in SQLite und stellt Webinterface, Pi-Bildschirm
+(Kiosk mit Ton), LED-Rahmen, OLED und den Spiele-Modus (Minispiele mit Handys) bereit.
 
 ## Architektur
 
 ```
-Pi empfängt  ←── ESP32 sendet HTTP POST /api/v1/runs
-Pi steuert nicht die Waage
-Pi fragt keine Messwerte ab
+Waage (ESP32) ── HTTP POST /api/v1/runs, Heartbeat alle 30 s ──▶ Pi (FastAPI + SQLite)
+Waage ◀── Firmware-Update: lädt /api/v1/esp-firmware/latest.bin vom Pi
+Pi ──▶ Waage nur auf Knopfdruck: Neustart, WLAN-Umzug bei geändertem wage-net
+Pi fragt keine Messwerte ab – gemessen und ausgewertet wird auf der Waage
 ```
+
+Auf dem Pi laufen getrennte Dienste (unten), die sich über `app_state` in der Datenbank abstimmen: Backend und
+Weboberfläche, Netzwerk, Spieldienst, LED-Rahmen, OLED, Bildschirm/Energiesparen und der Kiosk-Browser.
 
 ## Services
 
@@ -16,11 +21,11 @@ Pi fragt keine Messwerte ab
 |---|---|
 | `wage-pi-backend` | FastAPI Backend (gunicorn, 2 Worker) |
 | `wage-pi-network` | Netzwerk: AP für die Waage, WLAN des USB-Sticks (läuft als root) |
-| `wage-pi-games` | Spielleiter für die Minispiele (Port 8001, ein Prozess) |
-| `wage-pi-leds` | WS2812B LED-Streifen (324 Pixel) |
+| `wage-pi-games` | Spielleiter für die Minispiele (Port 8001, ein Prozess; im Spiele-WLAN auch Port 80 fürs Anmeldefenster) |
+| `wage-pi-leds` | WS2812B LED-Rahmen (läuft als root): Muster je Zustand, Spiel-Lichter, Testlicht, Strombegrenzung |
 | `wage-pi-oled` | OLED Info-Display (I2C) |
-| `wage-pi-kiosk` | Chromium Kiosk-Browser |
-| `wage-pi-screen-save` | Bildschirm-Schoner + Auto-Shutdown |
+| `wage-pi-kiosk` | Chromium Kiosk-Browser auf dem Pi-Bildschirm (mit Ton) |
+| `wage-pi-screen-save` | Energiesparmodus des Bildschirms (Schwarzbild oder aus, Dimmen per DDC/CI, Wecken per Touch) + Auto-Shutdown |
 | `wage-pi-hw-mgmt` | Hardware Power-Management (Boot und nach jedem Update): CPU-Takt, Bluetooth aus, USB-Stromsparen aus (kein USB-Gerät geht in den Ruhezustand; wieder einschaltbar mit `WAGE_USB_AUTOSUSPEND=1`) |
 
 ## Installation
@@ -30,7 +35,10 @@ cd pi
 bash scripts/install.sh
 ```
 
-Setzt voraus: Raspberry Pi OS, NetworkManager, Python 3.11+.
+Setzt voraus: Raspberry Pi OS (Desktop mit labwc/Wayland), NetworkManager, Python 3.11+. Installiert außerdem
+`wlopm`/`wlr-randr` (Bildschirm aus), `ddcutil` (Monitor-Helligkeit) und die Schriften `fonts-noto-color-emoji`/
+`fonts-symbola` (Emojis im Kiosk). Das Update spielt keine Systempakete ein – fehlt eines auf einem älteren Pi,
+einmal per `sudo apt install …` nachinstallieren.
 
 Einmalig nach der Installation (Boot-Optimierungen):
 ```bash
@@ -64,10 +72,13 @@ Der LED-Service läuft als `root` (Zugriff auf `/dev/mem` für rpi_ws281x).
 
 | Komponente | Anschluss |
 |---|---|
-| WS2812B Strip | GPIO 18, 4 Streifen: 80+80+82+82 = 324 Pixel |
+| WS2812B LED-Rahmen | GPIO 18, eine Kette über 4 Ringe (Ring 2 und 3 in je 3 Abschnitte geteilt); Pixelbereiche je Abschnitt unter **Konfiguration → 3)**, Vorgabe 80+80+82+82 = 324 Pixel |
 | OLED | I2C Bus 1, Adresse 0x3C (SSD1306 oder SH1106 – Typ unter **Konfiguration → 4) Pi Hardware** wählen) |
 | Touchscreen | DSI (Abschalten über `/sys/class/backlight/*`) oder HDMI: im Energiesparmodus Schwarzbild (Vorgabe, Monitor und Touch bleiben an) oder Monitor aus per `wlopm`/`wlr-randr` unter Wayland (Ausgang optional über `WAGE_PI_DISPLAY_OUTPUT`, z. B. `HDMI-A-1`) |
 | Touch-Input | evdev, alle Touch-, Maus- und Tastaturgeräte gleichzeitig (DSI-ft5x06 oder USB-Touch des HDMI-Monitors); Dienst läuft mit Gruppe `input` |
+| Monitor-Helligkeit | DDC/CI über HDMI (`ddcutil`, Dienst mit Gruppe `i2c`) – im Schwarzbild auf 0, beim Aufwachen zurück |
+| Lautsprecher | im HDMI-Monitor (Audio-Ausgang auf HDMI stellen) |
+| WLAN | eingebaut: AP `wage-net` für die Waage; USB-WLAN-Stick: Haus-WLAN bzw. im Spiele-Modus das Spiele-WLAN |
 | Schriften | `fonts-noto-color-emoji` (Emojis) und `fonts-symbola` (Symbole) – ohne sie zeigt der Kiosk-Browser Kästchen statt 🟢 ⚖ 🏆 usw.; nachinstallieren: `sudo apt install fonts-noto-color-emoji fonts-symbola`, dann `sudo systemctl restart wage-pi-kiosk` |
 
 ## Ordnerstruktur
@@ -75,10 +86,11 @@ Der LED-Service läuft als `root` (Zugriff auf `/dev/mem` für rpi_ws281x).
 ```
 pi/
 ├── backend/        FastAPI, API-Endpoints, DB
-├── common/         gemeinsame Hilfsfunktionen (IP, Zeitstempel) für Backend und Dienste
-├── frontend/       Jinja2-Templates + CSS/JS
-├── games/          Spieldienst (Minispiele): Räume, Beitritt, Spielbildschirm, Handy-Seite
-├── network/        Netzwerkdienst (Waage-WLAN, WLAN des Sticks, Spiele-WLAN)
+├── common/         gemeinsam für Backend und Dienste: Zeitstempel/IP (runtime), Betriebsart (mode),
+│                   Ton-Einstellungen (sound), Live-Bild der LEDs (ledlive)
+├── frontend/       Jinja2-Templates + CSS/JS (sounds.js: Töne für den Pi-Bildschirm)
+├── games/          Spieldienst (Minispiele): Räume, Beitritt, Spielbildschirm, Handy-Seite, Anmeldefenster (portal.py)
+├── network/        Netzwerkdienst (Waage-WLAN, WLAN des Sticks, Spiele-WLAN, DNS fürs Anmeldefenster)
 ├── leds/           LED-Service, Muster (effects.py), Pixelpositionen (layout.py), Rahmen-Modelle (models/)
 ├── oled/           OLED-Service
 ├── screen/         Screen-Save + Auto-Shutdown
@@ -89,40 +101,54 @@ pi/
 └── logs/           Logs — nicht im Repo
 ```
 
-## API-Endpunkte (Auswahl)
+## API-Endpunkte
 
 | Methode | Pfad | Beschreibung |
 |---|---|---|
 | GET | `/api/v1/health` | Health-Check |
-| POST | `/api/v1/runs` | Lauf empfangen |
+| POST | `/api/v1/runs` | Lauf empfangen (von der Waage) |
+| POST | `/api/v1/runs/heartbeat` | Heartbeat der Waage (alle 30 s; offline nach 90 s ohne) |
+| POST | `/api/v1/runs/batch` | mehrere Läufe auf einmal |
+| POST | `/api/v1/runs/manual` | Lauf von Hand eintragen |
 | GET | `/api/v1/runs` | Läufe abrufen |
+| GET/PUT/DELETE | `/api/v1/runs/{id}` | einzelnen Lauf ansehen, ändern, löschen |
 | GET | `/api/v1/runs/export/csv` | CSV-Export (UTF-8 mit BOM, Formeln entschärft, mit `boot_id` und `measured_at`) |
+| GET/POST | `/api/v1/persons` | Personen; `PUT`/`DELETE /api/v1/persons/{id}`, `POST …/{id}/activate` = aktive Person |
+| GET | `/api/v1/stats` | Statistik |
 | GET | `/api/v1/status` | System-Status |
 | GET | `/api/v1/status/stream` | SSE Live-Stream |
 | GET/POST | `/api/v1/config/network` | Netzwerk-Konfiguration |
 | GET | `/api/v1/config/network/scan` | WLAN-Scan |
-| POST | `/api/v1/config/network/apply` | Netzwerk anwenden |
+| POST | `/api/v1/config/network/apply` | Netzwerk anwenden; `GET …/status`, `GET …/action` = Stand |
+| POST | `/api/v1/config/network/wifi` | WLAN für den USB-Stick speichern; `PUT`/`DELETE …/wifi/{id}`, `POST …/wifi/{id}/connect`, `POST …/wifi/disconnect`, `POST …/wifi/test` |
 | GET/POST | `/api/v1/config/leds` | Pixel gesamt (`pi_led_total`), Pixelbereiche je Ring-Abschnitt (`pi_led_segments`), Helligkeiten, Muster je Zustand (`led_states`) |
 | GET | `/api/v1/config/leds/model` | Rahmen-Modell (Umrisse, LED-Abschnitte), Liste der Abschnitte und Muster |
 | POST | `/api/v1/config/leds/layout` | Pixelpositionen und Fehler für eine (noch nicht gespeicherte) Zuordnung |
 | POST | `/api/v1/config/leds/preview` | Vorschau-Bilder eines Musters, Spiele-Lichts oder Testlichts |
 | GET | `/api/v1/config/leds/live` | Was die LEDs gerade zeigen (vom LED-Dienst) |
 | POST/DELETE | `/api/v1/config/leds/test` | Testlicht bzw. Muster-Vorschau an den echten LEDs (Bereiche, Abschnitt, Pixel suchen, `preview`) an/aus |
-| GET/POST | `/api/v1/config/hardware` | OLED-Drehung und -Typ, Energiesparmodus, Auto-Shutdown |
+| GET/POST | `/api/v1/config/hardware` | OLED-Drehung und -Typ, Energiesparmodus, Auto-Shutdown, Bildschirm (`screen_off_mode` Schwarzbild/aus, `screen_ddc_dim`), erkannte Eingabegeräte |
+| POST | `/api/v1/screen/wake` | Berührung auf dem Schwarzbild (Kiosk) |
+| GET/POST | `/api/v1/config/sound` | Ton am Pi-Bildschirm (an/aus, Lautstärke, Bereiche) |
+| POST | `/api/v1/config/sound/test` | Testton am Pi-Bildschirm |
+| GET/POST | `/api/v1/mode` | Betriebsart `scale`/`games` (Spiele-Modus); liefert dem Kiosk auch Schwarzbild und Ton |
+| GET | `/api/v1/mode/qr.svg` | QR-Codes (Spiele-WLAN, Spielseite) |
+| POST | `/api/v1/mode/games-wifi` | Name/Passwort/Band des Spiele-WLANs |
+| POST | `/api/v1/scale/restart` | Waage neu starten (nicht mitten in einer Messung, nicht während Firmware-Update/WLAN-Umzug) |
+| GET | `/api/v1/scale/restart/status` | Hat sich die Waage nach dem Neustart zurückgemeldet? (neue Boot-ID) |
 | GET/POST | `/api/v1/system/debug-mode` | Debug-Modus |
 | POST | `/api/v1/system/shutdown` | Pi herunterfahren |
 | POST | `/api/v1/system/reboot` | Pi neu starten |
-| GET/POST | `/api/v1/mode` | Betriebsart `scale`/`games` (Spiele-Modus) |
-| POST | `/api/v1/mode/games-wifi` | Name/Passwort des Spiele-WLANs |
-| GET/POST | `/api/v1/config/sound` | Ton am Pi-Bildschirm (an/aus, Lautstärke, Bereiche) |
-| POST | `/api/v1/config/sound/test` | Testton am Pi-Bildschirm |
-| POST | `/api/v1/scale/restart` | Waage neu starten (nicht mitten in einer Messung, nicht während Firmware-Update/WLAN-Umzug) |
-| GET | `/api/v1/scale/restart/status` | Hat sich die Waage nach dem Neustart zurückgemeldet? (neue Boot-ID) |
+| POST | `/api/v1/system/restart-services` | wage-Dienste neu starten (`restart-all`: alle inkl. Kiosk) |
+| GET | `/api/v1/system/kiosk` | Kiosk-Zustand; `POST …/kiosk/stop` = zum Pi-Desktop, `…/kiosk/start` = zurück |
+| GET | `/api/v1/system/update/status` | Stand des Pi-Updates; `POST …/update/check` = prüfen |
 | POST | `/api/v1/system/update/apply` | Pi-Code aktualisieren |
+| GET | `/api/v1/esp-firmware/manifest` | Neueste Waagen-Firmware laut GitHub-Release |
 | GET | `/api/v1/esp-firmware/cache` | Welche ESP-Firmware liegt im Pi-Cache? |
 | POST | `/api/v1/esp-firmware/sync` | ESP-Firmware von GitHub laden (SHA256 gegen das Manifest geprüft) |
+| GET | `/api/v1/esp-firmware/latest.bin` | Firmware für das OTA-Update der Waage |
 
-Swagger UI: `http://192.168.1.112:8000/docs`
+Swagger UI: `http://<Pi-IP>:8000/docs`
 
 ## Netzwerk
 
@@ -378,9 +404,12 @@ nichts: am Pi den Audio-Ausgang auf HDMI stellen (Lautsprecher-Symbol auf dem De
 
 ## Power-Save & Auto-Shutdown
 
-„Inaktiv“ heißt: kein Lauf **und** keine Bedienung (Touch, Neustart). Läufe stehen in `last_run_received_at`, Bedienung in `last_activity_at`.
+„Inaktiv“ heißt: kein Lauf **und** keine Bedienung (Touch/Maus/Tastatur am Pi, Bedienung der Weboberfläche,
+Umschalten der Betriebsart). Läufe stehen in `last_run_received_at`, Bedienung in `last_activity_at`.
 
-- Nach X Minuten Inaktivität → Power-Save: Bildschirm aus, LEDs Sternenhimmel, OLED aus (konfigurierbar, Standard: 1 Minute; 0 = Power-Save aus)
+- Nach X Minuten Inaktivität → Power-Save: Bildschirm schwarz (bzw. aus), LEDs Sternenhimmel, OLED aus (konfigurierbar, Standard: 1 Minute; 0 = Power-Save aus).
+  Innerhalb von X Minuten nach einer selbst erkannten Berührung bleibt der Bildschirm immer an (auch wenn die
+  Datenbank anderes meldet). Jeder Wechsel steht mit Grund im Journal: `journalctl -u wage-pi-screen-save | grep Bildschirm`
 - Nach Y Minuten Inaktivität (insgesamt, nicht zusätzlich zu X; Standard **10**, 0 = aus) → Pi fährt herunter (OLED zeigt Meldung). Einstellbar unter **Konfiguration → 4) Pi Hardware**
 - In den ersten Minuten nach dem Start greifen weder Power-Save noch Auto-Shutdown (Schonfrist)
 - Ein Touch auf den Bildschirm (oder Maus/Tastatur) startet die Zeit neu und weckt ihn sofort (ein HDMI-Monitor braucht danach meist 1–3 s, bis er das Signal wieder anzeigt). Unter Konfiguration → 4) Pi Hardware steht, welche Geräte erkannt wurden, wann zuletzt bedient wurde und ob der Touch verschwindet, während der Bildschirm aus ist (manche Monitore schalten ihn im Standby mit ab).
@@ -412,15 +441,16 @@ Tabellen:
 
 Backups werden vor jedem Update automatisch erstellt (max. 10, in `pi/data/backups/`).
 
-## sudoers
+## sudo-Rechte
 
-Folgende Einträge müssen einmalig gesetzt sein:
+`install.sh` (über `scripts/setup_sudoers.sh`) legt die Regeln für den Benutzer `wage` an:
 ```bash
+/etc/sudoers.d/wage-update    → sudo systemctl, sudo install   (Update, Dienste)
 /etc/sudoers.d/wage-shutdown  → sudo shutdown, sudo reboot
-/etc/sudoers.d/wage-update    → sudo systemctl, sudo install
 /etc/sudoers.d/wage-network   → sudo nmcli (WLAN-Scan)
 ```
-`install.sh` setzt diese automatisch.
+Netzwerk- und LED-Dienst laufen ohnehin als root. Das Update braucht keine weiteren Rechte; Schritte, für die
+eine Regel fehlt, werden übersprungen und im `update.log` vermerkt.
 
 ## Fehlerbehebung
 
@@ -432,6 +462,10 @@ Folgende Einträge müssen einmalig gesetzt sein:
 | Kiosk zeigt alte Version | `rm -rf /tmp/wage-kiosk && sudo systemctl restart wage-pi-kiosk` |
 | Netzwerk anwenden schlägt fehl | `journalctl -u wage-pi-network -n 50` bzw. `cat ~/wage/pi/logs/network.log`, dazu `sudo journalctl -u NetworkManager -f` |
 | Update schlägt fehl | `cat ~/wage/pi/logs/update.log` |
+| Kästchen statt Symbolen am Pi-Bildschirm | `sudo apt install fonts-noto-color-emoji fonts-symbola`, dann `sudo systemctl restart wage-pi-kiosk` |
+| Kein Ton | Testton unter Konfiguration → 4); Audio-Ausgang auf HDMI stellen (`sudo raspi-config` → System Options → Audio) |
+| Bildschirm wird schwarz / lässt sich nicht wecken | `journalctl -u wage-pi-screen-save --since today \| grep -E "Bildschirm\|DDC"`; Konfiguration → 4) zeigt erkannte Touch-Geräte und den DDC-Stand |
+| Handy öffnet das Spiel nicht (`ERR_LOCAL_NETWORK_PERMISSION_MISSING`) | Spiele-WLAN neu verbinden, das Anmeldefenster „Im WLAN anmelden“ nutzen; sonst in Android bei Chrome „Geräte in der Nähe“ erlauben. Prüfen: `journalctl -u wage-pi-games \| grep Anmeldefenster` |
 
 ## Tests
 
@@ -442,7 +476,3 @@ python -m pytest -q tests
 ```
 
 Die Tests laufen mit eigenem Datenordner (`WAGE_PI_DATA_DIR`) und berühren die echte Datenbank nicht; die GitHub-CI führt sie bei Änderungen unter `pi/` aus. `scripts/test_api.sh` prüft dagegen einen laufenden Pi und räumt seine Testdaten am Ende wieder weg.
-
-## sudo-Rechte
-
-`install.sh` legt die nötigen sudo-Regeln an (u. a. `systemctl`, `install`, `chown`, `rm`, `nmcli`). Ältere Installationen ohne `chown`/`rm`-Regel brechen das Update nicht mehr ab; die betroffenen Schritte werden dann übersprungen und im `update.log` vermerkt.

@@ -1,32 +1,38 @@
 # wage
 
-Messsystem für Trinkzeiten — ESP32 Waage + Raspberry Pi Backend.
+Messsystem für Trinkzeiten: eine **Waage mit ESP32** misst, ein **Raspberry Pi** empfängt die Läufe, speichert sie
+und zeigt sie an – mit Touch-Bildschirm, LED-Rahmen, OLED und einem Spiele-Modus für Minispiele mit Handys.
 
 ## Projektstruktur
 
 ```
 wage/
-├── wage-esp32/     ESP32 Firmware (PlatformIO)
-└── pi/             Raspberry Pi Backend + UI
+├── wage-esp32/          ESP32-Firmware der Waage (PlatformIO, C++)
+├── pi/                  Raspberry Pi: Backend, Weboberfläche, Dienste (Python/FastAPI, SQLite)
+└── .github/workflows/   CI: Tests (Pi, Firmware-Host-Tests), Firmware-Build und -Release
 ```
 
 ## Kurzübersicht
 
 | Komponente | Aufgabe |
 |---|---|
-| ESP32 | Gewicht messen, Lauf erkennen, per HTTP an Pi senden |
-| Raspberry Pi | Läufe empfangen, speichern, Webinterface, LED/OLED |
+| Waage (ESP32) | Gewicht messen (2× HX711), Lauf erkennen, Zeit messen, per HTTP an den Pi senden (mit Puffer, falls der Pi offline ist); eigene LED-Ringe und OLED; Webinterface, OTA-Update vom Pi |
+| Pi – Backend & Weboberfläche | Läufe, Personen, Bestenliste, Statistik, CSV-Export; Konfiguration von Netzwerk, LEDs, Bildschirm und Ton; Updates für Pi und Waage |
+| Pi – Netzwerk | eigenes WLAN `wage-net` für die Waage; USB-WLAN-Stick fürs Haus-WLAN oder im Spiele-Modus fürs Spiele-WLAN (mit Anmeldefenster für die Handys) |
+| Pi – Bildschirm | Kiosk-Browser auf dem Touch-Monitor, kurze Töne über dessen Lautsprecher, Energiesparmodus (Schwarzbild, Dimmen per DDC/CI, Wecken per Touch), Auto-Shutdown |
+| Pi – LED-Rahmen | WS2812B-Ringe nach 3D-Modell: Muster je Zustand, Spiel-Lichter, Testlicht, Strombegrenzung |
+| Pi – Spiele | Minispiele (Quiz, Stadt-Land-Fluss, Montagsmaler, Werwolf, Kombi-Spiele mit der Waage …): Pi-Bildschirm ist Spielleiter, Handys sind Controller |
 
 ## Branch
 
-Aktiver Entwicklungsbranch: `beta`
+Aktiver Entwicklungsbranch: `beta`. Änderungen kommen über Pull Requests mit CI.
 
 ## Schnellstart
 
-**ESP32:**
+**Waage (ESP32):**
 ```bash
 cd wage-esp32
-pio run -t upload
+pio run -t upload          # per USB; danach Updates über die OTA-Seite im Pi-Webinterface
 ```
 
 **Pi:**
@@ -35,7 +41,10 @@ cd pi
 bash scripts/install.sh
 ```
 
+Updates des Pi: **Konfiguration → 5) System-Update** im Webinterface. Firmware der Waage: Seite **OTA-Update**
+(die CI baut sie bei jeder Änderung unter `wage-esp32/` auf `beta` und veröffentlicht sie als Release).
+
 ## Dokumentation
 
-- ESP32: [`wage-esp32/README.md`](wage-esp32/README.md)
-- Pi Backend: [`pi/README.md`](pi/README.md)
+- Waage / ESP32: [`wage-esp32/README.md`](wage-esp32/README.md) – Hardware, Konfiguration, Schnittstelle, LED-Muster, Diagnose
+- Raspberry Pi: [`pi/README.md`](pi/README.md) – Dienste, Netzwerk, Spiele, LED-Rahmen, Ton, Energiesparen, API, Fehlerbehebung
