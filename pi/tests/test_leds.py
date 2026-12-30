@@ -569,3 +569,46 @@ def test_twinkle_like_scale():
     jumps = [abs(max(b[i]) - max(a[i])) for a, b in zip(frames, frames[1:]) for i in range(L.n)
              if a[i] != (0, 0, 0) and b[i] != (0, 0, 0)]
     assert max(jumps) < 70                             # leichtes Flimmern (Waage: +-4 je Bild), keine Farbspruenge
+
+
+def _warm(c) -> bool:
+    """Rot/Orange/Gelb (geht auf dem kupferfarbenen Gehaeuse unter)."""
+    import colorsys
+    if max(c) < 20:
+        return False
+    h, sat, _ = colorsys.rgb_to_hsv(*(x / 255 for x in c))
+    return sat > 0.5 and (h * 360 <= 65 or h * 360 >= 345)
+
+
+def test_fixed_colors_not_warm_on_copper_housing():
+    from leds import effects, game_lights as gl
+    for state, spec in effects.STATES.items():
+        assert not _warm(effects.parse_color(spec["color"])), state
+    assert not _warm(effects.ERROR_COLOR)
+    assert not any(_warm(c) for c in gl.SPIN_COLORS)
+    for k in range(0, 101):
+        color, _ = gl._countdown_color(100.0, {"duration": 100, "end": 100.0 + k})
+        assert not _warm(color), k
+    assert not _warm(gl.frame({"effect": "buzzer", "go": 105}, 1, 100.0)[0])
+    for t in range(0, 31):
+        assert not _warm(gl.frame({"effect": "bomb", "start": 0, "end": 30}, 1, float(t))[0]), t
+    for age in (0.0, 0.3, 1.0, 1.9, 3.0):
+        assert not _warm(gl.frame({"effect": "boom"}, 1, 10 + age, flash_started=10)[0]), age
+
+
+def test_old_default_led_color_migrated(client):
+    from backend.config_migration import ensure_config_defaults
+    from backend.database import db_cursor
+    with db_cursor() as (_, cur):
+        for k, v in (("led_color_offline", "#FFFF00"), ("led_color_run", "#ffff00")):
+            cur.execute("INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+    ensure_config_defaults()
+    with db_cursor() as (_, cur):
+        vals = dict(cur.execute("SELECT key, value FROM app_state WHERE key LIKE 'led_color_%'").fetchall())
+    assert vals["led_color_offline"] == "#b400ff"          # alte Vorgabe -> neue
+    assert vals["led_color_run"] == "#ffff00"              # selbst gewaehlt (Gelb fuer "Nach einem Lauf") bleibt
+    with db_cursor() as (_, cur):
+        cur.execute("UPDATE app_state SET value='#123456' WHERE key='led_color_offline'")
+    ensure_config_defaults()
+    with db_cursor() as (_, cur):
+        assert cur.execute("SELECT value FROM app_state WHERE key='led_color_offline'").fetchone()[0] == "#123456"

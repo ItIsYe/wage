@@ -204,7 +204,7 @@ EFFECTS = {
 STATES = {
     "online": {"name": "Waage online", "effect": "rainbow", "color": "#00c8ff",
                "brightness_key": "led_brightness_rainbow", "brightness_default": 80, "brightness_mode": "strip"},
-    "offline": {"name": "Waage offline", "effect": "breathe", "color": "#ffff00",
+    "offline": {"name": "Waage offline", "effect": "breathe", "color": "#b400ff",
                 "brightness_key": "led_brightness_pulse_offline", "brightness_default": 60, "brightness_mode": "strip"},
     "run": {"name": "Nach einem Lauf", "effect": "wave", "color": "#00ff00",
             "brightness_key": "led_brightness_wave", "brightness_default": 120, "brightness_mode": "strip"},
@@ -212,6 +212,12 @@ STATES = {
                    "brightness_key": "led_brightness_power_save", "brightness_default": 23, "brightness_mode": "strip"},
 }
 RUN_EFFECT_SECONDS = 5.0   # so lange zeigt "Nach einem Lauf" sein Muster
+
+# Das Gehaeuse ist kupferfarben: Rot-, Orange- und Gelbtoene gehen darauf unter. Die festen Farben sind deshalb
+# kuehle Toene (Offline lila statt gelb, Fehler pink statt rot, Spiel-Lichter in game_lights.py).
+ERROR_COLOR = (255, 0, 110)
+# Fruehere Vorgabefarben: wer sie nie geaendert hat, bekommt die neuen (backend/config_migration.py)
+OLD_DEFAULT_COLORS = {"offline": ("#ffff00",)}
 
 
 def effect_key(state: str) -> str:

@@ -1014,8 +1014,8 @@ def test_timebet_rounds_scoring_and_skip():
 
 def test_led_buzzer_frames():
     from leds.game_lights import frame
-    red = frame({"effect": "buzzer", "go": 105}, 10, 100.0)
-    assert red[0][0] > 0 and red[0][1] == 0
+    armed = frame({"effect": "buzzer", "go": 105}, 10, 100.0)      # "Achtung": pink pulsierend, kein Gruen
+    assert armed[0][0] > 0 and armed[0][1] == 0
     green = frame({"effect": "buzzer", "go": 105}, 10, 105.1)
     assert green[0] == (0, 255, 40)
     later = frame({"effect": "buzzer", "go": 105}, 10, 110)
@@ -1285,8 +1285,8 @@ def test_relay_teams_runs_and_average():
 def test_led_bomb_speeds_up():
     from leds.game_lights import frame
     light = {"effect": "bomb", "start": 0, "end": 30}
-    early = [frame(light, 1, t / 50)[0][0] for t in range(100)]           # erste 2 s
-    late = [frame(light, 1, 28 + t / 50)[0][0] for t in range(100)]       # letzte 2 s
+    early = [sum(frame(light, 1, t / 50)[0]) for t in range(100)]         # erste 2 s (Helligkeit aller Kanaele)
+    late = [sum(frame(light, 1, 28 + t / 50)[0]) for t in range(100)]     # letzte 2 s
     swings = lambda xs: sum(1 for i in range(1, len(xs) - 1) if xs[i] > xs[i - 1] and xs[i] >= xs[i + 1])
     assert swings(late) > swings(early)
     assert frame({"effect": "boom"}, 3, 10, flash_started=10)[0][0] > 200
