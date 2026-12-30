@@ -1,3 +1,4 @@
+from common.sound import DEFAULTS as SOUND_DEFAULTS
 from network.settings import DEFAULTS as NETWORK_DEFAULTS
 
 DEFAULTS = {
@@ -29,4 +30,6 @@ DEFAULTS = {
     "power_save_after_minutes": "1",
     "auto_shutdown_after_minutes": "10",  # 0 = kein Auto-Shutdown; Debug-Modus schaltet ihn ebenfalls ab
     "debug_mode": "0",  # 0=aus, 1=an (Bildschirm bleibt an, kein Auto-Shutdown)
+    # Ton am Pi-Bildschirm (common/sound.py)
+    **SOUND_DEFAULTS,
 }

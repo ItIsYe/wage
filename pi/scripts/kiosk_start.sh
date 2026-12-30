@@ -46,5 +46,6 @@ exec "$BROWSER" \
   --disable-renderer-backgrounding \
   --disable-backgrounding-occluded-windows \
   --memory-pressure-off \
+  --autoplay-policy=no-user-gesture-required \
   --js-flags=--max-old-space-size=256 \
   --app="$URL"

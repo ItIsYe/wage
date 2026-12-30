@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from common import mode as mode_mod
+from common import sound as sound_mod
 from common.runtime import seconds_since
 
 from .database import db_cursor
@@ -60,7 +61,8 @@ def _snapshot() -> dict:
         current = mode_mod.get_mode(conn)
         wifi = mode_mod.games_wifi(conn)
         row = cur.execute("SELECT value FROM app_state WHERE key='network_status'").fetchone()
-        keys = (mode_mod.K_MODE, mode_mod.K_MODE_BOOT, mode_mod.K_MODE_SINCE, mode_mod.K_GAMES_JOIN) + SCREEN_KEYS
+        keys = ((mode_mod.K_MODE, mode_mod.K_MODE_BOOT, mode_mod.K_MODE_SINCE, mode_mod.K_GAMES_JOIN) + SCREEN_KEYS
+                + sound_mod.KEYS + (sound_mod.TEST_KEY,))
         values = {r["key"]: r["value"] for r in cur.execute(
             f"SELECT key, value FROM app_state WHERE key IN ({','.join('?' * len(keys))})", keys)}
     try:
@@ -81,6 +83,9 @@ def _snapshot() -> dict:
         "join": mode_mod.published_join(values),
         # Schwarzbild im Energiesparmodus (nur der Kiosk am Pi zeigt es an; diese Abfrage macht er ohnehin)
         "screen_blank": screen_blank(values),
+        # Ton am Pi-Bildschirm (nur der Kiosk spielt): Einstellungen und Zeitpunkt des letzten Testtons
+        "sound": sound_mod.settings(values),
+        "sound_test": values.get(sound_mod.TEST_KEY, ""),
     }
 
 

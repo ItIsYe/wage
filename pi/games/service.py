@@ -25,6 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from common import mode as mode_mod
+from common import sound as sound_mod
 from common.runtime import get_pi_addresses
 from backend.database import get_connection, utc_now_iso
 from backend.web_perf import WebPerfMiddleware
@@ -137,6 +138,21 @@ def from_scale_wifi(client_ip: str) -> bool:
         return False
 
 
+_sound_cache: tuple[float, dict] = (0.0, {})
+
+
+def sound_settings() -> dict:
+    """Ton-Einstellungen fuer den Spielbildschirm (common/sound.py); hoechstens alle 2 s aus der Datenbank."""
+    global _sound_cache
+    now = time.monotonic()
+    if now - _sound_cache[0] > 2.0 or not _sound_cache[1]:
+        try:
+            _sound_cache = (now, sound_mod.settings(_db_values(sound_mod.KEYS)))
+        except Exception:
+            _sound_cache = (now, sound_mod.settings({}))
+    return _sound_cache[1]
+
+
 # --- Spielzustand -------------------------------------------------------------------------------
 class Hub:
     """Ein Raum, der Bildschirm (Host) und die Handys; schickt jedem den passenden Stand."""
@@ -164,7 +180,10 @@ class Hub:
             view = self.game.host_view(time.monotonic())
         state = {"type": "state", "mode": self.mode, "room": self.room.public() if self.room else None,
                  "join": self.join, "game_id": self.game_id if self.game else "",
-                 "game": view if self.game else None}
+                 "game": view if self.game else None,
+                 # Ton am Spielbildschirm: Lichtzustand (wie fuer die LEDs, Zeiten in Unix-Sekunden) und Einstellungen
+                 "light": light_for(self.game_id if self.game else "", view, time.time()),
+                 "sound": sound_settings()}
         if not self.game:
             state["games"] = catalog.public()      # Spieleauswahl nur in der Lobby (sonst ~7,5 KB je Update)
         return state
@@ -412,6 +431,15 @@ def page_play():
 @app.get("/host", include_in_schema=False)
 def page_host():
     return FileResponse(STATIC / "host.html", headers={"Cache-Control": "no-cache"})
+
+
+SOUNDS_JS = Path(__file__).resolve().parents[1] / "frontend" / "static" / "sounds.js"
+
+
+@app.get("/sounds.js", include_in_schema=False)
+def sounds_js():
+    """Gemeinsame Ton-Erzeugung mit der Weboberflaeche (frontend/static/sounds.js)."""
+    return FileResponse(SOUNDS_JS, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/health")

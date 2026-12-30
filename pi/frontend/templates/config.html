@@ -172,6 +172,30 @@
     </div>
     <div id="hardware-msg" class="msg"></div>
   </div>
+  <div class="card">
+    <h3>Ton (Lautsprecher des Pi-Bildschirms)</h3>
+    <div class="grid">
+      <div class="form-group">
+        <label class="mode-label"><input type="checkbox" id="sound-enabled" checked> Ton an</label>
+      </div>
+      <div class="form-group">
+        <label>Lautstärke <b id="sound-volume-val">60 %</b></label>
+        <input type="range" id="sound-volume" min="0" max="100" step="5" value="60">
+      </div>
+      <div class="form-group">
+        <label>Töne für</label>
+        <label class="mode-label"><input type="checkbox" id="sound-games" checked> Spiele</label>
+        <label class="mode-label"><input type="checkbox" id="sound-scale" checked> Waage (neuer Lauf)</label>
+        <label class="mode-label"><input type="checkbox" id="sound-system" checked> System-Hinweise</label>
+      </div>
+    </div>
+    <p class="hint">Gespielt wird nur am Pi-Bildschirm. System-Hinweise: Waage offline/wieder da, Fehler von LEDs/OLED, Update fertig. Kommt beim Testton nichts, am Pi den Audio-Ausgang auf HDMI stellen.</p>
+    <div class="toolbar">
+      <button onclick="saveSoundConfig()">Speichern</button>
+      <button class="btn-secondary" onclick="testSound()">Testton am Pi</button>
+    </div>
+    <div id="sound-msg" class="msg"></div>
+  </div>
 </div>
 
 <div class="section-group">
