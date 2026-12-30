@@ -29,7 +29,7 @@ from common.runtime import get_pi_addresses
 from backend.database import get_connection, utc_now_iso
 from backend.web_perf import WebPerfMiddleware
 
-from . import catalog
+from . import catalog, portal
 from .engine import Game
 from .lights import light_for, same as same_light
 from .rooms import JoinError, Room
@@ -37,6 +37,8 @@ from .rooms import JoinError, Room
 STATIC = Path(__file__).resolve().parent / "static"
 PORT = int(os.getenv("WAGE_GAMES_PORT", str(mode_mod.GAMES_PORT)))
 UI_PORT = int(os.getenv("WAGE_PI_UI_PORT", "8000"))
+# Anmeldefenster im Spiele-WLAN (games/portal.py, network/captive.py); 0 = aus
+PORTAL_PORT = int(os.getenv("WAGE_GAMES_PORTAL_PORT", "80"))
 # Spielleitung nur vom Pi-Bildschirm aus; zum Ausprobieren am Laptop: WAGE_GAMES_HOST_ANY=1
 HOST_ANY = os.getenv("WAGE_GAMES_HOST_ANY", "") == "1"
 WATCH_SECONDS = 2.0
@@ -545,8 +547,17 @@ async def ws_host(ws: WebSocket):
         hub.hosts.discard(ws)
 
 
+def portal_target() -> str:
+    """Wohin das Anmeldefenster weiterleitet: Spielseite im Spiele-WLAN, mit Raumcode, wenn ein Raum offen ist."""
+    room = hub.room
+    url = f"http://{mode_mod.GAMES_IP}:{PORT}/"
+    return f"{url}?code={room.code}" if room else url
+
+
 def main() -> None:
     import uvicorn
+    if PORTAL_PORT:
+        portal.start(mode_mod.GAMES_IP, PORTAL_PORT, portal_target, log=lambda m: print(m, flush=True))
     uvicorn.run(app, host="0.0.0.0", port=PORT, ws_ping_interval=20, ws_ping_timeout=20, log_level="warning")
 
 

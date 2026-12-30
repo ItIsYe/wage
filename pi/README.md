@@ -172,6 +172,11 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   vom Pi-Bildschirm aus (zum Ausprobieren am Laptop: `WAGE_GAMES_HOST_ANY=1` für den Dienst).
 - **Spieler**: Handy ins Spiele-WLAN (QR-Code 1), Spiel öffnen (QR-Code 2 bzw. `http://192.168.60.1:8001`),
   Raumcode und Namen eingeben. Höchstens 10 Spieler; bricht das WLAN weg, geht es mit gleichem Namen weiter.
+  **Anmeldefenster:** Nach dem Verbinden mit dem Spiele-WLAN öffnen Handys das Spiel meist von selbst im Fenster
+  „Im WLAN anmelden“ (wie in einem Hotel-WLAN; sonst über die Benachrichtigung). Das umgeht die Sperre neuerer
+  Android-Versionen, die Chrome ohne Berechtigung „Geräte in der Nähe“ nicht ins lokale Netz lassen
+  (`ERR_LOCAL_NETWORK_PERMISSION_MISSING`). Technik: Der dnsmasq des Spiele-WLANs beantwortet die Prüf-Adressen
+  der Handys mit dem Pi (`network/captive.py`), der Spieldienst leitet auf Port 80 zum Spiel weiter (`games/portal.py`).
   Die beiden QR-Codes stehen auch während des Spiels klein in der unteren Leiste des Spielbildschirms (für
   Nachzügler) und im Spiele-Modus oben auf der Seite **Spiele** der Weboberfläche.
 - **Spiele-WLAN**: Im Spiele-Modus macht der USB-Stick ein eigenes WLAN auf (Name/Passwort unter **Spiele**,

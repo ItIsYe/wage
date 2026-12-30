@@ -22,6 +22,7 @@ from . import adapters as adapters_mod
 from .nm import Nmcli, explain
 from .profiles import (AP_FILE, AP_ID, GAMES_FILE, GAMES_ID, WIFI_PREFIX, Profile, ap_profile, channel_of,
                        games_ap_profile, profile_uuid, wifi_id, wifi_profile)
+from . import captive
 from .settings import MODE_LABELS, NetworkSettings, WifiNetwork, choose_channel, dhcp_range
 
 LEGACY_NAMES = (AP_ID, "wage-net-client", "wage-wlantest")  # wage-wlantest: Rest eines abgebrochenen Tests
@@ -289,7 +290,28 @@ class Reconciler:
         uid = profile_uuid(GAMES_ID)
         return any(c.uuid == uid and c.device == stick.name for c in self.nm.connections())
 
+    def _captive_conf(self) -> Path:
+        return self.paths.dhcp_conf.with_name(captive.FILE_NAME)
+
+    def _ensure_captive(self, ip: str) -> bool:
+        """DNS fuer das Anmeldefenster (network/captive.py) vor dem Start des Spiele-WLANs; True = geaendert."""
+        path, text = self._captive_conf(), captive.dns_text(ip)
+        if _read(path) == text:
+            return False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return True
+
+    def _remove_captive(self) -> None:
+        path = self._captive_conf()
+        if path.exists():
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
     def _games_off(self, ctx: Context) -> dict:
+        self._remove_captive()
         path = self.paths.conn_dir / GAMES_FILE
         uid = profile_uuid(GAMES_ID)
         known = any(c.uuid == uid for c in self.nm.connections())
@@ -327,11 +349,13 @@ class Reconciler:
 
         path = self.paths.conn_dir / GAMES_FILE
         current = _read(path)
+        # dnsmasq liest seine Einstellungen nur beim Start des Spiele-WLANs: geaendert -> neu starten
+        dns_changed = self._ensure_captive(g["ip"])
         # Laeuft schon mit dem gewuenschten (ersten) Plan? Nur der zaehlt: sonst bliebe nach dem
         # Zurueckschalten auf 5 GHz das alte 2,4-GHz-Netz stehen
         band, ch = attempts[0]
         profile = games_ap_profile(g["ssid"], g["password"], g["ip"], stick, band, ch)
-        if current == profile.text and self._games_active(stick):
+        if current == profile.text and self._games_active(stick) and not dns_changed:
             return self._games_clients(status, stick, band, ch)
         # Laeuft nicht oder mit anderen Daten (z.B. neues Passwort): (neu) aufsetzen
         last_error = ""
