@@ -12,6 +12,8 @@ ExecStart=/home/wage/wage/pi/.venv/bin/python -m games.service
 Restart=always
 RestartSec=3
 Environment=PYTHONUNBUFFERED=1
+# Port 80 im Spiele-WLAN fuer das Anmeldefenster (games/portal.py), ohne als root zu laufen
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 # Die Waage geht vor: Spiele bekommen weniger CPU, wenn es eng wird
 Nice=5
 

@@ -681,14 +681,26 @@ def test_games_mode_opens_ap_on_stick_and_back(rig):
     assert not (paths.conn_dir / "wage-wlan-a1.nmconnection").exists()       # Haus-WLAN getrennt
     assert st["stick"]["games_mode"] is True and st["ap"]["active"]            # Waage-AP unberuehrt
     assert ("noauto", profile_uuid(GAMES_ID)) not in fake.calls
+    # Anmeldefenster: Pruef-Adressen der Handys zeigen auf den Pi (vor dem Start des Spiele-WLANs geschrieben)
+    captive = paths.dhcp_conf.with_name("wage-captive.conf").read_text()
+    assert "address=/connectivitycheck.gstatic.com/" in captive and "captive.apple.com" in captive
+    assert captive.strip().endswith("/192.168.60.1")
     # zweiter Lauf: nichts neu aufsetzen
     fake.calls.clear()
     st = rec.run(Context(settings=settings(), games=GAMES, state=state))
     assert st["games"]["active"] and not [c for c in fake.calls if c[0] == "up"]
+    # DNS-Datei fehlt (z.B. nach einem Update im Spiele-Modus): neu schreiben und Spiele-WLAN neu starten,
+    # damit dnsmasq sie liest
+    paths.dhcp_conf.with_name("wage-captive.conf").unlink()
+    fake.calls.clear()
+    st = rec.run(Context(settings=settings(), games=GAMES, state=state))
+    assert st["games"]["active"] and [c for c in fake.calls if c[0] == "up"]
+    assert paths.dhcp_conf.with_name("wage-captive.conf").exists()
     # zurueck in den Waagen-Modus: Spiele-WLAN weg, Haus-WLAN wieder verbunden
     fake.devices_state["wlan0"] = "disconnected"
     st = rec.run(Context(settings=settings(), state=state))
     assert not (paths.conn_dir / "wage-games-ap.nmconnection").exists()
+    assert not paths.dhcp_conf.with_name("wage-captive.conf").exists()
     assert ("delete", profile_uuid(GAMES_ID)) in fake.calls and ("connect", "wlan0") in fake.calls
     assert st["games"] == {"wanted": False, "active": False} and st["stick"]["connected"]
 

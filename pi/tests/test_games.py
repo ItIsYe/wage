@@ -1459,3 +1459,34 @@ def test_led_strip_sizes_default():
         assert led._get_strip_config() == [80, 80, 82, 82]
     finally:
         _sys.path.remove(leds_dir)
+
+
+def test_captive_portal_redirects_any_request_to_game():
+    """Pruefanfragen der Handys (beliebige Adresse/Host) bekommen eine Weiterleitung zum Spiel."""
+    import http.client
+    import threading
+    from games import portal
+    srv = portal.PortalServer(("127.0.0.1", 0), portal.make_handler(lambda: "http://192.168.60.1:8001/?code=FUWM"))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        for method, path, host in (("GET", "/generate_204", "connectivitycheck.gstatic.com"),
+                                   ("GET", "/hotspot-detect.html", "captive.apple.com"),
+                                   ("HEAD", "/", "www.msftconnecttest.com")):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+            c.request(method, path, headers={"Host": host})
+            r = c.getresponse()
+            body = r.read()
+            assert r.status == 302 and r.getheader("Location") == "http://192.168.60.1:8001/?code=FUWM"
+            assert r.getheader("Cache-Control") == "no-store"
+            assert (method == "HEAD") == (body == b"")
+            c.close()
+    finally:
+        srv.shutdown()
+
+
+def test_captive_portal_target_uses_room_code(monkeypatch):
+    from games import service
+    monkeypatch.setattr(service.hub, "room", None)
+    assert service.portal_target() == f"http://192.168.60.1:{service.PORT}/"
+    monkeypatch.setattr(service.hub, "room", type("R", (), {"code": "AB12"})())
+    assert service.portal_target() == f"http://192.168.60.1:{service.PORT}/?code=AB12"
