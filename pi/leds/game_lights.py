@@ -42,6 +42,8 @@ def _hash(i: int, k: int) -> float:
 
 
 PURPLE, CYAN, WHITE = (140, 0, 255), (0, 190, 255), (255, 255, 255)
+# Kupferfarbenes Gehaeuse: keine Rot-/Orange-/Gelbtoene, die gehen darauf unter (siehe leds/effects.py)
+GREEN, BLUE, MAGENTA, VIOLET = (0, 220, 60), (0, 90, 255), (255, 0, 160), (110, 40, 255)
 
 
 def _lobby(n: int, now: float) -> list[tuple]:
@@ -58,14 +60,14 @@ def _breathe(n: int, now: float, color: tuple, speed: float = 1.2, low: float = 
 
 
 def _countdown_color(now: float, light: dict) -> tuple[tuple, float]:
-    """Farbe (gruen -> gelb -> rot, die letzten Sekunden blinkend) und verbleibender Anteil 0..1."""
+    """Farbe (gruen -> blau -> pink, die letzten Sekunden blinkend) und verbleibender Anteil 0..1."""
     duration = max(0.1, float(light.get("duration", 1)))
     left = max(0.0, float(light.get("end", now)) - now)
     frac = min(1.0, left / duration)
     if frac > 0.5:
-        color = _mix((255, 200, 0), (0, 220, 60), (frac - 0.5) * 2)
+        color = _mix(BLUE, GREEN, (frac - 0.5) * 2)
     else:
-        color = _mix((255, 0, 0), (255, 200, 0), frac * 2)
+        color = _mix(MAGENTA, BLUE, frac * 2)
     if 0 < left <= HURRY_SECONDS and int(now * 4) % 2:
         color = _scale(color, 0.35)                       # die letzten Sekunden blinken
     return color, frac
@@ -81,7 +83,7 @@ def _countdown(n: int, now: float, light: dict) -> list[tuple]:
 SPIN_HEADS = 4
 SPIN_DECEL = 15.0      # Lauflicht bremst wie ein Gluecksrad: Tempo ~ Restzeit, bei 5 s Drehzeit anfangs 150 Pixel/s
 SPIN_TAIL = 24
-SPIN_COLORS = ((255, 40, 40), (255, 200, 0), (0, 220, 80), (40, 120, 255))
+SPIN_COLORS = (MAGENTA, CYAN, GREEN, VIOLET)
 
 
 def _spin(n: int, now: float, until: float) -> list[tuple]:
@@ -118,7 +120,7 @@ GO_FLASH_SECONDS = 1.5
 
 def _buzzer(n: int, now: float, go: float) -> list[tuple]:
     if now < go:
-        return _breathe(n, now, (255, 0, 0), speed=5.0, low=0.2)
+        return _breathe(n, now, MAGENTA, speed=5.0, low=0.2)
     if now - go < GO_FLASH_SECONDS:
         return [(0, 255, 40)] * n
     return [_scale((0, 255, 40), 0.35)] * n
@@ -130,15 +132,15 @@ def _bomb(n: int, now: float, start: float, end: float) -> list[tuple]:
     # Frequenz steigt von 1 Hz auf 6 Hz: Phase = Integral der Frequenz
     phase = 2 * math.pi * (t + 2.5 * t * t / total)
     level = 0.15 + 0.85 * (math.sin(phase) + 1) / 2
-    color = _mix((255, 140, 0), (255, 0, 0), t / total)
+    color = _mix(BLUE, MAGENTA, t / total)
     return [_scale(color, level)] * n
 
 
 def _boom(n: int, now: float, started: float | None) -> list[tuple]:
     age = 0.0 if started is None else now - started
-    if age < 2.0:
-        return [_scale((255, 30, 0), 1 - age / 2.4)] * n
-    return [_scale((255, 0, 0), 0.12)] * n
+    if age < 2.0:   # weisser Knall, der in Pink nachglueht
+        return [_scale(_mix(MAGENTA, WHITE, max(0.0, 1 - age / 0.6)), 1 - age / 2.4)] * n
+    return [_scale(MAGENTA, 0.12)] * n
 
 
 # --- raeumliche Varianten (mit Layout) -----------------------------------------------------------------
@@ -206,7 +208,7 @@ def _boom_spatial(L, now: float, started: float | None) -> list[tuple]:
     out = []
     for i in range(L.n):
         age = base - 0.4 * math.hypot(L.nx[i], L.ny[i]) / math.sqrt(2)
-        out.append(_boom(1, now, now - age)[0] if age >= 0 else _scale((255, 0, 0), 0.12))
+        out.append(_boom(1, now, now - age)[0] if age >= 0 else _scale(MAGENTA, 0.12))
     return out
 
 

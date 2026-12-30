@@ -498,7 +498,7 @@ if __name__ == "__main__":
                         # Regler "Fehler" = Helligkeit des Streifens (wie bei allen Zustaenden)
                         set_pattern(strip, ("error",), hold=False)
                         apply_brightness(strip, _get_led_brightness_for("led_brightness_error", 100))
-                        sent = show_frame(strip, Color, layout.apply_mask([(255, 0, 0)] * total))
+                        sent = show_frame(strip, Color, layout.apply_mask([effects.ERROR_COLOR] * total))
                     elif (game_light := _games_light()) is not None:
                         effect = game_light.get("effect", "lobby")
                         set_pattern(strip, ("games", effect), effect not in SPIKE_GAME_EFFECTS)

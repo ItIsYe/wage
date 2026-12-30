@@ -224,7 +224,7 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   (auch für sich selbst, änderbar bis zur Auflösung). 5/10/15 Fragen, 15/20/30 s. Wer mit der Mehrheit stimmt,
   bekommt 100 Punkte (bei Gleichstand zählen alle Meistgenannten). Am Ende: wer am häufigsten genannt wurde.
   Fragen: `pi/games/data/werwuerde_de.json`.
-- **Reaktions-Buzzer**: „Achtung“ (LEDs rot pulsierend), nach 2–6 s zufällig das Startsignal – Bildschirm,
+- **Reaktions-Buzzer**: „Achtung“ (LEDs pink pulsierend), nach 2–6 s zufällig das Startsignal – Bildschirm,
   LEDs und Handys werden grün. Punkte nach Reihenfolge 300/200/150/100/50, Fehlstart (zu früh gedrückt) −100
   (Gesamtpunkte nie unter 0). Gemessen wird am Pi; die Laufzeit des WLANs zu jedem Handy wird per Ping gemessen
   und abgezogen, damit ein langsameres Handy keinen Nachteil hat. 5/10/15 Runden.
@@ -263,9 +263,9 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   gewinnt ohne Werwölfe, die Werwölfe, sobald sie nicht mehr in der Unterzahl sind; je 500 Punkte. LEDs nachts blau.
 - **LEDs im Spiele-Modus** (Helligkeit „Spiele“ unter **Konfiguration → 3) LED-Konfiguration**): Lobby lila-türkiser
   Verlauf rund um den Rahmen; läuft die Zeit (Frage, Zug, Malen, Schreiben), zeigt jeder Ring einen Bogen, der von
-  unten zur Mitte oben hin kürzer wird (grün → gelb → rot, die letzten 5 s blinkend); weißer Blitz, der bei
+  unten zur Mitte oben hin kürzer wird (grün → blau → pink, die letzten 5 s blinkend); weißer Blitz, der bei
   Auflösung/Rundenende von vorne nach hinten durch die Ringe läuft; Glücksrad = bremsendes Lauflicht rund um den
-  Rahmen; Knall von der Mitte nach außen; türkises Pulsieren = jemand muss an die Waage; bunte Funken zum Endstand. Die grüne Welle
+  Rahmen; Bombe blau → pink immer schneller pulsierend, Knall (weiß, pink nachglühend) von der Mitte nach außen; türkises Pulsieren = jemand muss an die Waage; bunte Funken zum Endstand. Die grüne Welle
   nach einem Lauf entfällt im Spiele-Modus (das Spiel zeigt das Ergebnis). Sternenhimmel/Power-Save gibt es dann nicht.
 - **OLED im Spiele-Modus**: wechselt alle 4 s zwischen QR-Code Spiele-WLAN (mit Name und Passwort), QR-Code
   Spielseite mit Raumcode und einer Textseite mit großem Raumcode und Adresse. Bleibt an, solange der Modus läuft.
@@ -278,12 +278,16 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
 |---|---|
 | Pi startet | Weiß hochdimmen (fest) |
 | Waage online | Regenbogen rund um den Rahmen |
-| Waage offline | Atmen in Gelb |
+| Waage offline | Atmen in Lila |
 | Nach einem Lauf (5 s) | Welle rundum in Grün |
 | Power-Save | Sternenhimmel wie an der Waage (wenige Sterne aus je 3 Pixeln, gedämpft in sanften Farben, leicht flimmernd) |
-| Fehler (DB nicht lesbar) | Rot (fest) |
+| Fehler (DB nicht lesbar) | Pink (fest) |
 | Spiele-Modus | Lila/türkis, Countdown-Bogen, Lauflicht, Funken (siehe [Spiele](#spiele-minispiele)) |
 | Testlicht | Erstes Pixel weiß, Verlauf in Laufrichtung (aus der LED-Konfiguration, max. 2 min) |
+
+Farben: Das Gehäuse ist kupferfarben, Rot-, Orange- und Gelbtöne gehen darauf unter. Die festen Farben (Offline,
+Fehler, Spiel-Lichter) sind deshalb kühle Töne; frühere Vorgaben (Offline gelb), die nie geändert wurden, werden
+beim Start ersetzt. Regenbogen, Sternenhimmel und Party-Funken nutzen weiter alle Farben.
 
 Muster zur Auswahl: Regenbogen, Regenbogen-Tiefe (vorne → hinten), Atmen, Dauerlicht, Welle rundum, Tiefenwelle,
 Rundlauf (drei kreisende Punkte, Ring für Ring versetzt), Füllstand (unten → oben), Scanner (links ↔ rechts),
