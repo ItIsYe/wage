@@ -52,10 +52,13 @@ TIMING_MAX_MS = 240000      // Messung nach 240s ohne Stop abbrechen
 
 ## Webinterface
 
-Im AP-Modus erreichbar unter der AP-IP:
-- Konfiguration: Kalibrierung, Schwellwerte, Netzwerk
-- Debug: LED-Modi, Pixel-Test, Logs
-- OTA: Firmware-Update vom Pi
+Erreichbar unter der IP der Waage (im `wage-net` `http://192.168.50.100`, im Fallback-AP unter der AP-IP; im Pi
+eingebettet unter **Waage-Config**):
+- Konfiguration: Kalibrierung, Schwellwerte, Netzwerk, Gerätename, externe Schnittstelle
+- Debug: LED-Modi, Pixel-Test, Ring-1-Diagnose, Logs
+- OTA: Firmware-Update vom Pi (`/ota`, `/ota/check`, `/ota/apply`, `/ota/status`)
+- Schnittstellen für den Pi: `POST /api/restart` (Neustart), `/api/wifi/switch…` (WLAN-Umzug, siehe unten),
+  `/reset-error` (Fehlerreset / neu nullen)
 
 ## Netzwerk
 
@@ -101,10 +104,11 @@ Sendet Läufe per `HTTP POST /api/v1/runs` an den Pi:
 
 ```json
 {
-  "device_id": "scale-001",
-  "boot_id": "...",
+  "protocol_version": 1,
+  "device_id": "waage-01",
+  "boot_id": 4711,
   "run_number": 1,
-  "event_id": "unique-id",
+  "event_id": "waage-01-4711-1",
   "time_ms": 12345,
   "start_weight_g": 335.5,
   "min_weight_g": 12.3,
@@ -112,9 +116,13 @@ Sendet Läufe per `HTTP POST /api/v1/runs` an den Pi:
   "stop_rise_threshold_g": 16.8,
   "status": "ok",
   "firmware_version": "beta-abc1234",
-  "queue_depth": 0
+  "queue_depth": 0,
+  "age_ms": 0
 }
 ```
+
+Zusätzlich alle 30 s ein Heartbeat an `…/api/v1/runs/heartbeat` (Gerät, Boot-ID, Firmware, Queue, WLAN-Umzug-Stand);
+der Pi zeigt die Waage nach 90 s ohne Heartbeat als offline. Ist der Pi offline, fragt die Waage nur alle 60 s nach.
 
 Queue und Retry sind eingebaut — Läufe werden gepuffert wenn der Pi offline ist (max. 50):
 - Die neuesten 20 Läufe überleben einen Neustart und ein OTA-Update (Flash). Nach einem Neustart fehlt ihnen das Alter (`age_ms`).
@@ -169,6 +177,8 @@ Build-Flag: `FASTLED_INTERRUPT_RETRY_COUNT=8` (Neuübertragung bei durch WiFi-In
 
 ## GitHub Actions
 
-Bei jedem Push auf `beta` der `wage-esp32/**` ändert, wird automatisch gebaut.
-Das fertige `.bin` ist über die OTA-Seite im Pi-Webinterface installierbar.
-Bei Pull Requests wird ebenfalls gebaut (Kompilier- und Größenprüfung), aber kein Release veröffentlicht.
+Bei jedem Push auf `beta`, der `wage-esp32/**` ändert, laufen die Host-Tests und der Build; das Ergebnis wird als
+Release `esp32-beta-<version>` veröffentlicht und `esp32-latest` darauf umgestellt (daraus holt sich der Pi die
+Firmware, SHA256 über das Manifest geprüft). Das fertige `.bin` ist über die OTA-Seite im Pi-Webinterface installierbar.
+Es bleiben die neuesten 20 `esp32-beta-*`-Releases, ältere werden samt Tag gelöscht.
+Bei Pull Requests wird ebenfalls getestet und gebaut (Kompilier- und Größenprüfung), aber kein Release veröffentlicht.
