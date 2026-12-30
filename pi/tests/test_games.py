@@ -1490,3 +1490,18 @@ def test_captive_portal_target_uses_room_code(monkeypatch):
     assert service.portal_target() == f"http://192.168.60.1:{service.PORT}/"
     monkeypatch.setattr(service.hub, "room", type("R", (), {"code": "AB12"})())
     assert service.portal_target() == f"http://192.168.60.1:{service.PORT}/?code=AB12"
+
+
+def test_host_state_has_light_and_sound(monkeypatch):
+    from games import service
+    monkeypatch.setattr(service, "sound_settings", lambda: {"enabled": True, "volume": 40, "games": True,
+                                                             "scale": True, "system": True})
+    st = service.hub.host_state()
+    assert st["light"] == {"effect": "lobby"} and st["sound"]["volume"] == 40
+
+
+def test_games_serves_sounds_js():
+    from fastapi.testclient import TestClient
+    from games import service
+    r = TestClient(service.app).get("/sounds.js")
+    assert r.status_code == 200 and "window.Sound" in r.text and r.headers["content-type"].startswith("text/javascript")

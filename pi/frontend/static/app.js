@@ -252,17 +252,18 @@ loadStatus();
 loadPersons();
 loadRuns();
 
-// SSE: Dashboard live aktualisieren wenn neuer Lauf eingeht
-(function initDashboardSSE() {
-  if (!byId("dash-main")) return;
+// SSE: Status live (Dashboard und Ton am Pi-Bildschirm teilen sich eine Verbindung)
+const statusListeners = [];
+function onStatus(fn) {
+  statusListeners.push(fn);
+  if (statusListeners.length > 1) return;
   let es;
   function connect() {
     es = new EventSource("/api/v1/status/stream");
     es.onmessage = (ev) => {
-      try {
-        const data = JSON.parse(ev.data);
-        renderDashboardData(data);
-      } catch (_) {}
+      let data;
+      try { data = JSON.parse(ev.data); } catch (_) { return; }
+      for (const l of statusListeners) { try { l(data); } catch (_) {} }
     };
     es.onerror = () => {
       es.close();
@@ -270,7 +271,9 @@ loadRuns();
     };
   }
   connect();
-})();
+}
+
+if (byId("dash-main")) onStatus(renderDashboardData);
 
 function updateWaageNavLinks(online) {
   const ids = ['nav-waage-config', 'nav-ota'];
@@ -847,6 +850,7 @@ async function applyPiUpdate() {
 
   const finishUpdate = async () => {
     const result = await waitForUpdateJob();
+    if (IS_KIOSK && window.Sound && result) Sound.play(result.job_state === 'success' ? 'success' : 'error', 'system');
     if (result && result.job_state === 'success') {
       showUpdateOverlay('Update abgeschlossen!', 'Alle Dienste wurden neu gestartet', 100);
       setTimeout(hideUpdateOverlay, 2000);
@@ -1151,6 +1155,59 @@ async function saveHardwareConfig() {
 }
 
 loadHardwareConfig();
+
+
+// === Ton am Pi-Bildschirm (Konfig-Seite) ===
+async function loadSoundConfig() {
+  if (!byId('sound-enabled')) return;
+  try {
+    const d = await api('/api/v1/config/sound');
+    byId('sound-enabled').checked = !!d.enabled;
+    byId('sound-volume').value = d.volume;
+    byId('sound-volume-val').textContent = `${d.volume} %`;
+    for (const a of ['games', 'scale', 'system']) byId(`sound-${a}`).checked = !!d[a];
+  } catch (e) {
+    const el = byId('sound-msg');
+    if (el) { el.textContent = 'Laden fehlgeschlagen: ' + e.message; el.className = 'msg msg-err'; }
+  }
+}
+
+async function saveSoundConfig(silent) {
+  const el = byId('sound-msg');
+  try {
+    const d = await api('/api/v1/config/sound', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        enabled: byId('sound-enabled').checked, volume: parseInt(byId('sound-volume').value, 10),
+        games: byId('sound-games').checked, scale: byId('sound-scale').checked, system: byId('sound-system').checked,
+      }),
+    });
+    if (el && !silent) { el.textContent = d.message || 'Gespeichert.'; el.className = 'msg msg-ok'; }
+    return true;
+  } catch (e) {
+    if (el) { el.textContent = 'Fehler: ' + e.message; el.className = 'msg msg-err'; }
+    return false;
+  }
+}
+
+async function testSound() {
+  const el = byId('sound-msg');
+  if (!(await saveSoundConfig(true))) return;          // erst speichern, damit der Testton die Lautstaerke hat
+  try {
+    const d = await api('/api/v1/config/sound/test', { method: 'POST' });
+    if (el) { el.textContent = d.message; el.className = 'msg msg-ok'; }
+    if (IS_KIOSK) checkPiMode();                         // am Pi selbst sofort statt beim naechsten Abfragen
+  } catch (e) {
+    if (el) { el.textContent = 'Fehler: ' + e.message; el.className = 'msg msg-err'; }
+  }
+}
+
+(function initSoundConfig() {
+  const vol = byId('sound-volume');
+  if (!vol) return;
+  vol.addEventListener('input', () => { byId('sound-volume-val').textContent = `${vol.value} %`; });
+  loadSoundConfig();
+})();
 
 
 // === Manueller Lauf ===
@@ -1692,10 +1749,39 @@ function applyScreenBlank(on) {
   document.body.appendChild(el);
 }
 
+// Ton am Pi-Bildschirm (sounds.js): Waage (neuer Lauf) und System-Hinweise. Nur der Kiosk spielt, nicht Handy/Laptop.
+let soundTestSeen = null;
+function initKioskSounds() {
+  if (!IS_KIOSK || !window.Sound) return;
+  let prev = null;
+  onStatus((s) => {
+    if (prev) {
+      const run = s.last_run || null;
+      const before = prev.last_run || null;
+      if (run && (!before || run.id !== before.id)) Sound.play(run.status === 'ok' ? 'run' : 'run_error', 'scale');
+      if (prev.scale_online && !s.scale_online) Sound.play('offline', 'system');
+      else if (!prev.scale_online && s.scale_online) Sound.play('online', 'system');
+      const bad = (v) => /^(error|degraded)/.test(String(v || ''));
+      if ((bad(s.led_status) && !bad(prev.led_status)) || (bad(s.oled_status) && !bad(prev.oled_status))) Sound.play('error', 'system');
+    }
+    prev = s;
+  });
+}
+initKioskSounds();
+
+function applyKioskSound(m) {
+  if (!IS_KIOSK || !window.Sound || !m.sound) return;
+  Sound.configure(m.sound);
+  const test = m.sound_test || '';
+  if (soundTestSeen !== null && test && test !== soundTestSeen) Sound.play('test');
+  soundTestSeen = test;
+}
+
 async function checkPiMode() {
   try {
     const m = await api('/api/v1/mode');
     if (IS_KIOSK) applyScreenBlank(!!m.screen_blank);
+    applyKioskSound(m);
     if (m.mode === 'games' && IS_KIOSK && m.games_service_ok) {
       location.href = `http://${location.hostname}:${m.games_port}/host`;
       return;

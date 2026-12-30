@@ -22,6 +22,7 @@ from .api_esp_firmware import router as esp_firmware_router
 from .api_hardware_config import router as hardware_config_router, screen_router
 from .api_stats import router as stats_router
 from .api_led_config import router as led_config_router
+from .api_sound import router as sound_router
 from .activity import ActivityMiddleware
 from .web_perf import WebPerfMiddleware
 from .api_esp_proxy import router as esp_proxy_router
@@ -89,6 +90,7 @@ app.include_router(hardware_config_router)
 app.include_router(screen_router)
 app.include_router(stats_router)
 app.include_router(led_config_router)
+app.include_router(sound_router)
 app.include_router(scale_router)
 app.include_router(mode_router)
 

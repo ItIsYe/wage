@@ -964,6 +964,27 @@ def test_hw_power_mgmt_usb_autosuspend_off(tmp_path):
     assert (root / "module/usbcore/parameters/autosuspend").read_text().strip() == "2"
 
 
+def test_sound_settings_roundtrip_and_test(client):
+    d = client.get("/api/v1/config/sound").json()
+    assert d == {"enabled": True, "volume": 60, "games": True, "scale": True, "system": True}   # Vorgaben
+    cfg = {"enabled": True, "volume": 35, "games": False, "scale": True, "system": False}
+    assert client.post("/api/v1/config/sound", json=cfg).json()["ok"] is True
+    assert client.get("/api/v1/config/sound").json() == cfg
+    assert client.post("/api/v1/config/sound", json={**cfg, "volume": 150}).status_code == 422
+    m = client.get("/api/v1/mode").json()
+    assert m["sound"] == cfg and m["sound_test"] == ""
+    assert client.post("/api/v1/config/sound/test").json()["ok"] is True
+    assert client.get("/api/v1/mode").json()["sound_test"]                 # Kiosk spielt bei neuem Zeitpunkt
+
+
+def test_sound_settings_parse():
+    from common import sound
+    assert sound.settings({"sound_volume": "abc", "sound_games": "0"}) == {
+        "enabled": True, "volume": 60, "games": False, "scale": True, "system": True}
+    assert sound.settings({"sound_volume": "500"})["volume"] == 100
+    assert sound.settings(sound.to_values({"enabled": False, "volume": 20, "games": True, "scale": False,
+                                           "system": True}))["enabled"] is False
+
 def test_screen_recently_touched_keeps_screen_on():
     """Selbst erkannte Bedienung haelt den Bildschirm an, auch wenn die Datenbank (noch) Inaktivitaet meldet."""
     ss = _load_screen_save()

@@ -113,6 +113,8 @@ pi/
 | POST | `/api/v1/system/reboot` | Pi neu starten |
 | GET/POST | `/api/v1/mode` | Betriebsart `scale`/`games` (Spiele-Modus) |
 | POST | `/api/v1/mode/games-wifi` | Name/Passwort des Spiele-WLANs |
+| GET/POST | `/api/v1/config/sound` | Ton am Pi-Bildschirm (an/aus, Lautstärke, Bereiche) |
+| POST | `/api/v1/config/sound/test` | Testton am Pi-Bildschirm |
 | POST | `/api/v1/scale/restart` | Waage neu starten (nicht mitten in einer Messung, nicht während Firmware-Update/WLAN-Umzug) |
 | GET | `/api/v1/scale/restart/status` | Hat sich die Waage nach dem Neustart zurückgemeldet? (neue Boot-ID) |
 | POST | `/api/v1/system/update/apply` | Pi-Code aktualisieren |
@@ -351,6 +353,23 @@ python pi/tools/step_to_led_model.py V43_LED_intern.step pi/leds/models/v43.json
   die Seite wartet, bis sie sich mit neuer Boot-ID zurückmeldet. Ist die Waage nicht erreichbar, hilft nur Strom aus/an.
 - Die Symbole legt `pi/scripts/install_desktop_shortcuts.sh` an (läuft bei Installation und jedem Update).
 - Nach einem Neustart des Pi startet die Waage-Oberfläche wieder automatisch.
+
+## Ton am Pi-Bildschirm
+
+Kurze Töne über die Lautsprecher des Bildschirms, im Kiosk-Browser erzeugt (`frontend/static/sounds.js`, keine
+Dateien). Nur der Pi-Bildschirm spielt, nicht Handy oder Laptop. Einstellungen unter **Konfiguration → 4)**:
+Ton an/aus, Lautstärke, Bereiche einzeln, **Testton am Pi** (auch von Handy/Laptop aus).
+
+| Bereich | Töne |
+|---|---|
+| Spiele (Spielbildschirm) | Spieler kommt dazu, Spielstart, Countdown in den letzten 5 s, Auflösung, Buzzer, Startsignal, Bombe tickt immer schneller und explodiert, Glücksrad, Nacht (Werwolf), ab an die Waage, Siegerfanfare |
+| Waage | neuer Lauf (anderer Ton bei Lauf mit Fehler) |
+| System-Hinweise | Waage offline / wieder da, Fehler von LEDs oder OLED, Update fertig / fehlgeschlagen |
+
+Die Spieltöne folgen dem Lichtzustand der LEDs (`games/lights.py`). Der Kiosk startet Chromium mit
+`--autoplay-policy=no-user-gesture-required`, sonst bliebe er bis zur ersten Berührung stumm. Kommt beim Testton
+nichts: am Pi den Audio-Ausgang auf HDMI stellen (Lautsprecher-Symbol auf dem Desktop oder
+`sudo raspi-config` → System Options → Audio).
 
 ## Power-Save & Auto-Shutdown
 

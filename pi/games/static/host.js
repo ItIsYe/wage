@@ -310,13 +310,77 @@ function render(s) {
   }
 }
 
+// --- Ton (sounds.js vom Pi) -------------------------------------------------------------------------
+// Aus dem Lichtzustand der LEDs (s.light, Zeiten in Unix-Sekunden) und dem Raum: Spieler kommt dazu, Spielstart,
+// Countdown (letzte 5 s), Aufloesung, Buzzer, Bombe, Gluecksrad, Nacht (Werwolf), ab an die Waage, Siegerfanfare.
+const snd = { ready: false, players: 0, gameId: '', effect: '', key: '', light: {}, lastTick: null,
+  nextTick: 0, spinStart: 0, goAt: null, goPlayed: true };
+
+function gameSounds(s) {
+  if (!window.Sound) return;
+  Sound.configure(s.sound);
+  const now = Date.now() / 1000;
+  const players = ((s.room || {}).players || []).length;
+  const gameId = s.game_id || '';
+  const L = s.light || {};
+  const effect = L.effect || '';
+  const key = L.key || '';
+  if (snd.ready) {
+    if (players > snd.players) Sound.play('pop', 'games');
+    if (gameId && gameId !== snd.gameId) Sound.play('start', 'games');
+    const changed = effect !== snd.effect || ((effect === 'flash' || effect === 'boom') && key !== snd.key);
+    if (changed) {
+      if (effect === 'party') Sound.play('fanfare', 'games');
+      else if (effect === 'flash') Sound.play(gameId === 'buzzer' ? 'buzz' : 'reveal', 'games');
+      else if (effect === 'boom') Sound.play('boom', 'games');
+      else if (effect === 'night') Sound.play('night', 'games');
+      else if (effect === 'scale') Sound.play('scale', 'games');
+    }
+  }
+  if (effect === 'spin' && snd.effect !== 'spin') snd.spinStart = now;
+  if (effect === 'buzzer' && L.go && (snd.goAt === null || Math.abs(L.go - snd.goAt) > 1)) {
+    snd.goAt = L.go;
+    snd.goPlayed = now > L.go + 0.5;          // Startsignal schon vorbei (z.B. Seite neu geladen): nicht nachholen
+  }
+  Object.assign(snd, { ready: true, players, gameId, effect, key, light: L });
+}
+
+setInterval(() => {
+  if (!window.Sound || !snd.ready) return;
+  const L = snd.light;
+  const now = Date.now() / 1000;
+  if (L.effect === 'countdown' && L.end) {
+    const left = L.end - now;
+    const sec = Math.ceil(left);
+    if (left > 0 && sec <= 5 && sec !== snd.lastTick) {
+      snd.lastTick = sec;
+      Sound.play(sec <= 1 ? 'tock' : 'tick', 'games');
+    }
+  } else {
+    snd.lastTick = null;
+  }
+  if (L.effect === 'bomb' && L.end && L.start && now < L.end && now >= snd.nextTick) {
+    Sound.play('tick', 'games');                              // tickt immer schneller
+    snd.nextTick = now + 0.12 + 0.8 * Math.max(0, (L.end - now) / Math.max(1, L.end - L.start));
+  }
+  if (L.effect === 'spin' && L.until && now < L.until && now >= snd.nextTick) {
+    Sound.play('tick', 'games');                              // Gluecksrad wird langsamer
+    const total = Math.max(0.5, L.until - snd.spinStart);
+    snd.nextTick = now + 0.05 + 0.4 * Math.min(1, (now - snd.spinStart) / total);
+  }
+  if (L.effect === 'buzzer' && snd.goAt !== null && !snd.goPlayed && now >= snd.goAt) {
+    snd.goPlayed = true;
+    Sound.play('go', 'games');
+  }
+}, 50);
+
 function connect() {
   ws = new WebSocket(`ws://${location.host}/ws/host`);
   ws.onopen = () => { downSince = 0; };
   ws.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
-    if (msg.type === 'state') render(msg);
+    if (msg.type === 'state') { render(msg); gameSounds(msg); }
     else if (msg.type === 'game_event') drawEvent(msg.event);
     else if (msg.type === 'mode' && msg.mode !== 'games') location.href = UI_URL;
     else if (msg.type === 'notice') notice(msg.message);
