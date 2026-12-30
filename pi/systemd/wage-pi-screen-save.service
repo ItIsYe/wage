@@ -6,8 +6,9 @@ Wants=wage-pi-backend.service
 [Service]
 Type=simple
 User=wage
-# Lesezugriff auf /dev/input (Touch, Maus, Tastatur) zum Wecken, auch wenn wage nicht in der Gruppe input ist
-SupplementaryGroups=input
+# /dev/input (Touch, Maus, Tastatur) zum Wecken und /dev/i2c-* (Monitor-Helligkeit per DDC/CI),
+# auch wenn wage nicht in den Gruppen input/i2c ist
+SupplementaryGroups=input i2c
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=/home/wage/.Xauthority
 ExecStart=/home/wage/wage/pi/.venv/bin/python3 /home/wage/wage/pi/screen/screen_save.py

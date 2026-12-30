@@ -105,7 +105,7 @@ def test_stats(client):
 
 def test_hardware_config_roundtrip(client):
     cfg = {"pi_oled_rotation": 2, "pi_oled_driver": "sh1106", "power_save_after_minutes": 5, "auto_shutdown_after_minutes": 0,
-           "screen_off_mode": "off"}
+           "screen_off_mode": "off", "screen_ddc_dim": False}
     assert client.post("/api/v1/config/hardware", json=cfg).status_code == 200
     assert client.get("/api/v1/config/hardware").json() == {**cfg, "screen_input": None}
     assert client.post("/api/v1/config/hardware", json={**cfg, "pi_oled_driver": "xyz"}).status_code == 422
@@ -518,6 +518,84 @@ def test_screen_black_mode_keeps_monitor_on(tmp_path, monkeypatch):
     assert blank() == "" and calls[-1] == ["wlopm", "--on", "*"]
     ss._screen_off_cmd("off")
     assert calls[-1] == ["wlopm", "--off", "*"] and blank() == ""
+
+
+def _ddc_setup(tmp_path, monkeypatch, ss, responses):
+    """Fake-ddcutil: responses[(befehl)] -> (returncode, stdout); merkt sich die Aufrufe."""
+    import sqlite3
+    db = tmp_path / "wage_pi.sqlite3"
+    with sqlite3.connect(db) as c:
+        c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    monkeypatch.setattr(ss, "DB", db)
+    monkeypatch.setattr(ss.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        args = [a for a in cmd[1:] if not a.startswith("--bus=")]
+        code, out = responses.get(args[0], (1, ""))
+        if args[0] == "getvcp":
+            out = out()
+        return _Done(code, out)
+
+    monkeypatch.setattr(ss.subprocess, "run", fake_run)
+    restore = lambda: sqlite3.connect(db).execute(
+        "SELECT value FROM app_state WHERE key='screen_ddc_restore'").fetchone()
+    return calls, restore
+
+
+def test_screen_ddc_dims_and_restores(tmp_path, monkeypatch):
+    ss = _load_screen_save()
+    level = {"v": 80}
+    detect = "Display 1\n   I2C bus:  /dev/i2c-20\n   Monitor:  DZX:Z3:0\n\nInvalid display\n   I2C bus:  /dev/i2c-21\n"
+    responses = {"detect": (0, detect), "getvcp": (0, lambda: f"VCP 10 C {level['v']} 100\n"), "setvcp": (0, "")}
+    calls, restore = _ddc_setup(tmp_path, monkeypatch, ss, responses)
+    dim = ss.DdcDimmer()
+    dim.apply(False)
+    assert calls == []                                   # nichts gedimmt: kein ddcutil-Aufruf
+    dim.apply(True)
+    assert calls[-1] == ["ddcutil", "--bus=20", "setvcp", "10", "0"] and restore()[0] == "80"
+    level["v"] = 0
+    dim.apply(True)                                      # nochmal dimmen: alter Wert bleibt 80, nicht 0
+    assert restore()[0] == "80"
+    dim.apply(False)
+    assert calls[-1] == ["ddcutil", "--bus=20", "setvcp", "10", "80"] and restore()[0] == ""
+    assert ss._input_info["ddc"] == "bereit (Helligkeit 80)"
+    assert sum(1 for c in calls if "detect" in c) == 1   # Bus nur einmal suchen
+
+
+def test_screen_ddc_restores_after_restart_and_reports_problems(tmp_path, monkeypatch):
+    ss = _load_screen_save()
+    responses = {"detect": (0, "Display 1\n   I2C bus:  /dev/i2c-20\n"), "getvcp": (0, lambda: "VCP 10 C 0 100"),
+                 "setvcp": (0, "")}
+    calls, restore = _ddc_setup(tmp_path, monkeypatch, ss, responses)
+    ss._put_state("screen_ddc_restore", "65")            # Pi ging gedimmt aus
+    ss.DdcDimmer().apply(False)
+    assert calls[-1][-1] == "65" and restore()[0] == ""
+    # Monitor ohne DDC/CI
+    responses["detect"] = (1, "No displays found")
+    nodd = ss.DdcDimmer()
+    nodd.apply(True)
+    assert "antwortet nicht" in ss._input_info["ddc"] and restore()[0] == ""
+    # ddcutil nicht installiert
+    monkeypatch.setattr(ss.shutil, "which", lambda name: None)
+    ss.DdcDimmer().apply(True)
+    assert "sudo apt install ddcutil" in ss._input_info["ddc"]
+
+
+def test_screen_black_mode_requests_ddc(tmp_path, monkeypatch):
+    ss = _load_screen_save()
+    monkeypatch.setattr(ss, "BACKLIGHT", None)
+    monkeypatch.setattr(ss, "_display_power", lambda on: True)
+    monkeypatch.setattr(ss, "_set_blank", lambda on: None)
+    wanted = []
+    monkeypatch.setattr(ss._ddc, "request", wanted.append)
+    ss._screen_off_cmd("black", ddc_dim=True)
+    ss._screen_on_cmd()
+    ss._screen_off_cmd("black", ddc_dim=False)
+    ss._screen_off_cmd("off", ddc_dim=True)
+    assert wanted == [True, False]
+    assert ss.ddc_dim_enabled({}) is True and ss.ddc_dim_enabled({"screen_ddc_dim": "0"}) is False
 
 
 def test_kiosk_screen_blank_state(client):
