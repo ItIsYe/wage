@@ -962,3 +962,35 @@ def test_hw_power_mgmt_usb_autosuspend_off(tmp_path):
                          capture_output=True, text=True, check=True).stdout
     assert [control(d) for d in ("1-1.2", "1-1.3", "1-1.4")] == ["on", "on", "auto"]
     assert (root / "module/usbcore/parameters/autosuspend").read_text().strip() == "2"
+
+
+def test_screen_recently_touched_keeps_screen_on():
+    """Selbst erkannte Bedienung haelt den Bildschirm an, auch wenn die Datenbank (noch) Inaktivitaet meldet."""
+    ss = _load_screen_save()
+    cfg = {"power_save_after_minutes": "2"}
+    assert ss.recently_touched(cfg, now_mono=1000.0, last_input_mono=1000.0 - 60) is True
+    assert ss.recently_touched(cfg, now_mono=1000.0, last_input_mono=1000.0 - 121) is False
+    assert ss.recently_touched({"power_save_after_minutes": "0"}, 1000.0, 999.0) is False
+    assert ss.recently_touched(cfg, 1000.0, ss._last_input_mono) is False     # noch nie bedient
+
+
+def test_screen_ddc_does_not_dim_after_wake(tmp_path, monkeypatch):
+    """Kommt waehrend des langsamen Dimmens das Aufwachen, wird nicht mehr gedimmt (frueher: kurz schwarz)."""
+    ss = _load_screen_save()
+    dim = ss.DdcDimmer()
+
+    def getvcp():
+        with dim._cond:
+            dim._want = False                    # Touch weckt, waehrend ddcutil noch die Helligkeit liest
+        return "VCP 10 C 80 100"
+
+    responses = {"detect": (0, "Display 1\n   I2C bus:  /dev/i2c-20\n"), "getvcp": (0, getvcp), "setvcp": (0, "")}
+    calls, restore = _ddc_setup(tmp_path, monkeypatch, ss, responses)
+    dim.apply(True)
+    assert not [c for c in calls if "setvcp" in c]          # nicht gedimmt
+    assert restore() is None and dim.pending_restore() is False
+    # ohne Aufwachen wird normal gedimmt und der alte Wert gemerkt
+    dim._want = None
+    responses["getvcp"] = (0, lambda: "VCP 10 C 80 100")
+    dim.apply(True)
+    assert calls[-1][-2:] == ["10", "0"] and dim.pending_restore() is True

@@ -75,6 +75,7 @@ DEFAULT_SHUTDOWN_AFTER_MINUTES = 10
 
 _screen_off = False
 _touch_wakeup = False
+_last_input_mono = -1e9      # letzte erkannte Bedienung (time.monotonic), unabhaengig von Uhr und Datenbank
 _wake = threading.Event()  # Touch bei dunklem Bildschirm -> Hauptschleife sofort wecken
 _start_time = time.monotonic()
 
@@ -161,10 +162,7 @@ def decide(cfg: dict, uptime_s: float) -> tuple[bool, bool]:
     idle = _inactivity_minutes(cfg)
     if idle is None:
         return False, False
-    try:
-        save_after = int(cfg.get("power_save_after_minutes", "1"))
-    except (TypeError, ValueError):
-        save_after = 1
+    save_after = save_after_minutes(cfg)
     shutdown_after = _shutdown_after_minutes(cfg)
     shutdown = shutdown_after > 0 and idle >= shutdown_after
     if mode_mod.effective_mode(cfg) == mode_mod.MODE_GAMES:
@@ -172,6 +170,20 @@ def decide(cfg: dict, uptime_s: float) -> tuple[bool, bool]:
         # spielt - der Spieldienst meldet verbundene Spieler als Aktivitaet
         return False, shutdown
     return (save_after > 0 and idle >= save_after), shutdown
+
+
+def save_after_minutes(cfg: dict) -> int:
+    try:
+        return int(cfg.get("power_save_after_minutes", "1"))
+    except (TypeError, ValueError):
+        return 1
+
+
+def recently_touched(cfg: dict, now_mono: float, last_input_mono: float) -> bool:
+    """Wurde in den letzten Power-Save-Minuten bedient (Touch/Maus/Tastatur, selbst erkannt)? Dann bleibt der
+    Bildschirm an - auch wenn die Datenbank anderes sagt (Schreibfehler, Sprung der Uhr nach einem Zeitabgleich)."""
+    save_after = save_after_minutes(cfg)
+    return save_after > 0 and now_mono - last_input_mono < save_after * 60
 
 
 def _inactivity_minutes(cfg: dict | None = None) -> float | None:
@@ -354,13 +366,19 @@ class DdcDimmer:
                 self._set_status("Monitor antwortet nicht über DDC/CI (oder kein Zugriff auf /dev/i2c-*)")
                 return
             if dim:
+                if self._superseded(dim):
+                    return                          # inzwischen geweckt: nicht mehr dimmen
                 if not stored:
                     current = self._get_brightness()
                     if current is None:
                         self._set_status("Monitor meldet keine Helligkeit über DDC/CI")
                         return
+                    if self._superseded(dim):
+                        return
                     stored = str(current)
                     _put_state(self.RESTORE_KEY, stored)
+                if self._superseded(dim):
+                    return                          # wieder hoch macht der naechste Auftrag (Wert gespeichert)
                 if self._set_brightness(self.DIM_TO):
                     self._set_status(f"gedimmt ({stored} → {self.DIM_TO})")
                 else:
@@ -371,6 +389,16 @@ class DdcDimmer:
                     self._set_status(f"bereit (Helligkeit {stored})")
                 else:
                     self._set_status(f"Zurücksetzen auf {stored} fehlgeschlagen – nächster Versuch beim Aufwachen")
+
+    def _superseded(self, dim: bool) -> bool:
+        """Wartet schon ein gegenteiliger Auftrag? ddcutil braucht je Befehl bis ~1 s (beim ersten Mal mit Suche
+        nach dem Monitor deutlich laenger). Frueher dimmte ein spaeter Auftrag den Bildschirm noch, obwohl er
+        gerade per Touch geweckt worden war - mitten in der Bedienung kurz schwarz."""
+        with self._cond:
+            return self._want is not None and self._want != dim
+
+    def pending_restore(self) -> bool:
+        return bool(_get_state(self.RESTORE_KEY))
 
     def request(self, dim: bool) -> None:
         with self._cond:
@@ -498,8 +526,9 @@ def _open_input_devices(evdev, known: dict) -> dict:
 
 def _note_input() -> None:
     """Bedienung erkannt: Hauptschleife wecken, Zeitpunkt fuer die Konfig-Seite merken (hoechstens alle 5 s)."""
-    global _touch_wakeup, _last_input_write
+    global _touch_wakeup, _last_input_write, _last_input_mono
     _touch_wakeup = True
+    _last_input_mono = time.monotonic()
     if _screen_off:
         _wake.set()
     now = time.monotonic()
@@ -573,6 +602,7 @@ def main():
     # Beim Start: Bildschirm einschalten (auch ein altes Schwarzbild und eine gedimmte Helligkeit weg),
     # Inaktivitaets-Zeit beginnt jetzt
     off_style = ("black", False)
+    ddc_retry_at = 0.0
     _screen_on_cmd()
     _mark_activity()
 
@@ -594,6 +624,8 @@ def main():
         try:
             cfg = _get_config()
             should_save, should_shutdown = decide(cfg, time.monotonic() - _start_time)
+            if should_save and not _screen_off and recently_touched(cfg, time.monotonic(), _last_input_mono):
+                should_save = False           # gerade erst bedient (die Datenbank hinkt hinterher)
 
             # Touch-Event: Bildschirm wecken und Timer zurücksetzen
             if _touch_wakeup:
@@ -602,10 +634,14 @@ def main():
                 if _screen_off:
                     _screen_on_cmd()
                     _screen_off = False
+                    print("screen-save: Bildschirm an (Bedienung am Bildschirm)", flush=True)
                 _mark_activity()  # Timer fuer Power-Save und Auto-Shutdown zuruecksetzen
 
             elif should_save and not _screen_off:
                 off_style = (screen_mode(cfg), ddc_dim_enabled(cfg))
+                idle = _inactivity_minutes(cfg) or 0.0
+                print(f"screen-save: Bildschirm {'schwarz' if off_style[0] == 'black' else 'aus'}: "
+                      f"{idle:.1f} min ohne Lauf/Bedienung (Grenze {save_after_minutes(cfg)} min)", flush=True)
                 _screen_off_cmd(*off_style)
                 _screen_off = True
             elif should_save and (screen_mode(cfg), ddc_dim_enabled(cfg)) != off_style:
@@ -617,6 +653,13 @@ def main():
                 # auch: Debug-Modus eingeschaltet, waehrend der Bildschirm aus war
                 _screen_on_cmd()
                 _screen_off = False
+                print("screen-save: Bildschirm an (Lauf, Bedienung über die Oberfläche oder Debug-Modus)", flush=True)
+
+            # Helligkeit noch nicht zurueck (DDC hat beim Aufwachen nicht geantwortet)? Alle 30 s erneut versuchen,
+            # sonst bliebe der Bildschirm bis zum naechsten Aufwachen dunkel
+            if not _screen_off and time.monotonic() >= ddc_retry_at and _ddc.pending_restore():
+                ddc_retry_at = time.monotonic() + 30
+                _ddc.request(False)
 
             if should_shutdown:
                 print(f"Auto-Shutdown: {_inactivity_minutes(cfg):.0f} Minuten ohne Lauf/Bedienung "
