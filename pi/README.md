@@ -68,6 +68,7 @@ Der LED-Service läuft als `root` (Zugriff auf `/dev/mem` für rpi_ws281x).
 | OLED | I2C Bus 1, Adresse 0x3C (SSD1306 oder SH1106 – Typ unter **Konfiguration → 4) Pi Hardware** wählen) |
 | Touchscreen | DSI (Abschalten über `/sys/class/backlight/*`) oder HDMI: im Energiesparmodus Schwarzbild (Vorgabe, Monitor und Touch bleiben an) oder Monitor aus per `wlopm`/`wlr-randr` unter Wayland (Ausgang optional über `WAGE_PI_DISPLAY_OUTPUT`, z. B. `HDMI-A-1`) |
 | Touch-Input | evdev, alle Touch-, Maus- und Tastaturgeräte gleichzeitig (DSI-ft5x06 oder USB-Touch des HDMI-Monitors); Dienst läuft mit Gruppe `input` |
+| Schriften | `fonts-noto-color-emoji` (Emojis) und `fonts-symbola` (Symbole) – ohne sie zeigt der Kiosk-Browser Kästchen statt 🟢 ⚖ 🏆 usw.; nachinstallieren: `sudo apt install fonts-noto-color-emoji fonts-symbola`, dann `sudo systemctl restart wage-pi-kiosk` |
 
 ## Ordnerstruktur
 

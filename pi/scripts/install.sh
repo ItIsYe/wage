@@ -13,6 +13,10 @@ fi
 for pkg in wlopm wlr-randr ddcutil; do
   sudo apt-get install -y "$pkg" || echo "Hinweis: Paket $pkg nicht installiert"
 done
+# Schriften fuer Emojis und Symbole im Kiosk (🟢 ⚖ 🏆 ⏻ …): ohne sie zeigt Chromium am Pi nur Kaestchen
+for pkg in fonts-noto-color-emoji fonts-symbola; do
+  sudo apt-get install -y "$pkg" || echo "Hinweis: Paket $pkg nicht installiert"
+done
 
 python3 -m venv "$ROOT/.venv"
 source "$ROOT/.venv/bin/activate"
