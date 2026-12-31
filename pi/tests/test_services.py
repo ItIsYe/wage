@@ -266,6 +266,78 @@ def test_backup_download_and_restore(client, tmp_path, monkeypatch):
     assert client.get("/api/v1/system/backup/file/..%2Fwage_pi.sqlite3").status_code == 404
 
 
+def _secrets():
+    from backend.config import DB_PATH
+    from common import secretstore
+    return secretstore.load(secretstore.path_for_db(DB_PATH))
+
+
+def _app_state(content: bytes, tmp_path, key: str):
+    f = tmp_path / "pruefen.sqlite3"
+    f.write_bytes(content)
+    with sqlite3.connect(f) as c:
+        row = c.execute("SELECT value FROM app_state WHERE key=?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def test_backup_without_and_with_passwords(client, tmp_path, monkeypatch):
+    from backend import api_backup
+    from backend.config import DB_PATH
+    from common import secretstore
+    monkeypatch.setattr(api_backup, "BACKUP_DIR", tmp_path / "backups")
+    base = "/api/v1/config/network"
+    client.post(base, json={"ap_password": "geheim123"})
+    a = client.post(f"{base}/wifi", json={"ssid": "Home Wlan", "password": "pass#wort!+"}).json()["network"]["id"]
+    plain = client.get("/api/v1/system/backup/download")
+    assert b"geheim123" not in plain.content and b"pass#wort!+" not in plain.content
+    assert "mit_passwoertern" not in plain.headers["content-disposition"]
+    full = client.get("/api/v1/system/backup/download", params={"with_secrets": 1})
+    assert "mit_passwoertern" in full.headers["content-disposition"]
+    embedded = json.loads(_app_state(full.content, tmp_path, "backup_secrets"))
+    assert embedded["settings"]["ap_password"] == "geheim123" and embedded["settings"]["wifi"][a] == "pass#wort!+"
+    with sqlite3.connect(DB_PATH) as c:              # die laufende Datenbank bleibt ohne Passwoerter
+        assert c.execute("SELECT value FROM app_state WHERE key='backup_secrets'").fetchone() is None
+    api_backup.snapshot(tmp_path / "lokal.sqlite3")  # lokale/USB-/automatische Sicherungen: ohne Passwoerter
+    assert b"geheim123" not in (tmp_path / "lokal.sqlite3").read_bytes()
+
+    # Neue SD-Karte: keine secrets.json -> Wiederherstellen "mit Passwoertern" bringt sie zurueck
+    for name in ("secrets.json", "secrets.json.bak"):
+        (DB_PATH.parent / name).unlink()
+    r = client.post("/api/v1/system/backup/restore", content=full.content).json()
+    assert r["ok"] and "Passwörter aus der Sicherung" in r["message"]
+    assert _secrets()["settings"]["ap_password"] == "geheim123" and _secrets()["settings"]["wifi"][a] == "pass#wort!+"
+    with sqlite3.connect(DB_PATH) as c:
+        assert c.execute("SELECT value FROM app_state WHERE key='backup_secrets'").fetchone() is None
+    assert b"geheim123" not in DB_PATH.read_bytes()
+    assert client.get(base).json()["ap_password_set"] is True
+
+    # Sicherung ohne Passwoerter: die bisherigen dieses Pi bleiben
+    secretstore.update(secretstore.path_for_db(DB_PATH),
+                       lambda d: secretstore.merged(d, {"settings": {"ap_password": "aktuell-123"}}, True))
+    r = client.post("/api/v1/system/backup/restore", content=plain.content).json()
+    assert r["ok"] and "Passwörter" not in r["message"]
+    assert _secrets()["settings"]["ap_password"] == "aktuell-123"
+
+
+def test_restore_old_backup_moves_passwords(client, tmp_path, monkeypatch):
+    """Sicherung einer aelteren Version (Passwoerter im Klartext in der Datenbank): deren Stand gilt, danach
+    stehen sie nur noch in secrets.json."""
+    from backend import api_backup
+    from backend.config import DB_PATH
+    monkeypatch.setattr(api_backup, "BACKUP_DIR", tmp_path / "backups")
+    client.post("/api/v1/config/network", json={"ap_password": "aktuell-123"})
+    old = tmp_path / "alt.sqlite3"
+    api_backup.snapshot(old)
+    with sqlite3.connect(old) as c:
+        c.execute("UPDATE app_state SET value='aus-alter-sicherung' WHERE key='ap_password'")
+    r = client.post("/api/v1/system/backup/restore", content=old.read_bytes()).json()
+    assert r["ok"]
+    assert _secrets()["settings"]["ap_password"] == "aus-alter-sicherung"
+    with sqlite3.connect(DB_PATH) as c:
+        assert c.execute("SELECT value FROM app_state WHERE key='ap_password'").fetchone()[0] == ""
+    assert b"aus-alter-sicherung" not in DB_PATH.read_bytes()
+
+
 def test_backup_auto_and_usb(client, tmp_path, monkeypatch):
     from backend import api_backup
     monkeypatch.setattr(api_backup, "BACKUP_DIR", tmp_path / "backups")

@@ -7,13 +7,19 @@ weg. Jetzt:
   auch dort,
 - Wiederherstellen aus einer heruntergeladenen Sicherung (vorher wird der aktuelle Stand lokal gesichert).
 
+WLAN-Passwoerter stehen nicht in der Datenbank (pi/data/secrets.json), also auch in keiner Sicherung - ausser beim
+ausdruecklichen Herunterladen "mit Passwoertern" (fuer eine neue SD-Karte): dann stehen sie nur in dieser einen
+heruntergeladenen Datei (app_state backup_secrets). Beim Wiederherstellen werden sie wieder nach secrets.json gelegt.
+
 Kopiert wird immer ueber die SQLite-Backup-Schnittstelle: im WAL-Modus stehen die neuesten Laeufe evtl. noch in der
 -wal-Datei und fehlten in einer einfachen Dateikopie.
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import fcntl
+import json
 import os
 import re
 import sqlite3
@@ -25,8 +31,10 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from common import secretstore
 from common.runtime import seconds_since
 from common.state import read_keys, write_values
+from network import settings as net
 
 from .config import DATA_DIR, DB_PATH
 from .database import connection, utc_now_iso
@@ -45,6 +53,7 @@ MAX_RESTORE_BYTES = 500 * 1024 * 1024
 NAME_RE = re.compile(r"^wage_pi_[A-Za-z0-9_]+\.sqlite3$")
 REQUIRED_TABLES = {"runs", "persons", "app_state"}
 K_AUTO_AT, K_AUTO_RESULT = "backup_auto_at", "backup_auto_result"
+K_BACKUP_SECRETS = "backup_secrets"     # nur in "mit Passwoertern" heruntergeladenen Dateien
 
 
 def _stamp() -> str:
@@ -195,14 +204,31 @@ def _remove(path: str) -> None:
         pass
 
 
+def _embed_secrets(path: Path) -> bool:
+    """WLAN-Passwoerter in eine heruntergeladene Kopie legen (nie in die laufende Datenbank)."""
+    data = secretstore.load(secretstore.path_for_db(DB_PATH))
+    if not any(isinstance(data.get(name), dict) for name in secretstore.SECTIONS):
+        return False
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        write_values(conn, {K_BACKUP_SECRETS: json.dumps(data, ensure_ascii=False)})
+        conn.commit()
+    return True
+
+
 @router.get("/download")
-def backup_download(background: BackgroundTasks):
-    """Aktueller Stand als Datei (Herunterladen auf Handy/Laptop)."""
-    fd, tmp = tempfile.mkstemp(prefix="wage-backup-", suffix=".sqlite3")
+def backup_download(background: BackgroundTasks, with_secrets: bool = False):
+    """Aktueller Stand als Datei (Herunterladen auf Handy/Laptop). with_secrets: mit den WLAN-Passwoertern (fuer eine
+    neue SD-Karte; die Datei dann gut aufbewahren)."""
+    fd, tmp = tempfile.mkstemp(prefix="wage-backup-", suffix=".sqlite3")     # 0600, wird nach dem Senden geloescht
     os.close(fd)
-    snapshot(Path(tmp))
+    try:
+        snapshot(Path(tmp))
+        suffix = "_mit_passwoertern" if with_secrets and _embed_secrets(Path(tmp)) else ""
+    except BaseException:
+        _remove(tmp)
+        raise
     background.add_task(_remove, tmp)
-    return FileResponse(tmp, media_type="application/vnd.sqlite3", filename=f"wage_pi_{_stamp()}.sqlite3")
+    return FileResponse(tmp, media_type="application/vnd.sqlite3", filename=f"wage_pi_{_stamp()}{suffix}.sqlite3")
 
 
 @router.get("/file/{name}")
@@ -296,5 +322,30 @@ def _restore_from(path: Path) -> str:
     finally:
         src.close()
     init_db()                    # neuere Spalten/Tabellen ergaenzen, falls die Sicherung aelter ist
-    ensure_config_defaults()
-    return f"Wiederhergestellt. Der vorige Stand liegt als {safety.name} in den lokalen Sicherungen."
+    note = _restore_secrets()
+    ensure_config_defaults()     # verschiebt auch Passwoerter aelterer Sicherungen und bereinigt die Datei
+    return f"Wiederhergestellt. Der vorige Stand liegt als {safety.name} in den lokalen Sicherungen.{note}"
+
+
+def _restore_secrets() -> str:
+    """WLAN-Passwoerter nach dem Einspielen: aus einer Sicherung "mit Passwoertern" nach secrets.json (deren Stand
+    gilt), Sicherungen aelterer Versionen (Passwoerter in der Datenbank) verschiebt ensure_config_defaults(). Eine
+    Sicherung ohne Passwoerter behaelt die bisherigen dieses Pi. Rueckgabe: Hinweis fuer die Meldung."""
+    with connection() as conn:
+        raw = read_keys(conn, (K_BACKUP_SECRETS,)).get(K_BACKUP_SECRETS)
+        if raw is None:
+            return ""
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            try:
+                secretstore.update(secretstore.path_for_db(DB_PATH),
+                                   lambda cur: secretstore.merged(cur, data, prefer_incoming=True))
+            except OSError as exc:
+                # Passwoerter bleiben in der Datenbank, bis sie geschrieben werden koennen - nichts geht verloren
+                return f" Achtung: WLAN-Passwörter konnten nicht übernommen werden ({exc})."
+        conn.execute("DELETE FROM app_state WHERE key=?", (K_BACKUP_SECRETS,))
+        write_values(conn, {net.K_VACUUM: "1"})
+    return " WLAN-Passwörter aus der Sicherung übernommen." if isinstance(data, dict) else ""

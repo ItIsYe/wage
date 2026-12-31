@@ -23,11 +23,13 @@ from datetime import datetime, UTC
 from pathlib import Path
 
 from common import mode as mode_mod
+from common import ramfile, secretstore
 
 from . import settings as settings_mod
 from .games_unit import GamesUnit
 from .nm import Nmcli
-from .reconcile import Context, Reconciler
+from .profiles import AP_FILE, psk_of
+from .reconcile import Context, Reconciler, _read, filename_for
 from .scale import ScaleClient, checksum
 from .settings import NetworkSettings, SettingsError
 
@@ -116,6 +118,29 @@ class Store:
             settings_mod.migrate(c)
             return settings_mod.load(c)
 
+    def get_applied(self) -> NetworkSettings | None:
+        """Zuletzt angewendete Einstellungen, mit Passwoertern (secrets.json, Abschnitt "applied")."""
+        with self.conn() as c:
+            return settings_mod.applied_from_json(c, settings_mod.read_state(c, (K_APPLIED,)).get(K_APPLIED))
+
+    def put_applied(self, s: NetworkSettings) -> None:
+        """Angewendete Einstellungen merken: Passwoerter nach secrets.json, der Rest nach app_state."""
+        with self.conn() as c:
+            settings_mod.write_state(c, {K_APPLIED: settings_mod.applied_json(c, s)})
+
+    def fill_settings_secrets(self, found: dict) -> None:
+        """Wiederhergestellte Passwoerter in die gespeicherten Einstellungen, nur wo dort keins steht."""
+        with self.conn() as c:
+            secretstore.update(secretstore.path_for_conn(c),
+                               lambda data: secretstore.merged(data, {"settings": found}, False))
+
+    def secure_secrets(self) -> None:
+        """Beim Start: Passwoerter aus aelteren Versionen aus der Datenbank holen und die Datei bereinigen."""
+        with self.conn() as c:
+            settings_mod.move_secrets_out(c)
+        with as_owner(self.db_path):
+            settings_mod.vacuum_if_pending(self.db_path)
+
     def scale_ip(self, s: NetworkSettings) -> str | None:
         """IP der Waage laut letztem Heartbeat, wenn sie im AP-Netz liegt."""
         import ipaddress
@@ -195,16 +220,43 @@ class Service:
         del self.events[:-MAX_EVENTS]
 
     def applied_settings(self) -> NetworkSettings:
-        raw = self.store.get(K_APPLIED).get(K_APPLIED)
-        if raw:
-            try:
-                return NetworkSettings.from_dict(json.loads(raw))
-            except (ValueError, TypeError):
-                pass
-        # Erster Start nach dem Umbau: die gespeicherten Einstellungen waren schon aktiv
-        s = self.store.current_settings()
-        self.store.put({K_APPLIED: json.dumps(s.to_dict(), ensure_ascii=False)})
+        s = self.store.get_applied()
+        if s is None:
+            # Erster Start nach dem Umbau: die gespeicherten Einstellungen waren schon aktiv
+            s = self.store.current_settings()
+            self.recover_passwords(s)
+            self.store.put_applied(s)
+        elif self.recover_passwords(s):
+            self.store.put_applied(s)
         return s
+
+    def recover_passwords(self, s: NetworkSettings) -> bool:
+        """Fehlt ein Passwort (secrets.json verloren oder kaputt), es aus dem installierten NetworkManager-Profil
+        holen - so laeuft der AP der Waage weiter wie bisher. Auch in die gespeicherten Einstellungen
+        uebernehmen, wo dort keins steht. True, wenn etwas wiederhergestellt wurde."""
+        conn_dir = getattr(getattr(self.reconciler, "paths", None), "conn_dir", None)
+        if conn_dir is None:
+            return False
+        found = {}
+        if not s.ap_password:
+            pw = psk_of(_read(conn_dir / AP_FILE))
+            if pw:
+                s.ap_password = found["ap_password"] = pw
+        for n in s.wifi_networks:
+            if not n.password and n.security != "open":
+                pw = psk_of(_read(conn_dir / filename_for(n)))
+                if pw:
+                    n.password = found.setdefault("wifi", {})[n.id] = pw
+        if not found:
+            return False
+        self.event("Passwort aus dem NetworkManager-Profil wiederhergestellt ("
+                   + ", ".join((["Waage-WLAN"] if "ap_password" in found else [])
+                               + [n.ssid for n in s.wifi_networks if n.id in found.get("wifi", {})]) + ")")
+        try:
+            self.store.fill_settings_secrets(found)
+        except OSError as e:
+            log.warning("Wiederhergestellte Passwörter nicht gespeichert: %s", e)
+        return True
 
     def run_once(self, s: NetworkSettings, force_connect: bool = False) -> dict:
         ctx = Context(settings=s, scale_ip=self.store.scale_ip(s), ota_active=self.store.ota_active(),
@@ -260,7 +312,7 @@ class Service:
                 self.store.put({K_LAST_STATUS: msg, K_DONE: request_id})
                 return
             self.event("Waage-WLAN wird ohne die Waage geändert (bestätigt) – die Waage muss danach umgestellt werden")
-        self.store.put({K_APPLIED: json.dumps(s.to_dict(), ensure_ascii=False)})
+        self.store.put_applied(s)
         status = self.run_once(s, force_connect=True)
         problems = [x for x in (status["ap"].get("error"), status["ap"].get("pending"), status["stick"].get("error")) if x]
         if status["ap"].get("error"):
@@ -309,11 +361,11 @@ class Service:
 
         switch_at = now_iso()
         self._transfer_step("Waage-WLAN wird umgestellt")
-        self.store.put({K_APPLIED: json.dumps(new.to_dict(), ensure_ascii=False)})
+        self.store.put_applied(new)
         status = self.run_once(new, force_connect=True)
         if status["ap"].get("pending"):
             # AP wurde nicht umgestellt (z.B. Firmware-Update der Waage laeuft): Umzug abbrechen
-            self.store.put({K_APPLIED: json.dumps(old.to_dict(), ensure_ascii=False)})
+            self.store.put_applied(old)
             self.scale.post(scale_ip, "/api/wifi/switch/cancel", {})
             self.run_once(old)
             self._finish_transfer(request_id, f"error: {status['ap']['pending']} Waage-WLAN wurde nicht geändert – "
@@ -349,7 +401,7 @@ class Service:
     def revert_ap(self, old: NetworkSettings) -> None:
         """AP auf den alten Stand; auch die gespeicherten Einstellungen, damit die gescheiterte Aenderung
         nicht spaeter versehentlich erneut angewendet wird."""
-        self.store.put({K_APPLIED: json.dumps(old.to_dict(), ensure_ascii=False)})
+        self.store.put_applied(old)
         try:
             cur = self.store.current_settings()
             cur.ap_ssid, cur.ap_password, cur.ap_ip = old.ap_ssid, old.ap_password, old.ap_ip
@@ -358,6 +410,14 @@ class Service:
         except SettingsError as e:
             log.warning("Gespeicherte Einstellungen konnten nicht zurückgesetzt werden: %s", e)
         self.run_once(old)
+
+    @staticmethod
+    def _test_password(action_id: str) -> str:
+        """Passwort fuer "WLAN testen": das Backend legt es im Arbeitsspeicher ab (nicht in der Datenbank);
+        nach dem Lesen wird die Datei geloescht."""
+        data = ramfile.read_json(ramfile.WIFI_TEST_FILE) or {}
+        ramfile.remove(ramfile.WIFI_TEST_FILE)
+        return str(data.get("password") or "") if data.get("id") == action_id else ""
 
     def handle_action(self, raw: str) -> None:
         """Aktion aus der Oberflaeche: "test" (Zugangsdaten ausprobieren, ohne zu speichern).
@@ -375,6 +435,7 @@ class Service:
                 result = {"ok": False, "message": "Im Spiele-Modus ist der USB-Stick belegt – Test erst danach."}
             elif action.get("type") == "test":
                 net = settings_mod.WifiNetwork.from_dict(action.get("network") or {})
+                net.password = net.password or self._test_password(action_id)
                 result = self.reconciler.test_network(ctx, net)
             else:
                 result = {"ok": False, "message": "Unbekannte Aktion"}
@@ -454,6 +515,10 @@ def main() -> None:
         else:
             log.info(msg)
 
+    try:
+        store.secure_secrets()
+    except Exception as e:          # darf den Start nie verhindern
+        log.warning("Passwörter konnten nicht aus der Datenbank verschoben werden: %s", e)
     service = Service(store, Reconciler(nm, log=event), games_unit=GamesUnit(log=event))
     service.event(f"Netzwerkdienst gestartet (NetworkManager {'.'.join(map(str, service.reconciler.version))})")
     service.loop()

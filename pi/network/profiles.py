@@ -47,6 +47,36 @@ def _escape(value: str) -> str:
     return out
 
 
+_UNESCAPE = {"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
+
+
+def _unescape(value: str) -> str:
+    out, i = [], 0
+    while i < len(value):
+        if value[i] == "\\" and i + 1 < len(value):
+            out.append(_UNESCAPE.get(value[i + 1], value[i:i + 2]))
+            i += 2
+        else:
+            out.append(value[i])
+            i += 1
+    return "".join(out)
+
+
+def psk_of(text: str | None) -> str:
+    """Passwort (psk) aus einem Keyfile; "" wenn keins. Rueckweg, falls secrets.json verloren ging: die
+    installierten Profile (root, 0600) enthalten das zuletzt angewendete Passwort."""
+    section = ""
+    for line in (text or "").splitlines():
+        line = line.lstrip()
+        if line.startswith("[") and line.rstrip().endswith("]"):
+            section = line.strip()[1:-1]
+        elif section == "wifi-security" and "=" in line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            if key.strip() == "psk":
+                return _unescape(value.lstrip())
+    return ""
+
+
 def _ssid(ssid: str) -> str:
     """SSID als Klartext, wenn eindeutig lesbar; sonst als Byte-Liste (z.B. Umlaute, Semikolon, nur Ziffern)."""
     if _SAFE_SSID.match(ssid) and not ssid.isdigit() and ssid == ssid.strip():

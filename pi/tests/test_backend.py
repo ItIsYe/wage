@@ -20,6 +20,11 @@ def run_payload(n=1, **extra):
     return p
 
 
+def secrets_file():
+    from backend.config import DB_PATH
+    return json.loads((DB_PATH.parent / "secrets.json").read_text())
+
+
 def db():
     from backend.config import DB_PATH
     c = sqlite3.connect(DB_PATH)
@@ -179,7 +184,11 @@ def test_wifi_list_endpoints(client):
     assert client.put(f"{base}/wifi/{a}", json={"ssid": "Home Wlan", "password": ""}).json()["request_id"].endswith(":wifi")
     with db() as c:
         nets = json.loads(c.execute("SELECT value FROM app_state WHERE key='wifi_networks'").fetchone()[0])
-    assert next(n for n in nets if n["id"] == a)["password"] == "pass#wort!+"
+        ap_db = c.execute("SELECT value FROM app_state WHERE key='ap_password'").fetchone()[0]
+    # Passwoerter nicht in der Datenbank, sondern in secrets.json (leeres Feld beim Bearbeiten: altes bleibt)
+    assert all(n["password"] == "" for n in nets) and ap_db == ""
+    stored = secrets_file()
+    assert stored["settings"]["wifi"][a] == "pass#wort!+" and stored["settings"]["ap_password"] == "geheim123"
     assert next(n for n in nets if n["id"] == b)["hidden"] is True
     assert client.get(f"{base}/secret/wifi/{a}").status_code == 403        # nur lokal
     # Ausgewaehltes loeschen -> Stick getrennt
@@ -202,14 +211,20 @@ def test_wifi_list_endpoints(client):
     assert client.post(f"{base}/wifi/{b}/connect").json()["request_id"].endswith(":wifi")
 
 
-def test_wifi_test_action(client):
+def test_wifi_test_action(client, runtime):
+    import os
+    from common import ramfile
     base = "/api/v1/config/network"
     client.post(base, json={"ap_password": "geheim123"})
     a = client.post(f"{base}/wifi", json={"ssid": "Home Wlan", "password": "pass#wort!+"}).json()["network"]["id"]
     r = client.post(f"{base}/wifi/test", json={"ssid": "Home Wlan", "password": "", "id": a}).json()
     with db() as c:
         req = json.loads(c.execute("SELECT value FROM app_state WHERE key='network_action_request'").fetchone()[0])
-    assert req["id"] == r["action_id"] and req["network"]["password"] == "pass#wort!+"   # gespeichertes Passwort
+    # Passwort (gespeichertes) nicht in der Datenbank, sondern im Arbeitsspeicher, nur fuer den Eigentuemer lesbar
+    assert req["id"] == r["action_id"] and req["network"]["password"] == ""
+    test = ramfile.read_json(ramfile.WIFI_TEST_FILE)
+    assert test["id"] == r["action_id"] and test["password"] == "pass#wort!+"
+    assert os.stat(ramfile.path(ramfile.WIFI_TEST_FILE)).st_mode & 0o077 == 0
     assert client.get(f"{base}/action").json()["pending"] is True
     assert client.post(f"{base}/wifi/test", json={"ssid": "Home Wlan", "password": "12345678"}).status_code == 409
     with db() as c:

@@ -92,9 +92,13 @@
   <b>💾 Sicherung der Daten</b>
   <small class="hint">Läufe, Personen und alle Einstellungen. Einmal am Tag sichert der Pi automatisch (auf die SD-Karte
     und – falls einer steckt – auf einen USB-Stick).</small>
+  <small class="hint">WLAN-Passwörter (Waage-WLAN, Haus-WLANs) sind nicht in den Sicherungen. Für eine neue SD-Karte
+    einmal „mit Passwörtern“ herunterladen und die Datei gut aufbewahren – beim Wiederherstellen kommen sie dann
+    mit zurück.</small>
   <div id="backup-auto" class="hint"></div>
   <div class="btn-row">
     <a class="btn btn-secondary" href="/api/v1/system/backup/download">⬇️ Herunterladen</a>
+    <a class="btn btn-secondary" href="/api/v1/system/backup/download?with_secrets=1">⬇️ mit Passwörtern (für neue SD-Karte)</a>
     <button class="btn-secondary" id="btn-backup-usb" onclick="backupUsb()" hidden>Auf USB-Stick sichern</button>
     <button class="btn-secondary" onclick="backupLocal()">Jetzt auf SD-Karte sichern</button>
   </div>

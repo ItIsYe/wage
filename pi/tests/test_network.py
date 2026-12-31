@@ -394,12 +394,12 @@ def test_service_applies_request(tmp_path, rig):
     # AP-Passwort geaendert ohne Bestaetigung/Umzug -> abgelehnt, nichts geaendert
     svc.handle_request("req-0")
     assert store.get("last_network_apply_status")["last_network_apply_status"].startswith("error: Änderung am Waage-WLAN")
-    assert json.loads(store.get("network_applied")["network_applied"])["ap_password"] == "geheim12345"
+    assert store.get_applied().ap_password == "geheim12345"
     store.put({"network_apply_request": "req-1:confirmed"})
     svc.handle_request("req-1:confirmed")
     st = store.get("network_apply_done", "last_network_apply_status", "network_applied", "network_status")
     assert st["network_apply_done"] == "req-1:confirmed" and st["last_network_apply_status"].startswith("applied")
-    assert json.loads(st["network_applied"])["ap_password"] == "neues-ap-pw"
+    assert store.get_applied().ap_password == "neues-ap-pw"
     assert json.loads(st["network_status"])["ap"]["active"]
     # Waechter-Lauf nutzt den angewendeten Stand
     assert svc.applied_settings().ap_password == "neues-ap-pw"
@@ -500,7 +500,9 @@ def test_wifi_only_apply_keeps_pending_ap_changes(tmp_path, rig):
         net.save(conn, s)
     svc.handle_request("req-2:wifi")
     applied = json.loads(store.get("network_applied")["network_applied"])
-    assert applied["ap_password"] == "geheim12345"
+    assert applied["ap_password"] == "" and all(n["password"] == "" for n in applied["wifi_networks"])   # nicht in der DB
+    assert store.get_applied().ap_password == "geheim12345"                  # vorgemerktes AP-Passwort nicht uebernommen
+    assert next(n for n in store.get_applied().wifi_networks if n.id == "c3").password == "handy-1234"
     assert [n["ssid"] for n in applied["wifi_networks"]] == ["Home Wlan", "Smarthome", "Hotspot"]
     assert applied["wifi_selected"] == "c3"
     assert [f.name for f in paths.conn_dir.glob("wage-wlan-*")] == ["wage-wlan-c3.nmconnection"]
@@ -582,7 +584,7 @@ def test_transfer_success_commits(tmp_path, rig):
     svc.handle_request("req-t:transfer")
     st = store.get("last_network_apply_status", "network_applied", "network_transfer")
     assert st["last_network_apply_status"].startswith("applied: Waage-WLAN geändert")
-    assert json.loads(st["network_applied"])["ap_password"] == "neues-wlan-pw"
+    assert store.get_applied().ap_password == "neues-wlan-pw"
     assert [c[1] for c in scale.calls] == ["/api/wifi/switch", "/api/wifi/switch/commit"]
     assert scale.calls[0][0] == "192.168.50.100" and scale.calls[0][2]["password"] == "neues-wlan-pw"
     assert "neues-wlan-pw" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
@@ -594,7 +596,7 @@ def test_transfer_without_scale_answer_reverts(tmp_path, rig):
     svc.handle_request("req-t:transfer")
     st = store.get("last_network_apply_status", "network_applied")
     assert st["last_network_apply_status"].startswith("error: Die Waage hat sich nicht")
-    assert json.loads(st["network_applied"])["ap_password"] == "geheim12345"
+    assert store.get_applied().ap_password == "geheim12345"
     assert "geheim12345" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
     assert store.current_settings().ap_password == "geheim12345"      # gescheiterte Aenderung nicht vorgemerkt lassen
     assert [c[1] for c in scale.calls] == ["/api/wifi/switch"]
@@ -622,7 +624,7 @@ def test_transfer_aborts_while_scale_updates(tmp_path, rig):
     svc.handle_request("req-t:transfer")
     assert "Firmware-Update" in store.get("last_network_apply_status")["last_network_apply_status"]
     assert [c[1] for c in scale.calls] == ["/api/wifi/switch", "/api/wifi/switch/cancel"]
-    assert json.loads(store.get("network_applied")["network_applied"])["ap_password"] == "geheim12345"
+    assert store.get_applied().ap_password == "geheim12345"
     assert "geheim12345" in (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
 
 
@@ -807,3 +809,184 @@ def test_run_once_writes_status_only_when_changed(tmp_path, rig):
     svc.events.append("Test-Ereignis")
     svc.run_once(s)
     assert [w for w in writes if "network_status" in w]       # Aenderung -> wieder geschrieben
+
+
+# --- WLAN-Passwoerter ausserhalb der Datenbank (common/secretstore.py) -------------------------
+def _db_values(db_path, *keys):
+    c = sqlite3.connect(db_path)
+    try:
+        return {k: (c.execute("SELECT value FROM app_state WHERE key=?", (k,)).fetchone() or [None])[0] for k in keys}
+    finally:
+        c.close()
+
+
+def test_secretstore_atomic_backup_and_permissions(tmp_path):
+    import os
+    from common import secretstore
+    path = tmp_path / "secrets.json"
+    assert secretstore.load(path) == {}
+    secretstore.update(path, lambda d: {**d, "settings": {"ap_password": "eins-1234", "wifi": {}}})
+    secretstore.update(path, lambda d: {**d, "settings": {"ap_password": "zwei-1234", "wifi": {}}})
+    assert os.stat(path).st_mode & 0o777 == 0o600
+    assert os.stat(tmp_path / "secrets.json.bak").st_mode & 0o777 == 0o600
+    assert json.loads((tmp_path / "secrets.json.bak").read_text())["settings"]["ap_password"] == "eins-1234"
+    path.write_text("{kaputt")                        # z.B. Stromausfall mitten im Schreiben (sollte nie passieren)
+    assert secretstore.section(path, "settings")["ap_password"] == "eins-1234"   # Sicherungskopie
+    assert not list(tmp_path.glob(".secrets.*.tmp")) and not [p for p in tmp_path.iterdir() if p.name.startswith(".secrets.") and p.name != ".secrets.lock"]
+    merged = secretstore.merged({"settings": {"ap_password": "alt-12345", "wifi": {"a": "x"}}},
+                                {"settings": {"ap_password": "neu-12345", "wifi": {"a": "", "b": "y"}}, "fremd": {}},
+                                prefer_incoming=False)
+    assert merged == {"settings": {"ap_password": "alt-12345", "wifi": {"a": "x", "b": "y"}}}
+
+
+def test_secrets_not_in_database(tmp_path):
+    db = tmp_path / "wage.sqlite3"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    net.migrate(c)
+    net.save(c, settings())
+    c.commit()
+    raw = _db_values(db, "ap_password", "wifi_networks")
+    assert raw["ap_password"] == "" and all(n["password"] == "" for n in json.loads(raw["wifi_networks"]))
+    s = net.load(c)
+    assert s.ap_password == "geheim12345" and [n.password for n in s.wifi_networks] == ["pass#wort!+", "anderes-pw"]
+    assert net.load(c, with_secrets=False).ap_password == ""
+    # Angewendeter Stand getrennt: gespeichert, aber noch nicht angewendet -> nicht im angewendeten Abschnitt
+    applied = net.applied_json(c, s)
+    assert "geheim12345" not in applied
+    s2 = net.load(c)
+    s2.ap_password = "vorgemerkt-123"
+    net.save(c, s2)
+    assert net.applied_from_json(c, applied).ap_password == "geheim12345"
+    assert net.load(c).ap_password == "vorgemerkt-123"
+    assert net.applied_from_json(c, "") is None and net.applied_from_json(c, "{kaputt") is None
+    c.close()
+
+
+def test_migration_moves_passwords_out_of_old_database(tmp_path):
+    """Datenbank einer aelteren Version (Passwoerter im Klartext): beim ersten Start verschoben, Datei bereinigt."""
+    db = tmp_path / "wage.sqlite3"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    net.migrate(c)
+    old = settings()
+    net.write_state(c, {**old.to_state(), "ap_password": "geheim12345",
+                        "wifi_networks": json.dumps(old.to_dict()["wifi_networks"]),
+                        "network_applied": json.dumps(settings(ap_password="angewendet-99").to_dict())})
+    c.commit()
+    assert "pass#wort!+" in _db_values(db, "wifi_networks")["wifi_networks"]
+    assert net.migrate(c) is True
+    c.commit()
+    raw = _db_values(db, "ap_password", "wifi_networks", "network_applied", net.K_VACUUM)
+    assert raw["ap_password"] == "" and "pass#wort!+" not in raw["wifi_networks"]
+    assert "angewendet-99" not in raw["network_applied"] and raw[net.K_VACUUM] == "1"
+    assert net.load(c).ap_password == "geheim12345" and net.load(c).wifi_networks[0].password == "pass#wort!+"
+    assert net.applied_from_json(c, raw["network_applied"]).ap_password == "angewendet-99"
+    assert net.migrate(c) is False                    # nichts mehr zu verschieben
+    c.close()
+    assert net.vacuum_if_pending(db) is True and net.vacuum_if_pending(db) is False
+    assert _db_values(db, net.K_VACUUM)[net.K_VACUUM] == ""
+    data = db.read_bytes() + (Path(str(db) + "-wal").read_bytes() if Path(str(db) + "-wal").exists() else b"")
+    assert b"geheim12345" not in data and b"pass#wort!+" not in data and b"angewendet-99" not in data
+    # Steht wieder ein Passwort in der Datenbank (aeltere Version lief / alte Sicherung), gilt es
+    c = sqlite3.connect(db)
+    net.write_state(c, {"ap_password": "von-alter-version"})
+    net.migrate(c)
+    assert net.load(c).ap_password == "von-alter-version" and _db_values(db, "ap_password")["ap_password"] == ""
+    c.close()
+
+
+def test_migration_keeps_database_if_secrets_not_writable(tmp_path, monkeypatch):
+    from common import secretstore
+    db = tmp_path / "wage.sqlite3"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    net.migrate(c)
+    net.write_state(c, {"ap_password": "geheim12345"})
+
+    def fail(*a, **k):
+        raise OSError("schreibgeschuetzt")
+    monkeypatch.setattr(secretstore, "_atomic_write", fail)
+    assert net.move_secrets_out(c) is False
+    assert _db_values(db, "ap_password")["ap_password"] in (None, "geheim12345")   # (noch nicht committet)
+    assert net.load(c).ap_password == "geheim12345"   # alles laeuft weiter wie bisher
+    with pytest.raises(net.SettingsError):
+        net.save(c, settings())                       # Speichern meldet den Fehler statt Passwoerter zu verlieren
+    c.close()
+
+
+def test_psk_of_roundtrip():
+    from network.profiles import psk_of
+    ad = Adapter("wlan1", False, AP_MAC)
+    for pw in ("geheim12345", " vorne leer", "back\\slash;#=x", "tab\tund\nneu"):
+        assert psk_of(ap_profile(settings(ap_password=pw), ad, 6, None).text) == pw
+    assert psk_of(None) == "" and psk_of("[wifi]\nssid=x\n") == ""
+
+
+def test_service_recovers_lost_secrets_from_profiles(tmp_path, rig):
+    """secrets.json verloren: der AP laeuft mit dem Passwort aus dem installierten Profil weiter."""
+    fake, rec, paths, _ = rig
+    svc, store = _service(tmp_path, rec)
+    svc.run_once(svc.applied_settings())
+    ap_text = (paths.conn_dir / "wage-net-ap.nmconnection").read_text()
+    for name in ("secrets.json", "secrets.json.bak"):
+        (tmp_path / name).unlink()
+    s = svc.applied_settings()
+    assert s.ap_password == "geheim12345" and s.selected_network.password == "pass#wort!+"
+    assert store.current_settings().ap_password == "geheim12345"    # auch in den gespeicherten Einstellungen
+    assert any("wiederhergestellt" in e for e in svc.events)
+    svc.run_once(s)
+    assert (paths.conn_dir / "wage-net-ap.nmconnection").read_text() == ap_text   # AP unveraendert
+
+
+def test_ap_not_rebuilt_without_password(tmp_path, rig):
+    fake, rec, paths, logs = rig
+    status = rec.run(Context(settings=settings(ap_password="")))
+    assert "fehlt" in status["ap"]["error"] and not (paths.conn_dir / "wage-net-ap.nmconnection").exists()
+
+
+def test_service_wifi_test_password_via_ram_file(tmp_path, rig, runtime):
+    from common import ramfile
+    fake, rec, paths, _ = rig
+    svc, store = _service(tmp_path, rec)
+    svc.run_once(svc.applied_settings())
+    seen = {}
+    real = rec.test_network
+
+    def spy(ctx, n):
+        seen["pw"] = n.password
+        return real(ctx, n)
+    rec.test_network = spy
+    ramfile.write_json(ramfile.WIFI_TEST_FILE, {"id": "a-2", "password": "nur-im-ram"}, mode=0o600)
+    req = json.dumps({"id": "a-2", "type": "test", "network": {"ssid": "Gast", "password": "", "password_ref": "a-2"}})
+    store.put({"network_action_request": req})
+    svc.handle_action(req)
+    assert seen["pw"] == "nur-im-ram" and ramfile.read_json(ramfile.WIFI_TEST_FILE) is None   # gelesen und geloescht
+    # Datei einer anderen Anfrage wird nicht benutzt
+    ramfile.write_json(ramfile.WIFI_TEST_FILE, {"id": "alt", "password": "falsch"}, mode=0o600)
+    seen.clear()
+    req = json.dumps({"id": "a-3", "type": "test", "network": {"ssid": "Gast", "password": ""}})
+    store.put({"network_action_request": req})
+    svc.handle_action(req)
+    assert seen["pw"] == ""
+
+
+def test_service_startup_secures_old_database(tmp_path, rig):
+    from network.service import Store
+    fake, rec, paths, _ = rig
+    db = tmp_path / "wage.sqlite3"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    c.execute("CREATE TABLE devices(device_id TEXT, last_ip TEXT, last_seen_at TEXT)")
+    net.migrate(c)
+    old = settings()
+    net.write_state(c, {**old.to_state(), "ap_password": "geheim12345",
+                        "wifi_networks": json.dumps(old.to_dict()["wifi_networks"]),
+                        "network_applied": json.dumps(old.to_dict())})
+    c.commit()
+    c.close()
+    store = Store(db)
+    store.secure_secrets()
+    assert _db_values(db, "ap_password", net.K_VACUUM) == {"ap_password": "", net.K_VACUUM: ""}
+    assert store.get_applied().ap_password == "geheim12345"
+    assert b"geheim12345" not in db.read_bytes()

@@ -12,5 +12,10 @@ pi/data/*.sqlite3
 pi/data/*.sqlite3-shm
 pi/data/*.sqlite3-wal
 pi/data/*.lock
+# WLAN-Passwoerter (common/secretstore.py) und Sicherungen
+pi/data/secrets.json
+pi/data/secrets.json.bak
+pi/data/.secrets*
+pi/data/backups/
 pi/firmware_cache/
 pi/logs/

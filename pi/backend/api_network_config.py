@@ -13,6 +13,7 @@ from datetime import datetime, UTC
 
 from fastapi import APIRouter, HTTPException, Request
 
+from common import ramfile
 from common.runtime import get_pi_ip
 from network import adapters as adapters_mod
 from network import settings as net
@@ -33,10 +34,16 @@ STATE_KEYS = ("network_status", "network_apply_request", "network_apply_done",
               "network_applied", "network_transfer", "esp_wifi_switch", "esp_wifi_switch_at")
 
 
-def _load() -> net.NetworkSettings:
+def _load(with_secrets: bool = True) -> net.NetworkSettings:
     with db_cursor() as (conn, _):
         net.migrate(conn)
-        return net.load(conn)
+        return net.load(conn, with_secrets)
+
+
+def load_public() -> net.NetworkSettings:
+    """Ohne Passwoerter (Status-Stream: alle 2 s, braucht nur Modus, Name und IP des Waage-WLANs)."""
+    with db_cursor() as (conn, _):
+        return net.load(conn, with_secrets=False)
 
 
 def _state() -> dict[str, str]:
@@ -293,10 +300,10 @@ def _action_pending(st: dict[str, str]) -> bool:
     return bool(action_id) and action_id != st.get("network_action_done")
 
 
-def _request_action(action: dict) -> str:
+def _request_action(action: dict, action_id: str | None = None) -> str:
     if _action_pending(_state()):
         raise HTTPException(status_code=409, detail="Es läuft noch ein Test oder Verbindungsaufbau.")
-    action_id = _new_request_id()
+    action_id = action_id or _new_request_id()
     with db_cursor() as (conn, _):
         net.write_state(conn, {"network_action_request": json.dumps({"id": action_id, **action}, ensure_ascii=False)})
     return action_id
@@ -315,8 +322,20 @@ def test_wifi(payload: WifiTestIn):
         net.validate_network(candidate, _load().ap_ssid)
     except net.SettingsError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    action_id = _request_action({"type": "test", "network": {
-        "ssid": candidate.ssid, "password": candidate.password, "security": candidate.security, "hidden": candidate.hidden}})
+    # Das Passwort geht ueber eine Datei im Arbeitsspeicher an den Netzwerkdienst, nicht ueber die Datenbank
+    action_id = _new_request_id()
+    if _action_pending(_state()):
+        raise HTTPException(status_code=409, detail="Es läuft noch ein Test oder Verbindungsaufbau.")
+    if candidate.password and not ramfile.write_json(ramfile.WIFI_TEST_FILE,
+                                                     {"id": action_id, "password": candidate.password}, mode=0o600):
+        raise HTTPException(status_code=500, detail="Test konnte nicht vorbereitet werden.")
+    try:
+        _request_action({"type": "test", "network": {
+            "ssid": candidate.ssid, "password": "", "security": candidate.security, "hidden": candidate.hidden}},
+            action_id)
+    except BaseException:
+        ramfile.remove(ramfile.WIFI_TEST_FILE)
+        raise
     return {"ok": True, "action_id": action_id}
 
 
@@ -369,10 +388,9 @@ def get_wifi_password_secret(net_id: str, request: Request):
 
 
 def _applied(st: dict[str, str]) -> net.NetworkSettings | None:
-    try:
-        return net.NetworkSettings.from_dict(json.loads(st["network_applied"])) if st.get("network_applied") else None
-    except (ValueError, TypeError):
-        return None
+    """Angewendeter Stand mit Passwoertern (secrets.json, Abschnitt "applied")."""
+    with db_cursor() as (conn, _):
+        return net.applied_from_json(conn, st.get("network_applied"))
 
 
 def _scale_can_follow(s: net.NetworkSettings, applied: net.NetworkSettings, st: dict[str, str]) -> tuple[bool, str]:
