@@ -2,7 +2,7 @@
 
 - gzip nur fuer ausgewaehlte Pfade: statische Dateien, HTML-Seiten und groessere JSON-Listen. Nie fuer
   Streams (Live-Status per SSE wuerde sonst gepuffert) und nie fuer Waage/Firmware/ESP-Proxy.
-  app.js schrumpft so von ~72 auf ~19 KB, play.js von ~61 auf ~16 KB - spuerbar fuer Handys im WLAN.
+  page-config.js schrumpft so von ~36 auf ~10 KB, play.js von ~61 auf ~16 KB - spuerbar fuer Handys im WLAN.
 - Versionierte Dateien (/static/...?v=N) darf der Browser ein Jahr behalten: Jede Aenderung bekommt eine
   neue Versionsnummer. Ohne ?v= muss er nachfragen (no-cache, dank ETag meist nur eine kurze 304-Antwort).
 """
