@@ -197,7 +197,8 @@ sudo systemctl disable wage-pi-games 2>/dev/null || true
 # Ein Dienst, der nicht laeuft, wird immer gestartet.
 paths_for() {
     case "$1" in
-        wage-pi-backend)     echo "pi/backend pi/common pi/frontend/templates" ;;
+        # je Dienst: eigener Ordner und alles, was er importiert (tests/test_services.py prueft das)
+        wage-pi-backend)     echo "pi/backend pi/common pi/leds pi/network pi/frontend/templates" ;;
         wage-pi-leds)        echo "pi/leds pi/common pi/backend/config.py" ;;
         wage-pi-oled)        echo "pi/oled pi/common pi/backend/config.py" ;;
         wage-pi-screen-save) echo "pi/screen pi/common" ;;

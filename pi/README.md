@@ -47,13 +47,14 @@ Versorgung wie der Pi).
 | – | `wage-pi-games` | gar nicht beim Booten, nur im Spiele-Modus |
 | – | Tagessicherung | 3 Minuten nach dem Start des Backends |
 
-Die Staffelung macht `scripts/boot_gate.sh` (als `ExecStartPre` in den Units). Startet ein Dienst später neu (Update,
+Die Staffelung macht `scripts/boot_gate.sh`: es steht in `ExecStart` vor dem eigentlichen Programm, wartet im Dienst
+selbst und startet dann das Programm (als `ExecStartPre` hielte es den Systemstart und damit den Kiosk auf). Startet ein Dienst später neu (Update,
 Watchdog, „Dienste neu starten“), wartet er nicht – die LEDs sind dann sofort wieder an (früher jedes Mal 20 s dunkel).
 Wie lange der Start gedauert hat und wann jeder Dienst lief, steht unter **Status → Gesundheit des Pi**
 („Start dauerte“, Spalte „Start nach Boot“).
 
-LEDs, OLED und Bildschirm-Dienst werden von systemd überwacht (`WatchdogSec=90`): meldet sich ihre Hauptschleife
-90 s nicht (z. B. hängender I2C-Bus oder LED-Treiber), startet systemd den Dienst neu. Wie oft das passiert ist, steht
+LEDs, OLED und Bildschirm-Dienst werden von systemd überwacht (`WatchdogSec`, 90 s bzw. bei LEDs/OLED 120 s inkl.
+Wartezeit beim Booten): meldet sich ihre Hauptschleife so lange nicht (z. B. hängender I2C-Bus oder LED-Treiber), startet systemd den Dienst neu. Wie oft das passiert ist, steht
 unter **Status → Gesundheit des Pi** (Spalte „Neustarts“).
 
 ## Installation

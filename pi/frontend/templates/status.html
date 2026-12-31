@@ -73,7 +73,7 @@
     <thead><tr><th>Dienst</th><th>Zustand</th><th>läuft seit</th><th>Start nach Boot</th><th>Neustarts</th></tr></thead>
     <tbody id="health-services"></tbody>
   </table>
-  <small class="hint">Neustarts zählen seit dem Start des Pi (auch durch die Überwachung, wenn ein Dienst hing). „Start nach Boot“: wann der Dienst lief (LEDs und OLED starten absichtlich gestaffelt).</small>
+  <small class="hint">Neustarts zählen seit dem Start des Pi (auch durch die Überwachung, wenn ein Dienst hing). „Start nach Boot“: wann der Dienst gestartet wurde. LEDs und OLED warten danach absichtlich, bis die CPU zur Ruhe kommt – wann sie wirklich angingen, steht im Protokoll (Zeile „boot_gate: Start nach …“).</small>
 </div>
 
 <div class="card" id="logs">

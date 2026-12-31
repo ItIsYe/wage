@@ -264,6 +264,12 @@ def check_backup_file(path: Path) -> str | None:
 @router.post("/restore")
 async def backup_restore(request: Request):
     """Sicherung einspielen (Dateiinhalt als Body). Vorher wird der aktuelle Stand lokal gesichert."""
+    try:
+        announced = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        announced = 0
+    if announced > MAX_RESTORE_BYTES:            # gar nicht erst in den Speicher lesen
+        raise HTTPException(status_code=413, detail="Datei zu groß.")
     body = await request.body()
     if not body:
         raise HTTPException(status_code=400, detail="Keine Datei erhalten.")

@@ -61,6 +61,8 @@ _last_activity_write = -1e9
 _wake = threading.Event()    # Touch bei dunklem Bildschirm -> Hauptschleife sofort wecken
 _start_time = time.monotonic()
 _off_style = ("black", False)  # (Art, DDC dimmen) beim letzten Ausschalten
+_seen_activity: tuple | None = None   # zuletzt gelesene (last_activity_at, last_run_received_at)
+_activity_mono = time.monotonic()     # wann sie sich zuletzt geaendert haben (time.monotonic)
 
 
 def _store_input_info(info: dict | None = None) -> None:
@@ -112,16 +114,31 @@ def _inactivity_minutes(cfg: dict) -> float | None:
     return None if idle is None else idle / 60
 
 
-def decide(cfg: dict, uptime_s: float) -> tuple[bool, bool]:
+def monotonic_idle_minutes(cfg: dict, now_mono: float) -> float:
+    """Minuten, seit sich Lauf- oder Bedienungszeit in der Datenbank zuletzt geaendert hat - gemessen mit der
+    monotonen Uhr. Schuetzt vor Spruengen der Uhrzeit: der Pi hat keine Batterie-Uhr und startet mit der Zeit des
+    letzten Herunterfahrens; stellt NTP die Uhr danach um Stunden vor, sah die letzte Bedienung (beim Dienststart
+    gespeichert) uralt aus und der Pi fuhr schon nach der Schonzeit herunter statt nach der eingestellten Zeit."""
+    global _seen_activity, _activity_mono
+    key = (cfg.get("last_activity_at"), cfg.get("last_run_received_at"))
+    if key != _seen_activity:
+        _seen_activity, _activity_mono = key, now_mono
+    return (now_mono - _activity_mono) / 60
+
+
+def decide(cfg: dict, uptime_s: float, mono_idle: float | None = None) -> tuple[bool, bool]:
     """(Bildschirm aus?, herunterfahren?) aus EINER Konfigurations-Abfrage.
 
     Konnte die Datenbank nicht gelesen werden (cfg leer), passiert nichts: die Inaktivitaet ist dann
     unbekannt. Frueher wurde der Debug-Modus getrennt abgefragt - scheiterte nur diese zweite Abfrage
     (Datenbank kurz gesperrt), galt er als aus und der Pi fuhr trotzdem herunter.
+    mono_idle: Ruhezeit nach der monotonen Uhr (monotonic_idle_minutes); es zaehlt die kleinere.
     """
     if not cfg or uptime_s < STARTUP_GRACE_SECONDS or _is_debug_mode(cfg):
         return False, False
     idle = _inactivity_minutes(cfg)
+    if mono_idle is not None:
+        idle = mono_idle if idle is None or idle < 0 else min(idle, mono_idle)
     if idle is None:
         return False, False
     save_after = save_after_minutes(cfg)
@@ -229,7 +246,11 @@ def step(now_mono: float) -> bool:
     """Ein Durchlauf der Hauptschleife. Rueckgabe: herunterfahren?"""
     global _touch_wakeup, _off_style
     cfg = _get_config()
-    should_save, should_shutdown = decide(cfg, now_mono - _start_time)
+    if not cfg:
+        # Datenbank gerade nicht lesbar (gesperrt): nichts aendern - frueher ging der Bildschirm dann an
+        _publish_power()
+        return False
+    should_save, should_shutdown = decide(cfg, now_mono - _start_time, monotonic_idle_minutes(cfg, now_mono))
     if should_save and not _screen_off and recently_touched(cfg, now_mono, _last_input_mono):
         should_save = False           # gerade erst bedient (die Datenbank hinkt hinterher)
 

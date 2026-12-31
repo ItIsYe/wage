@@ -6,12 +6,26 @@
 #
 # Spaeter (Neustart eines Dienstes, Update, Watchdog) wartet es nicht: dann laeuft der Pi laenger als MAX Sekunden.
 #
-# Aufruf in einer Unit:  ExecStartPre=/bin/bash /home/wage/wage/pi/scripts/boot_gate.sh MIN [MAX] [LIMIT]
-# (TimeoutStartSec der Unit muss groesser als MAX sein.)
+# Aufruf in einer Unit (als ExecStart, nicht ExecStartPre):
+#   ExecStart=/bin/bash /home/wage/wage/pi/scripts/boot_gate.sh MIN MAX LIMIT -- <Programm> <Argumente>
+# Das Warten geschieht im Hauptprozess des Dienstes, danach ersetzt das Programm das Skript (exec, gleiche PID - fuer
+# den systemd-Watchdog wichtig). Als ExecStartPre hielte es den Systemstart auf: multi-user.target wartet auf den
+# Start aller seiner Dienste, und Kiosk und Bildschirm-Dienst (nach graphical.target) haetten mitgewartet.
 set -u
 MIN="${1:-20}"
 MAX="${2:-$((MIN + 40))}"
 LIMIT="${3:-60}"
+shift $(( $# < 3 ? $# : 3 ))
+[ "${1:-}" = "--" ] && shift
+CMD=("$@")
+
+finish() {
+    [ -n "${1:-}" ] && echo "boot_gate: $1"
+    if [ "${#CMD[@]}" -gt 0 ]; then
+        exec "${CMD[@]}"
+    fi
+    exit 0
+}
 UPTIME_FILE="${WAGE_UPTIME_FILE:-/proc/uptime}"   # fuer Tests umstellbar
 STAT_FILE="${WAGE_STAT_FILE:-/proc/stat}"
 
@@ -29,14 +43,12 @@ cpu_busy() {
     echo $(( 100 * ((t2 - t1) - (i2 - i1)) / (t2 - t1) ))
 }
 
-[ "$(uptime_s)" -ge "$MAX" ] && exit 0          # kein Systemstart (mehr): sofort
+[ "$(uptime_s)" -ge "$MAX" ] && finish ""         # kein Systemstart (mehr): sofort
 while [ "$(uptime_s)" -lt "$MIN" ]; do sleep 1; done
 while [ "$(uptime_s)" -lt "$MAX" ]; do
     busy="$(cpu_busy)"
     if [ "$busy" -lt "$LIMIT" ]; then
-        echo "boot_gate: Start nach $(uptime_s) s (CPU ${busy} %)"
-        exit 0
+        finish "Start nach $(uptime_s) s (CPU ${busy} %)"
     fi
 done
-echo "boot_gate: Start nach $(uptime_s) s (Höchstwartezeit erreicht)"
-exit 0
+finish "Start nach $(uptime_s) s (Höchstwartezeit erreicht)"

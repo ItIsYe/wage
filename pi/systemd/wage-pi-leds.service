@@ -8,12 +8,11 @@ User=root
 WorkingDirectory=/home/wage/wage/pi
 # Gestaffelter Start: beim Booten erst ab 20 s und wenn die CPU zur Ruhe kommt (spaetestens nach 60 s) -
 # keine Last- und Stromspitze zusammen mit Backend und Kiosk. Bei Neustarts spaeter ohne Wartezeit.
-ExecStartPre=/bin/bash /home/wage/wage/pi/scripts/boot_gate.sh 20 60 60
-TimeoutStartSec=120
-ExecStart=/home/wage/wage/pi/.venv/bin/python leds/led_service.py
+ExecStart=/bin/bash /home/wage/wage/pi/scripts/boot_gate.sh 20 60 60 -- /home/wage/wage/pi/.venv/bin/python leds/led_service.py
 Restart=always
-# Ueberwachung: haengt die Hauptschleife (meldet sich 90 s nicht), startet systemd den Dienst neu
-WatchdogSec=90
+# Ueberwachung: haengt die Hauptschleife (meldet sich 120 s nicht - beim Booten inkl. Wartezeit), startet
+# systemd den Dienst neu
+WatchdogSec=120
 NotifyAccess=main
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
