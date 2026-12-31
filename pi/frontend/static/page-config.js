@@ -585,8 +585,9 @@ async function applyPiUpdate() {
       showUpdateOverlay('Update abgeschlossen!', 'Alle Dienste wurden neu gestartet', 100);
       setTimeout(hideUpdateOverlay, 2000);
     } else if (result) {
-      showUpdateOverlay('Update fehlgeschlagen', result.ui_message || result.last_update_status || 'Details in pi/logs/update.log', 100);
-      flash(`Pi-Update fehlgeschlagen: ${result.ui_message || result.last_update_status || 'siehe pi/logs/update.log'}`);
+      const partial = /^Update installiert/.test(result.ui_message || '');   // Code ist neu, ein Dienst startet nicht
+      showUpdateOverlay(partial ? 'Update mit Fehlern' : 'Update fehlgeschlagen', result.ui_message || result.last_update_status || 'Details in pi/logs/update.log', 100);
+      flash(`${partial ? 'Pi-Update mit Fehlern' : 'Pi-Update fehlgeschlagen'}: ${result.ui_message || result.last_update_status || 'siehe pi/logs/update.log'}`);
       setTimeout(hideUpdateOverlay, 5000);
     } else {
       showUpdateOverlay('Timeout — kein Ergebnis vom Update', 'Bitte Seite neu laden und pi/logs/update.log prüfen', 100);

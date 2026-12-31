@@ -116,6 +116,12 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE devices ADD COLUMN last_ip TEXT")
         except sqlite3.OperationalError:
             pass
+    # Boot-ID laut Heartbeat (aktueller Start der Waage); last_boot_id setzen auch nachgereichte Laeufe
+    if "hb_boot_id" not in dev_cols:
+        try:
+            conn.execute("ALTER TABLE devices ADD COLUMN hb_boot_id INTEGER")
+        except sqlite3.OperationalError:
+            pass
     per_cols = {row[1] for row in conn.execute("PRAGMA table_info(persons)").fetchall()}  # [1] = Name
     for col, typedef in [("tags", "TEXT DEFAULT ''"), ("note", "TEXT DEFAULT ''")]:
         if col not in per_cols:

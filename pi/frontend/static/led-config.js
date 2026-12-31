@@ -619,6 +619,15 @@
       return;
     }
     info.textContent = `Testlicht ${testName(S.test)} · noch ${left} s`;
+    // Der LED-Dienst steuert nur die GESPEICHERTE Pixelzahl an: weiter hinten bleibt es beim Test dunkel
+    const saved = Number(S.cfg && S.cfg.pi_led_total) || 0;
+    const maxEnd = Math.max(0, Number(S.test.pixel) || 0, ...((S.test.ranges || []).map((r) => Number(r[1]) || 0)));
+    if (saved && maxEnd > saved) {
+      const warn = document.createElement('span');
+      warn.className = 'msg-warn';
+      warn.textContent = ` · Pixel über ${saved} bleiben dunkel, bis die neue Pixelzahl gespeichert ist`;
+      info.appendChild(warn);
+    }
     markTestButtons();
   }
   byId('btn-test-all').addEventListener('click', () => startTest(allRangesTest()));
@@ -970,6 +979,7 @@
     try {
       const d = await api('/api/v1/config/leds', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       S.dirty = false;
+      if (S.cfg) S.cfg.pi_led_total = payload.pi_led_total;     // jetzt gilt die neue Pixelzahl auch fuers Testlicht
       byId('save-bar').hidden = true;
       if (el) { el.textContent = d.message || 'Gespeichert.'; el.className = 'msg msg-ok'; }
     } catch (err) {

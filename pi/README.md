@@ -89,6 +89,9 @@ Neustart der Dienste (Backend zuletzt). Es tut nur das Nötige:
 
 Alles neu installieren und starten (Reparatur von Hand): `WAGE_UPDATE_RESTART_ALL=1 bash pi/scripts/update.sh`.
 Am Ende zeigt die Oberfläche **Update abgeschlossen**, unter „Letztes Update" steht **update erfolgreich**.
+Danach prüft das Update, ob die neu gestarteten Dienste wirklich laufen; startet einer nicht (oder stürzt gleich ab),
+heißt es **Update mit Fehlern** mit dem Namen des Dienstes. Startet das Update das Backend neu, meldet erst das neu
+gestartete Backend „Update abgeschlossen“ (bis dahin: „Weboberfläche startet neu …“).
 Die Datenbank in `pi/data/` ist nicht im Repo und wird nie überschrieben.
 
 Oder manuell (gleicher Ablauf wie im Webinterface):
@@ -525,7 +528,10 @@ Umschalten der Betriebsart). Läufe stehen in `last_run_received_at`, Bedienung 
 
 ## Zuordnung der Person
 
-Läufe tragen `age_ms` (so lange lag die Messung beim Absenden zurück; die Waage puffert Läufe, wenn der Pi offline ist). Der Pi speichert den Messzeitpunkt (`measured_at`) und ordnet den Lauf der Person zu, die **zu diesem Zeitpunkt** aktiv war (Tabelle `person_activations`), nicht der beim Eintreffen aktiven. Läufe ohne `age_ms` bekommen die aktuell aktive Person.
+Läufe tragen `age_ms` (so lange lag die Messung beim Absenden zurück; die Waage puffert Läufe, wenn der Pi offline ist). Der Pi speichert den Messzeitpunkt (`measured_at`) und ordnet den Lauf der Person zu, die **zu diesem Zeitpunkt** aktiv war (Tabelle `person_activations`), nicht der beim Eintreffen aktiven. Läufe ohne `age_ms` bekommen die aktuell aktive Person – außer sie stammen aus einem früheren Start der Waage
+(nach einem Neustart aus ihrem Speicher nachgereicht, Boot-ID anders als im letzten Heartbeat): dann ist die Messzeit
+unbekannt, sie bekommen die Person **Unbekannt** und die Notiz „Messzeit unbekannt … – Person bitte prüfen“
+(zuordnen unter **Läufe**). In den Waagen-Spielen zählt nur ein Lauf, der nach Beginn des Spielzugs gemessen wurde.
 
 ## Zeitzone
 
@@ -545,6 +551,7 @@ Tabellen:
 Sicherungen (**Status → Sicherung**):
 - automatisch einmal am Tag (kurz nach dem Start des Pi, danach alle 6 h geprüft) auf die SD-Karte
   (`pi/data/backups/`, max. 10) und – falls ein USB-Stick steckt – zusätzlich dorthin (Ordner `wage-backups`, max. 30),
+  Schlägt die automatische Sicherung fehl, versucht der Pi es nach etwa einer Stunde erneut (nicht erst am nächsten Tag),
 - vor jedem Update und vor jedem Wiederherstellen,
 - von Hand: **Herunterladen** (Handy/Laptop), **Auf USB-Stick sichern**, **Jetzt auf SD-Karte sichern**,
 - WLAN-Passwörter sind in keiner dieser Sicherungen. **mit Passwörtern (für neue SD-Karte)** lädt eine Datei, in der

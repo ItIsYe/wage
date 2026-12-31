@@ -330,8 +330,13 @@ async function loadBackups() {
     byId('btn-backup-usb').hidden = !d.usb.length;
     if (d.usb.length) byId('btn-backup-usb').textContent = `Auf USB-Stick „${d.usb[0].label}“ sichern`;
     const autoEl = byId('backup-auto');
-    autoEl.innerHTML = `<span class="dot"></span>${esc(d.auto_at ? `Letzte automatische Sicherung: ${fmtTs(d.auto_at)} – ${d.auto_result}` : 'Noch keine automatische Sicherung.')}`;
-    autoEl.className = `pill ${d.auto_at ? (/fehl|error/i.test(d.auto_result || '') ? 'err' : 'ok') : ''}`;
+    const failed = /^fehler/i.test(d.auto_result || '');
+    const autoText = !d.auto_at ? 'Noch keine automatische Sicherung.'
+      : failed ? `Automatische Sicherung fehlgeschlagen (${fmtTs(d.auto_at)}): ${d.auto_result} – neuer Versuch in etwa einer Stunde`
+        + (d.auto_ok_at ? `. Letzte erfolgreiche: ${fmtTs(d.auto_ok_at)}` : '')
+      : `Letzte automatische Sicherung: ${fmtTs(d.auto_at)} – ${d.auto_result}`;
+    autoEl.innerHTML = `<span class="dot"></span>${esc(autoText)}`;
+    autoEl.className = `pill ${d.auto_at ? (failed ? 'err' : 'ok') : ''}`;
     const row = (b, link) => `<div class="backup-row"><span>${link ? `<a href="${link}">${esc(b.name)}</a>` : esc(b.name)}</span>
       <span>${esc(fmtTs(b.at))} · ${esc(b.size_kb)} KB</span></div>`;
     let html = '<h4>Auf der SD-Karte</h4>' + (d.local.map((b) => row(b, `/api/v1/system/backup/file/${encodeURIComponent(b.name)}`)).join('')

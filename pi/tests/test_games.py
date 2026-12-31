@@ -442,7 +442,7 @@ class FakeScale:
     def add_run(self, time_ms, person=None):
         self.runs.append((self.last_run_id() + 1, self.active if person is None else person, time_ms))
 
-    def new_run(self, after, pid):
+    def new_run(self, after, pid, since=None):
         for rid, person, t in self.runs:
             if rid > after and person == pid:
                 best = min((x[2] for x in self.runs if x[1] == pid and x[0] < rid), default=None)
@@ -1517,3 +1517,23 @@ def test_ui_font_served_by_backend_and_games(client, games):
     assert 'url("/static/fonts/inter-latin-wght.woff2?v=1")' in client.get("/static/style.css").text
     assert 'url("/static/fonts/inter-latin-wght.woff2?v=1")' in gc.get("/static/games.css").text
     assert gc.get("/static/host.html").status_code == 200       # die eigenen Dateien bleiben erreichbar
+
+
+def test_scale_turn_ignores_runs_measured_before_turn(client):
+    """Spielzug: ein nachgereichter Lauf, der VOR Beginn gemessen wurde, zaehlt nicht - erst ein neuer."""
+    from datetime import UTC, datetime
+    from games.scale_base import ScaleStore
+    st = ScaleStore()
+    import time
+    p = client.post("/api/v1/persons", json={"name": "Spieler", "activate": True}).json()["person_id"]
+    base = {"protocol_version": 1, "device_id": "waage-01", "boot_id": 7, "time_ms": 4000, "start_weight_g": 300.0,
+            "status": "ok", "firmware_version": "t", "queue_depth": 0}
+    time.sleep(1.5)                                                     # Spieler ist schon eine Weile aktiv
+    after = st.last_run_id()
+    since = datetime.now(UTC).isoformat()                               # Beginn des Spielzugs
+    client.post("/api/v1/runs", json={**base, "run_number": 1, "event_id": "e1", "age_ms": 1000})   # vor 1 s gemessen
+    assert st.new_run(after, p, since=since) is None
+    assert st.new_run(after, p) is not None                              # ohne Beginn (alt): haette gezaehlt
+    client.post("/api/v1/runs", json={**base, "run_number": 2, "event_id": "e2", "time_ms": 3500, "age_ms": 0})
+    got = st.new_run(after, p, since=since)
+    assert got and got["time_ms"] == 3500

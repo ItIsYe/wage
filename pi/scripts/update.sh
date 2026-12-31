@@ -224,6 +224,17 @@ needs_restart() {
 # Der Kiosk-Browser zeigt gerade den Update-Fortschritt an: ihn neu zu starten würde die Seite schließen, bevor
 # "Update abgeschlossen" erscheint. Daher nur, wenn sich am Kiosk etwas geändert hat.
 RESTART_BACKEND=0
+RESTARTED=()        # neu gestartete Dienste: laufen sie danach wirklich?
+FAILED=()
+restart_svc() {     # $1 = Dienst, $2 = Text fuers Protokoll
+    if sudo systemctl restart "$1" 2>/dev/null; then
+        log "  $2: $1"
+        RESTARTED+=("$1")
+    else
+        log "  Warnung: $1 konnte nicht gestartet werden"
+        FAILED+=("$1")
+    fi
+}
 for svc in "${SERVICES[@]}"; do
     if [ "$svc" = "wage-pi-backend" ]; then
         needs_restart "$svc" && RESTART_BACKEND=1
@@ -232,28 +243,49 @@ for svc in "${SERVICES[@]}"; do
     # Spieldienst: laeuft nur im Spiele-Modus - nur neu starten, wenn er gerade laeuft
     if [ "$svc" = "wage-pi-games" ]; then
         if systemctl is-active --quiet "$svc" && needs_restart "$svc"; then
-            sudo systemctl restart "$svc" 2>/dev/null && log "  Restarted: $svc" || log "  Warnung: $svc konnte nicht gestartet werden"
+            restart_svc "$svc" "Restarted"
         fi
         continue
     fi
     # (Kiosk und hw-mgmt ausgenommen: den Kiosk beendet man absichtlich, um den Pi-Desktop zu sehen)
     if [ "$svc" != "wage-pi-kiosk" ] && [ "$svc" != "wage-pi-hw-mgmt" ] && ! systemctl is-active --quiet "$svc"; then
-        sudo systemctl restart "$svc" 2>/dev/null && log "  Gestartet (lief nicht): $svc" || log "  Warnung: $svc konnte nicht gestartet werden"
+        restart_svc "$svc" "Gestartet (lief nicht)"
     elif needs_restart "$svc"; then
-        sudo systemctl restart "$svc" 2>/dev/null && log "  Restarted: $svc" || log "  Warnung: $svc konnte nicht gestartet werden"
+        restart_svc "$svc" "Restarted"
     else
         log "  Unverändert, kein Neustart: $svc"
     fi
 done
 
-log "=== Update abgeschlossen ==="
+# Laufen die neu gestarteten Dienste wirklich? (ein Dienst kann starten und gleich wieder abstuerzen)
+if [ ${#RESTARTED[@]} -gt 0 ]; then
+    sleep 5
+    for svc in "${RESTARTED[@]}"; do
+        systemctl is-active --quiet "$svc" || { log "  Warnung: $svc läuft nach dem Neustart nicht"; FAILED+=("$svc"); }
+    done
+fi
+if [ ${#FAILED[@]} -gt 0 ]; then
+    log "=== Update installiert, aber nicht gestartet: ${FAILED[*]} ==="
+    FINAL=(error "update mit fehlern" "Update installiert, aber nicht gestartet: ${FAILED[*]} – siehe Status → Gesundheit und pi/logs/update.log" "Update mit Fehlern")
+else
+    log "=== Update abgeschlossen ==="
+    FINAL=(success "update erfolgreich" "Update abgeschlossen" "Update abgeschlossen")
+fi
 log "Commit: $(git log --oneline -1)"
-set_update_state success "update erfolgreich" "Update abgeschlossen" "Update abgeschlossen" 100
 
 trap - ERR
 if [ "$RESTART_BACKEND" = "1" ] || ! systemctl is-active --quiet wage-pi-backend; then
+    # update.sh gehoert zum Backend und endet mit dessen Neustart: das Ergebnis meldet das neu gestartete Backend
+    # (backend.update_state.finish_pending) - erst dann ist das Update wirklich abgeschlossen.
+    (cd "$PI" && "$PY" -m backend.update_state --pending "${FINAL[@]}" 100) >/dev/null 2>&1 || true
+    set_update_state updating "installiere update..." "Weboberfläche startet neu …" "Weboberfläche startet neu …" 97
     log "  Restart (ohne Warten): wage-pi-backend"
-    sudo systemctl restart --no-block wage-pi-backend 2>/dev/null || log "  Warnung: wage-pi-backend konnte nicht neu gestartet werden"
+    if ! sudo systemctl restart --no-block wage-pi-backend 2>/dev/null; then
+        log "  Warnung: wage-pi-backend konnte nicht neu gestartet werden"
+        FAILED+=("wage-pi-backend")
+        set_update_state error "update mit fehlern" "Update installiert, aber nicht gestartet: ${FAILED[*]} – siehe pi/logs/update.log" "Update mit Fehlern" 100
+    fi
 else
     log "  Backend unverändert, kein Neustart"
+    set_update_state "${FINAL[@]}" 100
 fi

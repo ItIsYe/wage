@@ -1205,3 +1205,24 @@ def test_screen_diagnostics_and_activity(client, tmp_path, monkeypatch):
     assert client.post("/api/v1/screen/activity").json()["ok"] is True
     with db_cursor() as (_, cur):
         assert cur.execute("SELECT value FROM app_state WHERE key='last_activity_at'").fetchone()[0]
+
+
+def test_run_from_earlier_scale_boot_without_time_stays_unknown(client):
+    """Lauf aus einem frueheren Start der Waage ohne Messzeit (nach Neustart nachgereicht): nicht der gerade
+    aktiven Person zuschreiben, sondern 'Unbekannt' mit Hinweis. Laeufe des aktuellen Starts wie bisher."""
+    from backend.api_runs import UNKNOWN_TIME_NOTE
+    import time
+    b = client.post("/api/v1/persons", json={"name": "B", "activate": True}).json()["person_id"]
+    time.sleep(0.5)
+    hb = {"device_id": "waage-01", "boot_id": 8, "firmware_version": "t", "queue_depth": 1}
+    client.post("/api/v1/runs/heartbeat", json=hb)                          # Waage ist neu gestartet (Boot 8)
+    client.post("/api/v1/runs", json=run_payload(1, boot_id=7, event_id="waage-01-7-1"))       # aus Boot 7, ohne age_ms
+    client.post("/api/v1/runs", json=run_payload(2, boot_id=7, event_id="waage-01-7-2", age_ms=200))  # Alter bekannt
+    client.post("/api/v1/runs", json=run_payload(3, boot_id=8, event_id="waage-01-8-3"))       # aktueller Start
+    runs = {r["run_number"]: r for r in client.get("/api/v1/runs?limit=10").json()["runs"]}
+    assert runs[1]["person_id"] == 1 and runs[1]["note"] == UNKNOWN_TIME_NOTE
+    assert runs[2]["person_id"] == b and runs[3]["person_id"] == b and runs[3]["note"] == ""
+    # ohne Heartbeat-Boot (aeltere Firmware/erster Kontakt): wie bisher
+    client.post("/api/v1/runs", json=run_payload(1, device_id="waage-02", boot_id=3, event_id="waage-02-3-1"))
+    other = next(r for r in client.get("/api/v1/runs?limit=10").json()["runs"] if r["device_id"] == "waage-02")
+    assert other["person_id"] == b
