@@ -260,6 +260,11 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
 - **Spiele-WLAN**: Im Spiele-Modus macht der USB-Stick ein eigenes WLAN auf (Name/Passwort unter **Spiele**,
   Standard `Wage-Spiele` mit Zufallspasswort). Band umschaltbar: **5 GHz** (Standard, Kanal 36, stört die Waage nicht;
   klappt 5 GHz nicht, weicht der Pi auf 2,4 GHz aus) oder **2,4 GHz** für ältere Handys (Kanal weit weg von dem der Waage).
+  Im Spiele-WLAN gibt es **nur die Spiele**: Handys dort erreichen die Weboberfläche (Port 8000) und die
+  Waage-Konfiguration nicht – sie sehen „Im Spiele-WLAN gibt es nur die Spiele“ mit einem Knopf zum Spiel
+  (`backend/games_guard.py`, gesperrt nach Adresse 192.168.60.0/24). Pi-Bildschirm, Waage und Geräte im
+  Haus-WLAN/LAN sind davon nicht betroffen. Läuft das Spiele-WLAN nicht und die Gäste spielen über das Haus-WLAN,
+  greift die Sperre nicht (dort ist nicht zu unterscheiden, wer Gast ist).
   Ein Stick sendet immer nur auf einem Band.
   Das Haus-WLAN ist so lange getrennt. Kann der Stick kein eigenes WLAN, bleibt er im Haus-WLAN und die Spieler
   kommen darüber. Aus dem Waage-WLAN wird niemand ins Spiel gelassen.
@@ -541,6 +546,7 @@ eine Regel fehlt, werden übersprungen und im `update.log` vermerkt.
 | Kästchen statt Symbolen am Pi-Bildschirm | `sudo apt install fonts-noto-color-emoji fonts-symbola`, dann `sudo systemctl restart wage-pi-kiosk` |
 | Kein Ton | Testton unter Konfiguration → 4); Audio-Ausgang auf HDMI stellen (`sudo raspi-config` → System Options → Audio) |
 | Bildschirm wird schwarz / lässt sich nicht wecken | `journalctl -u wage-pi-screen-save --since today \| grep -E "Bildschirm\|DDC"`; Konfiguration → 4) zeigt erkannte Touch-Geräte und den DDC-Stand |
+| „Im Spiele-WLAN gibt es nur die Spiele“ beim Öffnen der Weboberfläche | Gewollt: aus dem Spiele-WLAN ist sie gesperrt. Zum Einstellen das Gerät ins Haus-WLAN/LAN bringen oder den Pi-Bildschirm nutzen |
 | Handy öffnet das Spiel nicht (`ERR_LOCAL_NETWORK_PERMISSION_MISSING`) | Spiele-WLAN neu verbinden, das Anmeldefenster „Im WLAN anmelden“ nutzen; sonst in Android bei Chrome „Geräte in der Nähe“ erlauben. Prüfen: `journalctl -u wage-pi-games \| grep Anmeldefenster` |
 
 ## Tests und Entwicklung
