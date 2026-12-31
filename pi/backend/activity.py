@@ -56,14 +56,21 @@ def _write_activity() -> None:
 
 
 class ActivityMiddleware:
+    """Schreibt die Bedienung nebenher: die Anfrage (z.B. ein Seitenwechsel am Pi-Bildschirm) wartet nicht darauf.
+    Vorher wartete jeder Seitenaufruf (hoechstens alle 30 s je Worker) auf den Schreibvorgang - mit SD-Karte und
+    anderen Diensten, die gerade schreiben, konnte das spuerbar dauern."""
+
     def __init__(self, app):
         self.app = app
         self._last_write = 0.0
+        self._pending: set[asyncio.Task] = set()
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") == "http" and is_user_activity(scope.get("method", ""), scope.get("path", "")):
             now = time.monotonic()
             if now - self._last_write >= MIN_WRITE_INTERVAL_SECONDS:
                 self._last_write = now
-                await asyncio.to_thread(_write_activity)
+                task = asyncio.create_task(asyncio.to_thread(_write_activity))
+                self._pending.add(task)                  # Verweis halten, bis der Schreibvorgang fertig ist
+                task.add_done_callback(self._pending.discard)
         await self.app(scope, receive, send)

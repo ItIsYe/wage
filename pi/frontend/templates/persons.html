@@ -16,4 +16,4 @@
 
 <div id="persons-list" class="person-grid"></div>
 {% endblock %}
-{% block scripts %}<script src="/static/page-runs.js?v=3"></script>{% endblock %}
+{% block scripts %}{% if page_data %}<script type="application/json" id="page-data">{{ page_data|tojson }}</script>{% endif %}<script src="/static/page-runs.js?v=4"></script>{% endblock %}

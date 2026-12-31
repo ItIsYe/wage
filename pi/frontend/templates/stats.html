@@ -31,4 +31,4 @@
   </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/page-stats.js?v=2"></script>{% endblock %}
+{% block scripts %}{% if page_data %}<script type="application/json" id="page-data">{{ page_data|tojson }}</script>{% endif %}<script src="/static/page-stats.js?v=3"></script>{% endblock %}

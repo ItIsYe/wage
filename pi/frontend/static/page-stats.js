@@ -42,7 +42,8 @@ async function loadStats(period = 'all') {
   if (!byId('stats-kpis')) return;
   ['today', 'week', 'month', 'all'].forEach((p) => byId('btn-' + p)?.classList.toggle('active', p === period));
   try {
-    const s = await api(`/api/v1/stats?period=${period}`);
+    const given = period === 'all' ? takePageData('stats') : null;   // vom Server mitgeschickt: sofort anzeigen
+    const s = given || await api(`/api/v1/stats?period=${period}`);
     byId('stats-sub').textContent = `${s.total_runs} Läufe ${PERIOD_LABEL[period] || ''}`;
     byId('stats-kpis').innerHTML = `
       <div class="stat"><span>Läufe</span><b>${esc(s.total_runs)}</b></div>

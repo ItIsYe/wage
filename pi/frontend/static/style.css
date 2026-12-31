@@ -157,8 +157,6 @@ h3 { font-size: .72rem; font-weight: 700; margin: 0 0 10px; color: var(--text-3)
 .dot.warn { background: var(--warn); box-shadow: 0 0 0 4px var(--warn-soft); }
 .dot.err  { background: var(--err);  box-shadow: 0 0 0 4px var(--err-soft); }
 .dot.games { background: var(--games); box-shadow: 0 0 0 4px var(--games-soft); }
-.dot.live { animation: dot-live 2.4s ease-in-out infinite; }
-@keyframes dot-live { 50% { box-shadow: 0 0 0 7px transparent; } }
 .pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 9px; border-radius: 999px;
         font-size: .78rem; font-weight: 650; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line);
         white-space: nowrap; }

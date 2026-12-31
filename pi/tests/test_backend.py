@@ -445,6 +445,11 @@ def test_page_view_counts_as_activity(client, monkeypatch):
     client.get("/api/v1/status")
     assert _read_state(["last_activity_at"])["last_activity_at"] == ""
     client.get("/config")
+    # wird nebenher geschrieben (die Seite wartet nicht darauf)
+    import time
+    deadline = time.monotonic() + 3
+    while _read_state(["last_activity_at"])["last_activity_at"] == "" and time.monotonic() < deadline:
+        time.sleep(0.02)
     assert _read_state(["last_activity_at"])["last_activity_at"] != ""
 
 
