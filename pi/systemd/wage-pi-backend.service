@@ -18,6 +18,8 @@ ExecStart=/home/wage/wage/pi/.venv/bin/gunicorn backend.main:app \
 Restart=always
 RestartSec=3
 Environment=PYTHONUNBUFFERED=1
+# Protokolle der Dienste fuer die Seite "Status" lesen (journalctl), ohne sudo
+SupplementaryGroups=systemd-journal
 
 [Install]
 WantedBy=multi-user.target

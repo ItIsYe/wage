@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, UTC
 import sqlite3
@@ -23,11 +24,15 @@ from .api_hardware_config import router as hardware_config_router, screen_router
 from .api_stats import router as stats_router
 from .api_led_config import router as led_config_router
 from .api_sound import router as sound_router
+from .api_health import router as health_router
+from .api_backup import auto_backup_loop, router as backup_router
 from .activity import ActivityMiddleware
 from .web_perf import WebPerfMiddleware
 from .api_esp_proxy import router as esp_proxy_router
 from .api_scale import router as scale_router
 from .api_mode import router as mode_router
+from common.state import write_values
+
 from .config import APP_VERSION, PI_ROOT
 from .config_migration import ensure_config_defaults
 from .database import get_connection, init_db, db_cursor
@@ -38,7 +43,11 @@ from .schemas import DebugModeIn
 async def lifespan(app: FastAPI):
     init_db()
     ensure_config_defaults()
-    yield
+    backup_task = asyncio.create_task(auto_backup_loop())   # Tagessicherung (lokal + USB-Stick)
+    try:
+        yield
+    finally:
+        backup_task.cancel()
 
 
 app = FastAPI(title="wage-pi", version=APP_VERSION, lifespan=lifespan)
@@ -91,6 +100,8 @@ app.include_router(screen_router)
 app.include_router(stats_router)
 app.include_router(led_config_router)
 app.include_router(sound_router)
+app.include_router(health_router)
+app.include_router(backup_router)
 app.include_router(scale_router)
 app.include_router(mode_router)
 
@@ -231,10 +242,7 @@ def get_debug_mode():
 def set_debug_mode(payload: DebugModeIn):
     val = "1" if payload.enabled else "0"
     with db_cursor() as (_, cur):
-        cur.execute(
-            "INSERT INTO app_state(key,value) VALUES('debug_mode',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (val,)
-        )
+        write_values(cur, {"debug_mode": val})
     return {"ok": True, "debug_mode": int(val)}
 
 
@@ -245,9 +253,7 @@ def system_shutdown():
     try:
         # LED-Shutdown-Signal setzen
         with db_cursor() as (_, cur):
-            cur.execute(
-                "INSERT INTO app_state(key,value) VALUES('led_shutdown','1') ON CONFLICT(key) DO UPDATE SET value='1'"
-            )
+            write_values(cur, {"led_shutdown": "1"})
         subprocess.Popen(["sudo", "shutdown", "-h", "now"])
         return {"ok": True, "message": "Pi wird heruntergefahren..."}
     except Exception as e:
@@ -260,9 +266,7 @@ def system_reboot():
     import subprocess
     try:
         with db_cursor() as (_, cur):
-            cur.execute(
-                "INSERT INTO app_state(key,value) VALUES('led_shutdown','1') ON CONFLICT(key) DO UPDATE SET value='1'"
-            )
+            write_values(cur, {"led_shutdown": "1"})
         subprocess.Popen(["sudo", "reboot"])
         return {"ok": True, "message": "Pi wird neu gestartet..."}
     except Exception as e:
