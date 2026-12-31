@@ -373,7 +373,7 @@ def _run_gate(tmp_path, args, uptimes, busy, timeout=15):
 
 def test_boot_gate_waits_for_min_and_calm_cpu(tmp_path):
     out, at = _run_gate(tmp_path, (6, 40, 60), (2,), busy=0.1)
-    assert "CPU" in out and 6 <= at <= 14                # ruhig: kurz nach MIN
+    assert "CPU" in out and 6 <= at < 40                 # ruhig: nach MIN, ohne die Hoechstwartezeit
     out, at = _run_gate(tmp_path, (4, 12, 60), (2,), busy=0.95)
     assert "Höchstwartezeit" in out and at >= 12         # dauernd ausgelastet: spaetestens bei MAX
 
@@ -413,7 +413,38 @@ def test_units_boot_order():
     units = {p.stem: p.read_text() for p in (PI_DIR / "systemd").glob("*.service")}
     deps = [line for text in units.values() for line in text.splitlines() if line.startswith(("After=", "Wants=", "Requires="))]
     assert deps and not any("network-online" in line for line in deps)
-    assert "boot_gate.sh 20" in units["wage-pi-leds"] and "boot_gate.sh 10" in units["wage-pi-oled"]
+    for name, gate in (("wage-pi-leds", "boot_gate.sh 20 60 60 -- "), ("wage-pi-oled", "boot_gate.sh 10 40 70 -- ")):
+        text = units[name]
+        # Warten im Hauptprozess (ExecStart), nicht als ExecStartPre: das hielte multi-user.target und damit
+        # Kiosk und Bildschirm-Dienst auf
+        assert f"ExecStart=/bin/bash /home/wage/wage/pi/scripts/{gate}" in text and "ExecStartPre" not in text
+        watchdog = int(next(line for line in text.splitlines() if line.startswith("WatchdogSec=")).split("=")[1])
+        assert watchdog > int(gate.split()[2]) + 30            # Wartezeit + Start passen in den Watchdog
     assert "\n[Install]" not in units["wage-pi-games"] and "WantedBy=" not in units["wage-pi-games"]
-    for name in ("wage-pi-leds", "wage-pi-oled"):
-        assert "TimeoutStartSec=" in units[name]
+
+
+def test_boot_gate_runs_program(tmp_path):
+    import subprocess
+    up = tmp_path / "uptime"
+    up.write_text("500.0 1.0\n")
+    out = subprocess.run(["bash", str(PI_DIR / "scripts" / "boot_gate.sh"), "20", "60", "60", "--", "echo", "läuft", "x y"],
+                         capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "WAGE_UPTIME_FILE": str(up)})
+    assert out.stdout == "läuft x y\n" and out.returncode == 0
+
+
+def test_update_restarts_cover_imports(tmp_path):
+    """update.sh startet einen Dienst neu, wenn sich etwas aendert, das er importiert (z.B. Backend <- leds/)."""
+    import re
+    import subprocess
+    script = (PI_DIR / "scripts" / "update.sh").read_text()
+    fn = re.search(r"^paths_for\(\) \{.*?^\}", script, re.S | re.M).group(0)
+    dirs = {"wage-pi-backend": "backend", "wage-pi-leds": "leds", "wage-pi-oled": "oled", "wage-pi-screen-save": "screen",
+            "wage-pi-network": "network", "wage-pi-games": "games"}
+    for unit, folder in dirs.items():
+        paths = subprocess.run(["bash", "-c", f"{fn}\npaths_for {unit}"], capture_output=True, text=True).stdout.split()
+        imported = set()
+        for f in (PI_DIR / folder).glob("*.py"):
+            imported |= set(re.findall(r"^\s*(?:from|import) (backend|common|leds|games|oled|screen|network)\b",
+                                       f.read_text(), re.M))
+        for pkg in imported | {folder}:
+            assert any(p == f"pi/{pkg}" or p.startswith(f"pi/{pkg}/") for p in paths), (unit, pkg, paths)

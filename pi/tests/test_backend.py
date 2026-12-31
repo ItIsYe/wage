@@ -684,6 +684,23 @@ def test_screen_decide_debug_mode_keeps_screen_on_and_pi_running():
     assert ss.decide({}, up) == (False, False)                          # Datenbank nicht lesbar -> nichts tun
     assert ss.decide(cfg(30, auto_shutdown_after_minutes="0"), up) == (True, False)
     assert ss.decide(cfg(30, power_save_after_minutes="0"), up) == (False, True)
+    # Uhr springt nach dem Start vor (NTP, keine Batterie-Uhr): nach der monotonen Uhr erst 2 min Ruhe
+    assert ss.decide(cfg(180), up, mono_idle=2.0) == (True, False)
+    assert ss.decide(cfg(180), up, mono_idle=11.0) == (True, True)
+    assert ss.decide({"power_save_after_minutes": "1"}, up, mono_idle=3.0) == (True, False)   # noch nie bedient
+    assert ss.decide(cfg(-5), up, mono_idle=2.0) == (True, False)                            # Uhr zurueck
+
+
+def test_screen_monotonic_idle_and_unreadable_db(tmp_path, monkeypatch, runtime):
+    ss = _load_screen_save()
+    assert ss.monotonic_idle_minutes({"last_activity_at": "a"}, 100.0) == 0.0
+    assert ss.monotonic_idle_minutes({"last_activity_at": "a"}, 220.0) == 2.0
+    assert ss.monotonic_idle_minutes({"last_activity_at": "b"}, 230.0) == 0.0          # neue Bedienung
+    # Datenbank nicht lesbar: Bildschirm bleibt, wie er ist (frueher: ging an)
+    monkeypatch.setattr(ss.store, "path", tmp_path / "fehlt.sqlite3")
+    monkeypatch.setattr(ss, "_screen_off", True)
+    monkeypatch.setattr(ss, "_screen_on_cmd", lambda: pytest.fail("nicht einschalten"))
+    assert ss.step(ss._start_time + 1000) is False and ss._screen_off is True
 
 
 def test_screen_step_publishes_shared_power_state(tmp_path, monkeypatch, runtime):

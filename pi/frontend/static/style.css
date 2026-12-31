@@ -18,6 +18,9 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* hidden gilt immer - sonst gewinnen Regeln wie button { display: inline-flex } */
+[hidden] { display: none !important; }
+
 body {
   font-family: 'Inter', system-ui, Arial, sans-serif;
   margin: 0;

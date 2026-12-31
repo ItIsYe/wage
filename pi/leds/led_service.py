@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common import power, ramfile  # noqa: E402
-from common.runtime import ServiceStop, Watchdog, install_stop_handler, seconds_since  # noqa: E402
+from common.runtime import ServiceStop, Watchdog, install_stop_handler, seconds_since, system_stop_kind  # noqa: E402
 from common.state import CachedReader, ChangeWriter, Store  # noqa: E402
 
 # WAGE_PI_DATA_DIR wie beim Backend (Tests, Entwicklung); Standard pi/data
@@ -28,6 +28,8 @@ REINIT_SECONDS = 10.0
 # Neustart des Dienstes (Update, Watchdog), und die LEDs waren dann jedes Mal 20 s dunkel.
 START_DELAY_SECONDS = float(os.getenv("WAGE_PI_LED_START_DELAY", "0"))
 DEFAULT_MAX_CURRENT_MA = 1200
+# Abschalt-Signal (led_shutdown) gesetzt, aber der Pi faehrt nach so vielen Sekunden immer noch: wieder einschalten
+SHUTDOWN_GIVEUP_SECONDS = 120.0
 POWER_INFO_FILE = ramfile.LED_POWER_FILE   # Strombegrenzung und Unterspannung fuer die Gesundheits-Seite
 
 CONFIG_KEYS = (
@@ -427,7 +429,10 @@ if __name__ == "__main__":
         watchdog.ping()
         time.sleep(START_DELAY_SECONDS)
 
-    store.put("led_shutdown", "0")   # Abschalt-Signal vom letzten Herunterfahren zuruecksetzen
+    # Das Abschalt-Signal vom letzten Herunterfahren setzt hw_power_mgmt.sh beim Booten zurueck. Hier nicht: startet der
+    # Dienst neu, waehrend der Pi gerade herunterfaehrt (z.B. Auto-Shutdown wartet noch auf den Monitor), gingen die
+    # LEDs sonst kurz wieder an.
+    shutdown_since = None
 
     frames = FrameClock()
     try:
@@ -474,10 +479,18 @@ if __name__ == "__main__":
                 try:
                     s = get_status()
                     if s["shutdown"]:
-                        # Herunterfahren ueber die Oberflaeche / Auto-Shutdown
-                        if strip and Color:
-                            fill(strip, Color(0, 0, 0))
-                        break
+                        # Herunterfahren ueber die Oberflaeche / Auto-Shutdown: LEDs aus und aus bleiben. Frueher
+                        # beendete sich der Dienst; systemd startete ihn nach 5 s neu, und die LEDs gingen wieder an.
+                        if shutdown_since is None:
+                            shutdown_since = time.monotonic()
+                            if strip and Color:
+                                fill(strip, Color(0, 0, 0))
+                            set_state("led_status", "shutdown")
+                        elif time.monotonic() - shutdown_since > SHUTDOWN_GIVEUP_SECONDS and system_stop_kind() is None:
+                            store.put("led_shutdown", "0")      # das Herunterfahren kam nicht (z.B. sudo fehlt)
+                            shutdown_since = None
+                    else:
+                        shutdown_since = None
                     db_errors = 0
                     online = is_online(s["last_seen"])
                     current_status = "running:blue" if not s["last_seen"] else ("running:green" if online else "running:yellow")
@@ -501,8 +514,8 @@ if __name__ == "__main__":
                     strip = None
                     Color = None
 
-            # Ein Bild rendern
-            if strip and Color:
+            # Ein Bild rendern (nicht beim Herunterfahren: dann bleiben die LEDs aus)
+            if strip and Color and shutdown_since is None:
                 try:
                     total = strip.numPixels()
                     layout = _get_layout()
@@ -566,7 +579,7 @@ if __name__ == "__main__":
                     Color = None
 
             # Bis zum naechsten Bild warten (im Power-Save langsamer, das spart CPU)
-            frames.wait(power_save)
+            frames.wait(power_save or shutdown_since is not None)
     except ServiceStop:
         # Dienst wird gestoppt (Herunterfahren, Neustart, Update): LEDs ausschalten. Ohne das behielt der
         # Streifen die letzte Farbe, auch wenn der Pi schon aus war (die LEDs haben eigene Versorgung).
