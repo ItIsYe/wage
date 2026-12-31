@@ -39,6 +39,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.runtime import seconds_since_latest  # noqa: E402
 from common import mode as mode_mod  # noqa: E402
+from common import inputdev  # noqa: E402
 
 DB = Path(__file__).resolve().parents[1] / "data" / "wage_pi.sqlite3"
 def _find_backlight() -> Path | None:
@@ -457,20 +458,8 @@ _stop_watcher = threading.Event()    # nur fuer Tests
 
 
 def classify_device(caps: dict, ecodes) -> str | None:
-    """Art eines Eingabegeraets aus seinen Faehigkeiten (evdev capabilities ohne absinfo): touch, mouse, keyboard
-    oder None (z.B. Ein/Aus-Taste, HDMI-CEC, Lautstaerke-Regler)."""
-    abs_codes = set(caps.get(ecodes.EV_ABS, []))
-    keys = set(caps.get(ecodes.EV_KEY, []))
-    rel = set(caps.get(ecodes.EV_REL, []))
-    if ecodes.ABS_MT_POSITION_X in abs_codes or (ecodes.ABS_X in abs_codes and ecodes.BTN_TOUCH in keys):
-        return "touch"
-    if ecodes.ABS_X in abs_codes and (ecodes.BTN_LEFT in keys or ecodes.BTN_STYLUS in keys):
-        return "touch"                       # Touch, der sich als absolute Maus meldet
-    if ecodes.REL_X in rel and ecodes.BTN_LEFT in keys:
-        return "mouse"
-    if ecodes.KEY_A in keys and ecodes.KEY_SPACE in keys:
-        return "keyboard"
-    return None
+    """Art eines Eingabegeraets (touch, mouse, keyboard oder None) - siehe common/inputdev.py."""
+    return inputdev.classify(caps, ecodes)
 
 
 def is_wake_event(event, ecodes) -> bool:

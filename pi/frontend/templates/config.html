@@ -166,6 +166,10 @@
       </div>
     </div>
     <p class="hint" id="screen-input-info"></p>
+    <details>
+      <summary onclick="showInputDiagnostics()">Eingabegeräte prüfen</summary>
+      <pre id="input-diag" class="mono" style="white-space:pre-wrap;max-height:22em;overflow:auto;font-size:12px"></pre>
+    </details>
     <p class="hint">Streifengrößen und LED-Helligkeiten stehen unter <a href="/config/leds">3) LED-Konfiguration</a>.</p>
     <div class="toolbar">
       <button onclick="saveHardwareConfig()">Speichern</button>

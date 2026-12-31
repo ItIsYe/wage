@@ -1130,6 +1130,33 @@ function showScreenInput(info) {
   el.textContent = parts.join(' · ');
 }
 
+// Eingabegeraete pruefen (Konfig-Seite): was der Kernel sieht und was der Bildschirm-Dienst davon beobachtet
+async function showInputDiagnostics() {
+  const out = byId('input-diag');
+  if (!out) return;
+  out.textContent = 'Lade …';
+  try {
+    const d = await api('/api/v1/screen/diagnostics');
+    const watched = new Set(((d.screen_input || {}).devices || []).map((x) => x.replace(/ \((touch|mouse|keyboard)\)$/, '')));
+    const label = { touch: 'Touch', mouse: 'Maus', keyboard: 'Tastatur' };
+    const lines = d.devices.map((dev) => {
+      const kind = dev.kind ? label[dev.kind] : '–';
+      const state = dev.kind ? (watched.has(dev.name) ? 'wird beobachtet' : 'NICHT beobachtet') : 'ignoriert';
+      return `${dev.name || '(ohne Namen)'} · ${kind} · ${dev.events.join(', ') || 'kein event'} · ${state}`;
+    });
+    if (!lines.length) lines.push('Der Kernel meldet keine Eingabegeräte.');
+    const info = d.screen_input || {};
+    if (info.denied) lines.push(`Bildschirm-Dienst: ${info.denied} Gerät(e) ohne Zugriff`);
+    if (info.error) lines.push(`Bildschirm-Dienst: ${info.error}`);
+    if (!d.screen_input) lines.push('Bildschirm-Dienst: noch keine Meldung (läuft er?)');
+    lines.push('', 'Boot-Konfiguration (Bildschirm):', ...(d.boot_config.length ? d.boot_config : ['(keine passenden Zeilen)']));
+    lines.push('', 'Rohdaten /proc/bus/input/devices:', d.raw || '(leer)');
+    out.textContent = lines.join('\n');
+  } catch (e) {
+    out.textContent = 'Fehler: ' + e.message;
+  }
+}
+
 async function saveHardwareConfig() {
   const el = document.getElementById('hardware-msg');
   try {
@@ -1720,6 +1747,18 @@ function renderGamesJoin(on, m) {
   byId('games-join-step').textContent = showWifi ? '2 · Mitspielen' : 'Mitspielen (Haus-WLAN)';
   byId('games-join-code').textContent = j.code;
   byId('games-join-url').textContent = j.url_short || '';
+}
+
+// Bedienung am Pi-Bildschirm an den Pi melden (hoechstens alle 20 s). Der Bildschirm-Dienst erkennt Beruehrungen
+// eigentlich selbst; findet er das Touch-Geraet nicht, wuerde der Bildschirm sonst mitten in der Bedienung schwarz.
+if (IS_KIOSK) {
+  let touchReportedAt = 0;
+  document.addEventListener('pointerdown', () => {
+    const now = Date.now();
+    if (now - touchReportedAt < 20000 || byId('screen-blank')) return;   // Schwarzbild meldet selbst (wake)
+    touchReportedAt = now;
+    fetch('/api/v1/screen/activity', { method: 'POST' }).catch(() => {});
+  }, { capture: true, passive: true });
 }
 
 // Schwarzbild im Energiesparmodus (nur am Pi-Bildschirm): der Monitor bleibt an, damit sein Touch aktiv bleibt.
