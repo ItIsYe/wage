@@ -184,6 +184,7 @@ pi/
 | POST | `/api/v1/system/reboot` | Pi neu starten |
 | POST | `/api/v1/system/restart-services` | wage-Dienste neu starten (`restart-all`: alle inkl. Kiosk) |
 | GET | `/api/v1/system/kiosk` | Kiosk-Zustand; `POST …/kiosk/stop` = zum Pi-Desktop, `…/kiosk/start` = zurück |
+| POST | `/api/v1/system/health/ack` | Hinweise im Banner quittieren (bis zum Neustart) |
 | GET | `/api/v1/system/health` | Gesundheit: Temperatur, Unterspannung/Drosselung, Speicher, SD-Karte, Datenbank, LED-Strom, Zustand und Neustarts der Dienste, Hinweise |
 | GET | `/api/v1/system/logs` | Protokoll eines Dienstes (`service=leds…`, `lines`, `errors_only`) aus dem Journal bzw. `update.log`/`network.log` |
 | GET | `/api/v1/system/backup` | Sicherungen (SD-Karte, USB-Stick), letzte automatische Sicherung |
@@ -467,6 +468,8 @@ python pi/tools/step_to_led_model.py V43_LED_intern.step pi/leds/models/v43.json
 - **Gesundheit des Pi:** Status → *Gesundheit des Pi*: Spannung (Unterspannung jetzt / seit dem Start), Temperatur,
   Drosselung, Arbeitsspeicher, SD-Karte, Datenbankgröße, Laufzeit, Strombegrenzung der LEDs und je Dienst Zustand,
   Startzeit und Neustarts. Hinweise (z. B. Unterspannung) erscheinen zusätzlich als Banner auf allen Seiten.
+  **Quittieren** im Banner blendet die gerade angezeigten Hinweise bis zum nächsten Neustart aus (auf allen Geräten);
+  ein neuer Hinweis – z. B. Unterspannung *jetzt* nach „seit dem Start“ – erscheint wieder. Unter Status steht weiter alles.
 - **Protokolle ohne SSH:** Status → Reiter *Protokolle*: letzte Zeilen je Dienst aus dem Journal (das Backend liest es über
   die Gruppe `systemd-journal`, steht in seiner Unit) sowie `update.log` und `network.log`; „nur Fehler/Warnungen“
   filtert.

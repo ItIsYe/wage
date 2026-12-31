@@ -114,20 +114,29 @@ def load_avg() -> list[float] | None:
         return None
 
 
-def warnings(throttle: dict | None, temp: float | None, mem: dict | None, sd: dict | None) -> list[str]:
-    """Kurze Hinweise fuer die Oberflaeche (leer = alles in Ordnung)."""
+def warning_items(throttle: dict | None, temp: float | None, mem: dict | None, sd: dict | None) -> list[tuple[str, str]]:
+    """Hinweise mit festem Schluessel (zum Quittieren): [(schluessel, text)], leer = alles in Ordnung."""
     out = []
     if throttle:
         if throttle["undervoltage_now"]:
-            out.append("Unterspannung – Netzteil zu schwach oder Kabel zu dünn (LED-Strom wird gesenkt)")
+            out.append(("undervoltage_now", "Unterspannung – Netzteil zu schwach oder Kabel zu dünn (LED-Strom wird gesenkt)"))
         elif throttle["undervoltage_since_boot"]:
-            out.append("Seit dem Start gab es Unterspannung – Netzteil/Kabel prüfen")
+            out.append(("undervoltage_boot", "Seit dem Start gab es Unterspannung – Netzteil/Kabel prüfen"))
         if throttle["throttled_now"] and not throttle["undervoltage_now"]:
-            out.append("Prozessor wird gedrosselt")
+            out.append(("throttled", "Prozessor wird gedrosselt"))
     if temp is not None and temp >= 80:
-        out.append(f"Prozessor sehr warm ({temp:.0f} °C)")
+        out.append(("temp", f"Prozessor sehr warm ({temp:.0f} °C)"))
     if mem and mem["total_mb"] and mem["available_mb"] < 0.1 * mem["total_mb"]:
-        out.append(f"Arbeitsspeicher fast voll ({mem['available_mb']} MB frei)")
+        out.append(("memory", f"Arbeitsspeicher fast voll ({mem['available_mb']} MB frei)"))
     if sd and sd["used_pct"] >= 90:
-        out.append(f"SD-Karte fast voll ({sd['free_gb']} GB frei)")
+        out.append(("sd", f"SD-Karte fast voll ({sd['free_gb']} GB frei)"))
     return out
+
+
+# Quittieren deckt mit ab: wer "Unterspannung jetzt" quittiert, will danach nicht "seit dem Start" sehen
+ACK_IMPLIES = {"undervoltage_now": ("undervoltage_boot",)}
+
+
+def warnings(throttle: dict | None, temp: float | None, mem: dict | None, sd: dict | None) -> list[str]:
+    """Kurze Hinweise fuer die Oberflaeche (leer = alles in Ordnung)."""
+    return [text for _, text in warning_items(throttle, temp, mem, sd)]

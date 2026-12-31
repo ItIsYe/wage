@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import time
@@ -122,14 +123,60 @@ def _db_size_mb() -> float:
     return round(total / 1e6, 1)
 
 
-def health_warnings() -> list[str]:
-    """Nur die Hinweise (fuer den Status-Stream aller Seiten), hoechstens alle 10 s neu ermittelt."""
+def health_warning_items() -> list[tuple[str, str]]:
+    """Hinweise mit Schluessel (fuer den Status-Stream aller Seiten), hoechstens alle 10 s neu ermittelt."""
     now = time.monotonic()
     if now - _warn_cache["at"] >= WARN_CACHE_SECONDS:
         throttle = health.decode_throttled(health.throttled())
-        _warn_cache["data"] = health.warnings(throttle, health.cpu_temp_c(), health.memory(), health.disk(PI_ROOT))
+        _warn_cache["data"] = health.warning_items(throttle, health.cpu_temp_c(), health.memory(), health.disk(PI_ROOT))
         _warn_cache["at"] = now
     return _warn_cache["data"]
+
+
+def health_warnings() -> list[str]:
+    return [text for _, text in health_warning_items()]
+
+
+# === Quittieren ===
+# Der Hinweis oben auf allen Seiten laesst sich quittieren (z.B. "Seit dem Start gab es Unterspannung" bleibt sonst
+# bis zum naechsten Neustart stehen). Gilt fuer alle Geraete und bis zum Neustart des Pi; ein neuer, anderer Hinweis
+# (z.B. Unterspannung *jetzt* nach "seit dem Start") erscheint wieder. Unter Status -> Gesundheit steht weiter alles.
+K_WARN_ACK = "health_warnings_ack"
+
+
+def acked_keys(raw: str | None) -> set[str]:
+    from common import mode as mode_mod
+    try:
+        data = json.loads(raw or "{}")
+    except ValueError:
+        return set()
+    if not isinstance(data, dict) or data.get("boot") != mode_mod.current_boot_id():
+        return set()                                    # vom letzten Start: gilt nicht mehr
+    return {str(k) for k in data.get("keys") or [] if isinstance(k, str)}
+
+
+def banner_warnings(raw_ack: str | None) -> list[str]:
+    """Hinweise fuer das Banner: ohne die quittierten."""
+    acked = acked_keys(raw_ack)
+    return [text for key, text in health_warning_items() if key not in acked]
+
+
+@router.post("/health/ack")
+def ack_health_warnings():
+    """Alle gerade angezeigten Hinweise quittieren (bis zum Neustart des Pi)."""
+    from common import mode as mode_mod
+    from common.state import read_value, write_values
+
+    from .database import connection
+    keys = {key for key, _ in health_warning_items()}
+    for key in list(keys):
+        keys.update(health.ACK_IMPLIES.get(key, ()))
+    with connection() as conn:
+        keys |= acked_keys(read_value(conn, K_WARN_ACK))
+        write_values(conn, {K_WARN_ACK: json.dumps({"boot": mode_mod.current_boot_id(), "keys": sorted(keys)})})
+    from . import api_status
+    api_status.invalidate_cache()                      # Status-Stream zeigt es gleich ohne den Hinweis
+    return {"ok": True, "acked": sorted(keys)}
 
 
 def _games_mode() -> bool:

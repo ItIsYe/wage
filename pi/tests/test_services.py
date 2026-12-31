@@ -208,6 +208,35 @@ def test_health_endpoint(client, runtime, monkeypatch):
     assert s["kiosk"]["mode"] == "scale" and s["kiosk"]["screen_blank"] is False and s["kiosk"]["sound"]["volume"] >= 0
 
 
+def test_health_banner_ack(client, monkeypatch):
+    """Hinweis oben quittieren: weg bis zum Neustart, auf allen Geraeten; ein neuer (anderer) Hinweis kommt wieder."""
+    from backend import api_health, api_status
+    from common import health
+    state = {"flags": 0x50000}                          # nur "seit dem Start": Unterspannung + Drosselung
+    monkeypatch.setattr(health, "throttled", lambda: state["flags"])
+
+    def status():
+        api_health._warn_cache.update({"at": -1e9, "data": []})
+        api_status.invalidate_cache()
+        return client.get("/api/v1/status").json()
+
+    s = status()
+    assert any("Seit dem Start" in w for w in s["warnings_banner"])
+    r = client.post("/api/v1/system/health/ack").json()
+    assert r["ok"] and "undervoltage_boot" in r["acked"]
+    s = status()
+    assert s["warnings_banner"] == [] and any("Seit dem Start" in w for w in s["warnings"])   # Status zeigt es weiter
+    state["flags"] = 0x50005                            # Unterspannung jetzt: neuer Hinweis, erscheint wieder
+    s = status()
+    assert any(w.startswith("Unterspannung") for w in s["warnings_banner"])
+    client.post("/api/v1/system/health/ack")
+    state["flags"] = 0x50000                            # wieder nur "seit dem Start": bleibt quittiert
+    assert status()["warnings_banner"] == []
+    # Nach einem Neustart (andere Boot-ID) gilt die Quittung nicht mehr
+    monkeypatch.setattr("common.mode.current_boot_id", lambda: "anderer-start")
+    assert any("Seit dem Start" in w for w in status()["warnings_banner"])
+
+
 def test_logs_endpoint(client, monkeypatch, tmp_path):
     from backend import api_health
     calls = []

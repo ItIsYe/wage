@@ -12,7 +12,7 @@ from common.state import read_keys
 
 from .config import OFFLINE_THRESHOLD_SECONDS
 from .database import db_cursor
-from .api_health import health_warnings
+from .api_health import K_WARN_ACK, banner_warnings, health_warnings
 from .api_mode import SCREEN_KEYS, games_service_ok, screen_blank
 from .api_network_config import load_public as load_network_settings
 
@@ -33,7 +33,7 @@ def _build_status() -> dict:
         # Nur benötigte Keys laden statt alle
         needed = (("active_person_id", "last_run_id", "last_run_received_at", "last_event",
                    "led_status", "oled_status", "network_status", mode_mod.K_MODE, mode_mod.K_MODE_BOOT,
-                   mode_mod.K_MODE_SINCE, sound_mod.TEST_KEY) + SCREEN_KEYS + sound_mod.KEYS)
+                   mode_mod.K_MODE_SINCE, sound_mod.TEST_KEY, K_WARN_ACK) + SCREEN_KEYS + sound_mod.KEYS)
         app = read_keys(conn, needed)
         active_id = int(app.get("active_person_id", "1"))
         active_person = cur.execute("SELECT id, name FROM persons WHERE id=?", (active_id,)).fetchone()
@@ -79,10 +79,17 @@ def _build_status() -> dict:
         "kiosk": _kiosk_state(app),
         # Hinweise zur Gesundheit des Pi (Unterspannung, Temperatur, Speicher), Banner auf allen Seiten
         "warnings": health_warnings(),
+        # davon die noch nicht quittierten (Banner); quittiert wird unter POST /api/v1/system/health/ack
+        "warnings_banner": banner_warnings(app.get(K_WARN_ACK)),
     }
     _status_cache = result
     _status_cache_at = time.monotonic()
     return result
+
+
+def invalidate_cache() -> None:
+    global _status_cache
+    _status_cache = None
 
 
 def _kiosk_state(app: dict) -> dict:

@@ -886,3 +886,10 @@ button.btn-games:hover:not(:disabled) { background: #7c4ef0; }
 }
 .state-controls select { width: 190px; flex: 0 0 190px; min-width: 0; }
 @media (max-width: 760px) { .state-controls select { width: auto; flex: 1 1 140px; } }
+
+/* Hinweis-Banner mit "Quittieren" */
+.health-banner { display: flex; align-items: center; justify-content: center; gap: 8px 14px; flex-wrap: wrap; }
+.health-banner[hidden] { display: none; }
+.health-banner .banner-ack { min-height: 32px; padding: 4px 12px; font-size: .8rem; background: rgba(255,231,184,.12);
+  border: 1px solid rgba(255,231,184,.35); color: #ffe7b8; }
+.health-banner .banner-ack:hover:not(:disabled) { background: rgba(255,231,184,.22); }

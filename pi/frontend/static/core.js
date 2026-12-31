@@ -197,10 +197,23 @@ function renderBanners(s) {
   if (banner) banner.hidden = k.mode !== 'games' || !!byId('btn-games-start');
   const hb = byId('health-banner');
   if (hb) {
-    const w = s.warnings || [];
+    const w = s.warnings_banner || s.warnings || [];
+    const text = w.join(' · ');
     hb.hidden = !w.length;
-    hb.innerHTML = w.length ? `⚠️ ${w.map(esc).join(' · ')} <a href="/status#health">Details</a>` : '';
+    if (hb.dataset.text !== text) {                              // nicht bei jeder Meldung neu aufbauen
+      hb.dataset.text = text;
+      hb.innerHTML = w.length ? `<span>⚠️ ${w.map(esc).join(' · ')} <a href="/status#health">Details</a></span>
+        <button type="button" class="banner-ack" onclick="ackWarnings()">Quittieren</button>` : '';
+    }
   }
+}
+
+// Hinweis quittieren: bis zum naechsten Neustart weg (auf allen Geraeten); ein neuer Hinweis erscheint wieder
+async function ackWarnings() {
+  const hb = byId('health-banner');
+  if (hb) hb.hidden = true;
+  try { await api('/api/v1/system/health/ack', { method: 'POST' }); }
+  catch (e) { if (hb) hb.hidden = false; flash(`Quittieren fehlgeschlagen: ${e.message}`); }
 }
 
 // === Pi-Bildschirm (Kiosk) ===
