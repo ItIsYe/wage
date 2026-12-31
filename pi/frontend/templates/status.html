@@ -70,10 +70,10 @@
   <div id="health-warnings"></div>
   <div id="health-grid" class="health-grid"><small>Wird geladen …</small></div>
   <table class="svc-table">
-    <thead><tr><th>Dienst</th><th>Zustand</th><th>läuft seit</th><th>Neustarts</th></tr></thead>
+    <thead><tr><th>Dienst</th><th>Zustand</th><th>läuft seit</th><th>Start nach Boot</th><th>Neustarts</th></tr></thead>
     <tbody id="health-services"></tbody>
   </table>
-  <small class="hint">Neustarts zählen seit dem Start des Pi (auch durch die Überwachung, wenn ein Dienst hing).</small>
+  <small class="hint">Neustarts zählen seit dem Start des Pi (auch durch die Überwachung, wenn ein Dienst hing). „Start nach Boot“: wann der Dienst lief (LEDs und OLED starten absichtlich gestaffelt).</small>
 </div>
 
 <div class="card" id="logs">
@@ -112,4 +112,4 @@
   </details>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/page-status.js?v=1"></script>{% endblock %}
+{% block scripts %}<script src="/static/page-status.js?v=2"></script>{% endblock %}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Startet die wage-Dienste neu: LEDs, OLED, Screen-Save, Spiele und zuletzt das Backend.
+# Startet die wage-Dienste neu: LEDs, OLED, Screen-Save, Spiele (falls aktiv) und zuletzt das Backend.
 # Aufruf vom Pi-Desktop (Symbol "wage-Dienste neu starten") oder aus der Weboberfläche
 # (Status -> Dienste neu starten). Optionen:
 #   --with-kiosk  Waage-Oberfläche (Kiosk) ebenfalls neu starten bzw. starten
@@ -18,9 +18,11 @@ SUDO="sudo -n"
 [ "$(id -u)" = "0" ] && SUDO=""
 
 echo "wage-Dienste werden neu gestartet ..."
-for svc in wage-pi-leds wage-pi-oled wage-pi-screen-save wage-pi-games; do
+for svc in wage-pi-leds wage-pi-oled wage-pi-screen-save; do
   if $SUDO systemctl restart "$svc"; then echo "  ok: $svc"; else echo "  FEHLER: $svc"; fi
 done
+# Spieldienst nur, wenn er laeuft (er laeuft nur im Spiele-Modus, der Netzwerkdienst startet ihn dann selbst)
+if $SUDO systemctl try-restart wage-pi-games; then echo "  ok: wage-pi-games (nur falls aktiv)"; else echo "  FEHLER: wage-pi-games"; fi
 if [ "$WITH_KIOSK" = "1" ]; then
   $SUDO systemctl restart --no-block wage-pi-kiosk && echo "  ok: wage-pi-kiosk (Waage-Oberfläche startet)"
 fi
@@ -31,6 +33,6 @@ if $SUDO systemctl restart --no-block wage-pi-backend; then
 else
   echo "  FEHLER: wage-pi-backend"
 fi
-echo "Fertig. Die LEDs gehen nach dem Neustart erst nach etwa 20 s wieder an."
+echo "Fertig."
 [ "$PAUSE" = "1" ] && sleep 6
 exit 0

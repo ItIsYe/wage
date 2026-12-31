@@ -25,6 +25,7 @@ from pathlib import Path
 from common import mode as mode_mod
 
 from . import settings as settings_mod
+from .games_unit import GamesUnit
 from .nm import Nmcli
 from .reconcile import Context, Reconciler
 from .scale import ScaleClient, checksum
@@ -170,8 +171,11 @@ def ap_credentials_changed(a: NetworkSettings, b: NetworkSettings) -> bool:
 
 class Service:
     def __init__(self, store: Store, reconciler: Reconciler, scale: ScaleClient | None = None,
-                 wait_seconds: float = SCALE_WAIT_SECONDS, poll_seconds: float = POLL_SECONDS):
+                 wait_seconds: float = SCALE_WAIT_SECONDS, poll_seconds: float = POLL_SECONDS,
+                 games_unit: GamesUnit | None = None):
         self._written: dict[str, str] = {}      # zuletzt geschriebene Status-Werte (ohne Zeitstempel)
+        # Spieldienst nur im Spiele-Modus (None: nicht steuern, z.B. in Tests)
+        self.games_unit = games_unit
         self._written_at = float("-inf")
         self.store = store
         self.reconciler = reconciler
@@ -391,12 +395,16 @@ class Service:
                 req = self.store.get(K_REQUEST, K_DONE, K_ACTION, K_ACTION_DONE)
                 action_id = _action_id(req.get(K_ACTION))
                 mode_key = self.store.mode_key()
+                games = mode_key.startswith(mode_mod.MODE_GAMES)
+                if self.games_unit:
+                    self.games_unit.poll()
                 if mode_key != last_mode:
                     # Spiele-Modus an/aus: sofort umstellen, nicht erst beim naechsten 30-s-Takt
                     if last_mode is not None:
-                        self.event("Spiele-Modus beginnt" if mode_key.startswith(mode_mod.MODE_GAMES)
-                                   else "Spiele-Modus endet")
+                        self.event("Spiele-Modus beginnt" if games else "Spiele-Modus endet")
                     last_mode = mode_key
+                    if self.games_unit:
+                        self.games_unit.ensure(games)   # vor dem (langsamen) WLAN-Umbau starten
                     self.run_once(self.applied_settings(), force_connect=True)
                     last_tick = time.monotonic()
                 elif req.get(K_REQUEST) and req.get(K_REQUEST) != req.get(K_DONE):
@@ -406,6 +414,8 @@ class Service:
                     self.handle_action(req[K_ACTION])
                     last_tick = time.monotonic()
                 elif time.monotonic() - last_tick >= TICK_SECONDS:
+                    if self.games_unit:
+                        self.games_unit.ensure(games)   # z.B. Spieldienst abgestuerzt oder von Hand gestartet
                     self.run_once(self.applied_settings())
                     last_tick = time.monotonic()
             except Exception as e:  # der Waechter darf nie stehen bleiben
@@ -444,7 +454,7 @@ def main() -> None:
         else:
             log.info(msg)
 
-    service = Service(store, Reconciler(nm, log=event))
+    service = Service(store, Reconciler(nm, log=event), games_unit=GamesUnit(log=event))
     service.event(f"Netzwerkdienst gestartet (NetworkManager {'.'.join(map(str, service.reconciler.version))})")
     service.loop()
 

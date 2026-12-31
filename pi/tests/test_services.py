@@ -293,3 +293,127 @@ def test_usb_targets_only_usb_block_devices(monkeypatch, tmp_path):
     monkeypatch.setattr(api_backup.os, "statvfs", lambda p: SimpleNamespace(f_bavail=1000, f_frsize=1000000))
     found = api_backup.usb_targets()
     assert [t["label"] for t in found] == ["MEIN STICK"]
+
+
+# --- Boot-Reihenfolge -----------------------------------------------------------------------------
+def test_games_unit_only_in_games_mode():
+    from network.games_unit import GamesUnit
+    state = {"active": False}
+    calls = []
+    now = [0.0]
+
+    def systemctl(*args):
+        calls.append(args)
+        if args[0] == "is-active":
+            return 0 if state["active"] else 3
+        if args[0] == "start":
+            state["active"] = True
+        if args[0] == "stop":
+            state["active"] = False
+        return 0
+
+    unit = GamesUnit(systemctl, log=lambda m: None, clock=lambda: now[0], stop_delay=15)
+    unit.ensure(False)                                   # Waagen-Modus, Dienst aus: nichts tun
+    assert [c for c in calls if c[0] != "is-active"] == []
+    unit.ensure(True)
+    assert ("start", "--no-block", "wage-pi-games") in calls and state["active"]
+    unit.ensure(True)                                    # laeuft schon: kein zweiter Start
+    assert sum(1 for c in calls if c[0] == "start") == 1
+    unit.ensure(False)                                   # zurueck zur Waage: erst nach 15 s stoppen
+    now[0] = 10
+    unit.poll()
+    assert state["active"]
+    now[0] = 16
+    unit.poll()
+    assert not state["active"] and ("stop", "--no-block", "wage-pi-games") in calls
+    calls.clear()
+    for _ in range(5):
+        unit.poll()                                      # 2-s-Takt fragt systemd nicht
+    assert calls == []
+    unit.ensure(False)
+    unit.ensure(True)                                    # Spiele-Modus wieder an: geplantes Stoppen entfaellt
+    unit.ensure(False)
+    unit.ensure(True)
+    now[0] = 100
+    unit.poll()
+    assert state["active"]
+
+
+def _run_gate(tmp_path, args, uptimes, busy, timeout=15):
+    """boot_gate.sh mit nachgebauter Laufzeit (steigt alle 0,2 s) und CPU-Last (busy: Anteil 0..1)."""
+    import subprocess
+    import threading
+    up, stat = tmp_path / "uptime", tmp_path / "stat"
+    up.write_text(f"{uptimes[0]}.00 1.00\n")
+    total = [0, 0]                                       # busy, idle
+    stat.write_text("cpu  0 0 0 0 0 0 0 0 0 0\n")
+    stop = threading.Event()
+
+    def tick():
+        t = uptimes[0]
+        while not stop.is_set():
+            stop.wait(0.2)
+            t += 1
+            total[0] += int(100 * busy)
+            total[1] += int(100 * (1 - busy))
+            up.write_text(f"{t}.00 1.00\n")
+            stat.write_text(f"cpu  {total[0]} 0 0 {total[1]} 0 0 0 0 0 0\n")
+
+    th = threading.Thread(target=tick, daemon=True)
+    th.start()
+    try:
+        out = subprocess.run(["bash", str(PI_DIR / "scripts" / "boot_gate.sh"), *map(str, args)], capture_output=True,
+                             text=True, timeout=timeout,
+                             env={"PATH": "/usr/bin:/bin", "WAGE_UPTIME_FILE": str(up), "WAGE_STAT_FILE": str(stat)})
+    finally:
+        stop.set()
+        th.join(2)
+    return out.stdout, int(up.read_text().split(".")[0])
+
+
+def test_boot_gate_waits_for_min_and_calm_cpu(tmp_path):
+    out, at = _run_gate(tmp_path, (6, 40, 60), (2,), busy=0.1)
+    assert "CPU" in out and 6 <= at <= 14                # ruhig: kurz nach MIN
+    out, at = _run_gate(tmp_path, (4, 12, 60), (2,), busy=0.95)
+    assert "Höchstwartezeit" in out and at >= 12         # dauernd ausgelastet: spaetestens bei MAX
+
+
+def test_boot_gate_no_wait_after_boot(tmp_path):
+    import time as _t
+    t0 = _t.monotonic()
+    out, _ = _run_gate(tmp_path, (20, 60, 60), (300,), busy=0.95)
+    assert out == "" and _t.monotonic() - t0 < 2         # Dienst-Neustart spaeter: sofort
+
+
+def test_health_boot_times_and_games_note(client, runtime, monkeypatch):
+    from backend import api_health
+    shown = ("Id=wage-pi-games.service\nActiveState=inactive\nSubState=dead\nNRestarts=0\n"
+             "ActiveEnterTimestampMonotonic=0\nWatchdogUSec=0\n\n"
+             "Id=wage-pi-leds.service\nActiveState=active\nSubState=running\nNRestarts=0\n"
+             "ActiveEnterTimestampMonotonic=31500000\nWatchdogUSec=1min 30s\n")
+    analyze = ("Startup finished in 3.512s (kernel) + 1min 2.347s (userspace) = 1min 5.859s\n"
+               "graphical.target reached after 58.102s in userspace.\n")
+
+    def fake_run(cmd, **k):
+        return SimpleNamespace(stdout=analyze if cmd[0] == "systemd-analyze" else shown, stderr="", returncode=0)
+
+    monkeypatch.setattr(api_health.subprocess, "run", fake_run)
+    monkeypatch.setattr(api_health, "_cache", {"at": -1e9, "data": None})
+    monkeypatch.setattr(api_health, "_boot_cache", {})
+    h = client.get("/api/v1/system/health").json()
+    assert h["boot"] == {"total_s": 65.9, "kernel_s": 3.5, "userspace_s": 62.3, "graphical_s": 58.1}
+    games = next(s for s in h["services"] if s["key"] == "games")
+    leds = next(s for s in h["services"] if s["key"] == "leds")
+    assert games["note"] == "startet im Spiele-Modus" and not any("Spiele" in w for w in h["warnings"])
+    assert leds["started_after_s"] == 31.5
+
+
+def test_units_boot_order():
+    """Kein Dienst wartet auf network-online (USB-Stick im Haus-WLAN); LEDs/OLED gestaffelt; Spiele nicht beim Booten."""
+    units = {p.stem: p.read_text() for p in (PI_DIR / "systemd").glob("*.service")}
+    deps = [line for text in units.values() for line in text.splitlines() if line.startswith(("After=", "Wants=", "Requires="))]
+    assert deps and not any("network-online" in line for line in deps)
+    assert "boot_gate.sh 20" in units["wage-pi-leds"] and "boot_gate.sh 10" in units["wage-pi-oled"]
+    assert "\n[Install]" not in units["wage-pi-games"] and "WantedBy=" not in units["wage-pi-games"]
+    for name in ("wage-pi-leds", "wage-pi-oled"):
+        assert "TimeoutStartSec=" in units[name]
