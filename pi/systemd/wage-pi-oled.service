@@ -1,11 +1,13 @@
 [Unit]
 Description=WAGE Pi OLED Service
-After=network-online.target wage-pi-backend.service
-Wants=network-online.target
+After=network.target wage-pi-backend.service
 
 [Service]
 Type=simple
 WorkingDirectory=/home/wage/wage/pi
+# Gestaffelter Start: beim Booten ab 10 s, wenn die CPU zur Ruhe kommt (spaetestens nach 40 s)
+ExecStartPre=/bin/bash /home/wage/wage/pi/scripts/boot_gate.sh 10 40 70
+TimeoutStartSec=90
 ExecStart=/home/wage/wage/pi/.venv/bin/python oled/oled_service.py
 Restart=always
 # Ueberwachung: haengt die Hauptschleife (meldet sich 90 s nicht), startet systemd den Dienst neu

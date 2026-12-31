@@ -219,6 +219,11 @@ function fmtDuration(s) {
   return d ? `${d} T ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
 }
 
+// Startzeit eines Dienstes in Sekunden nach dem Systemstart (spaeter neu gestartet: Uhrzeit-Abstand in min)
+function fmtStart(sec) {
+  return sec < 600 ? `${Math.round(sec)} s` : `${Math.round(sec / 60)} min`;
+}
+
 function healthItem(label, value, tone = '') {
   return `<div class="health-item ${tone}"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
 }
@@ -241,6 +246,7 @@ function renderHealth(h) {
     healthItem('SD-Karte', sd ? `${sd.free_gb} GB frei (${sd.used_pct} % belegt)` : '—', sd && sd.used_pct >= 90 ? 'warnc' : ''),
     healthItem('Datenbank', `${h.db_size_mb} MB`),
     healthItem('Läuft seit', fmtDuration(h.uptime_s)),
+    healthItem('Start dauerte', h.boot ? `${h.boot.total_s} s` + (h.boot.graphical_s ? ` (Desktop nach ${h.boot.graphical_s} s)` : '') : '—'),
     healthItem('Last (1/5/15 min)', h.load ? h.load.join(' / ') : '—'),
   ];
   if (led) {
@@ -254,11 +260,11 @@ function renderHealth(h) {
   byId('health-warnings').innerHTML = w.length ? `<div class="warn">⚠️ ${w.map(esc).join('<br>⚠️ ')}</div>` : '';
   byId('health-services').innerHTML = (h.services || []).map((s) => {
     const ok = s.active === 'active';
-    const cls = ok ? 'svc-ok' : s.active === 'unbekannt' ? 'svc-unknown' : 'svc-bad';
+    const cls = ok ? 'svc-ok' : (s.active === 'unbekannt' || s.note) ? 'svc-unknown' : 'svc-bad';
     const since = s.since && s.since !== 'n/a' ? s.since.replace(/^\w+ /, '').replace(/ [A-Z]+$/, '') : '—';
     return `<tr><td>${esc(s.label)}${s.watchdog ? ' <small title="wird überwacht">👁</small>' : ''}</td>
-      <td class="${cls}">${esc(ok ? 'läuft' : s.active)}${s.sub && !ok ? ` (${esc(s.sub)})` : ''}</td>
-      <td>${esc(since)}</td><td>${esc(s.restarts)}</td></tr>`;
+      <td class="${cls}">${esc(ok ? 'läuft' : s.note ? `aus – ${s.note}` : s.active)}${s.sub && !ok && !s.note ? ` (${esc(s.sub)})` : ''}</td>
+      <td>${esc(ok ? since : '—')}</td><td>${s.started_after_s ? esc(fmtStart(s.started_after_s)) : '—'}</td><td>${esc(s.restarts)}</td></tr>`;
   }).join('');
   byId('health-age').textContent = `Stand ${new Date().toLocaleTimeString('de-DE')}`;
 }

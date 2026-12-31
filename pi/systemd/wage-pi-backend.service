@@ -1,7 +1,8 @@
 [Unit]
 Description=WAGE Pi Backend (FastAPI)
-After=network-online.target
-Wants=network-online.target
+# Nicht auf network-online.target warten: das wartete beim Booten, bis auch der USB-Stick im Haus-WLAN war
+# (bis zu 30-60 s). Das Backend braucht nur das Waage-WLAN, und lauscht ohnehin auf allen Adressen.
+After=network.target
 
 [Service]
 Type=simple

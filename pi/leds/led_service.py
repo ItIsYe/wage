@@ -23,9 +23,10 @@ ANIM_SECONDS_POWERSAVE = 0.12 # Power-Save: Sternenhimmel flimmert im Takt der W
 LIMIT_HOLD_SECONDS = 15.0
 SPIKE_GAME_EFFECTS = ("flash", "boom")
 REINIT_SECONDS = 10.0
-# Wartezeit nach Dienststart, bevor die LEDs eingeschaltet werden: in den ersten Sekunden
-# nach dem Booten braucht der Pi selbst den meisten Strom (Desktop, Kiosk-Browser, WLAN).
-START_DELAY_SECONDS = float(os.getenv("WAGE_PI_LED_START_DELAY", "20"))
+# Wartezeit nach Dienststart, bevor die LEDs eingeschaltet werden. Beim Booten wartet jetzt die Unit selbst
+# (scripts/boot_gate.sh: ab 20 s und wenn die CPU zur Ruhe kommt) - frueher lagen hier fest 20 s, auch bei jedem
+# Neustart des Dienstes (Update, Watchdog), und die LEDs waren dann jedes Mal 20 s dunkel.
+START_DELAY_SECONDS = float(os.getenv("WAGE_PI_LED_START_DELAY", "0"))
 DEFAULT_MAX_CURRENT_MA = 1200
 POWER_INFO_FILE = ramfile.LED_POWER_FILE   # Strombegrenzung und Unterspannung fuer die Gesundheits-Seite
 

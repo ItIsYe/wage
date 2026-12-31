@@ -40,7 +40,7 @@ _warn_cache: dict = {"at": -1e9, "data": []}
 
 def _systemctl_show(units: list[str]) -> dict[str, dict]:
     """Zustand der Units in einem Aufruf (ohne Sonderrechte)."""
-    props = "Id,ActiveState,SubState,ActiveEnterTimestamp,NRestarts,Result,WatchdogUSec"
+    props = "Id,ActiveState,SubState,ActiveEnterTimestamp,ActiveEnterTimestampMonotonic,NRestarts,Result,WatchdogUSec"
     try:
         out = subprocess.run(["systemctl", "show", *units, "-p", props, "--no-pager"],
                              capture_output=True, text=True, timeout=5).stdout
@@ -63,12 +63,53 @@ def _services() -> list[dict]:
             restarts = int(info.get("NRestarts") or 0)
         except ValueError:
             restarts = 0
+        try:   # Mikrosekunden seit dem Systemstart, als der Dienst zuletzt "aktiv" wurde (0 = nie)
+            started_after = round(int(info.get("ActiveEnterTimestampMonotonic") or 0) / 1e6, 1) or None
+        except ValueError:
+            started_after = None
         out.append({"key": key, "unit": unit, "label": label,
                     "active": info.get("ActiveState", "unbekannt"), "sub": info.get("SubState", ""),
                     "since": info.get("ActiveEnterTimestamp", ""), "restarts": restarts,
-                    "result": info.get("Result", ""),
+                    "result": info.get("Result", ""), "started_after_s": started_after,
                     "watchdog": info.get("WatchdogUSec", "0") not in ("0", "infinity", "")})
     return out
+
+
+_boot_cache: dict = {}
+
+
+def boot_times() -> dict | None:
+    """Dauer des Systemstarts laut systemd-analyze (aendert sich bis zum naechsten Start nicht: einmal ermittelt).
+    {"total_s", "kernel_s", "userspace_s", "graphical_s"}; None, solange der Start nicht fertig ist."""
+    if _boot_cache.get("data"):
+        return _boot_cache["data"]
+    try:
+        out = subprocess.run(["systemd-analyze", "time"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    data = parse_boot_times(out)
+    if data:
+        _boot_cache["data"] = data
+    return data
+
+
+def _seconds(text: str) -> float | None:
+    """systemd-Zeitangabe wie "1min 3.5s", "812ms" oder "25.102s" in Sekunden."""
+    total, found = 0.0, False
+    for value, unit in re.findall(r"([\d.]+)(min|ms|s|h)\b", text):
+        found = True
+        total += float(value) * {"h": 3600, "min": 60, "s": 1, "ms": 0.001}[unit]
+    return round(total, 1) if found else None
+
+
+def parse_boot_times(out: str) -> dict | None:
+    m = re.search(r"Startup finished in (.+?)=\s*([^\n]+)", out)
+    if not m:
+        return None
+    parts = {name: _seconds(value) for value, name in re.findall(r"([\d.]+(?:min|ms|s|h)(?: [\d.]+(?:min|ms|s))*) \((\w+)\)", m.group(1))}
+    g = re.search(r"graphical\.target reached after (.+?) in userspace", out)
+    return {"total_s": _seconds(m.group(2)), "kernel_s": parts.get("kernel"), "userspace_s": parts.get("userspace"),
+            "graphical_s": _seconds(g.group(1)) if g else None}
 
 
 def _db_size_mb() -> float:
@@ -91,6 +132,17 @@ def health_warnings() -> list[str]:
     return _warn_cache["data"]
 
 
+def _games_mode() -> bool:
+    from common import mode as mode_mod
+
+    from .database import get_connection
+    conn = get_connection()
+    try:
+        return mode_mod.get_mode(conn) == mode_mod.MODE_GAMES
+    finally:
+        conn.close()
+
+
 @router.get("/health")
 def system_health():
     now = time.monotonic()
@@ -101,8 +153,12 @@ def system_health():
     base = health.warnings(throttle, temp, mem, sd)
     warnings = list(base)
     services = _services()
+    games_mode = _games_mode()
     for s in services:
-        if s["active"] not in ("active", "unbekannt") and s["key"] != "kiosk":
+        if s["key"] == "games" and not games_mode and s["active"] in ("inactive", "deactivating"):
+            s["note"] = "startet im Spiele-Modus"
+            continue
+        if s["active"] not in ("active", "activating", "unbekannt") and s["key"] != "kiosk":
             warnings.append(f"Dienst „{s['label']}“ läuft nicht ({s['active']})")
     led = ramfile.read_json(ramfile.LED_POWER_FILE, max_age=30)
     data = {
@@ -114,6 +170,7 @@ def system_health():
         "uptime_s": health.uptime_s(),
         "load": health.load_avg(),
         "led_power": led,
+        "boot": boot_times(),
         "services": services,
         "warnings": warnings,
     }

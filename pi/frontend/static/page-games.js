@@ -24,7 +24,9 @@ function renderGamesPage(m) {
     } else {
       text = 'Spiele-WLAN wird gestartet …';
     }
-    if (m.games_service_ok === false) text += ' Achtung: Der Spieldienst läuft nicht.';
+    // Der Spieldienst startet erst mit dem Spiele-Modus (ein paar Sekunden); erst danach ist "laeuft nicht" ein Fehler
+    const justStarted = m.since && Date.now() - new Date(m.since).getTime() < 45000;
+    if (m.games_service_ok === false) text += justStarted ? ' Der Spieldienst startet …' : ' Achtung: Der Spieldienst läuft nicht.';
     else if (!IS_KIOSK) text += ' Das Spiel läuft auf dem Pi-Bildschirm.';
   }
   byId('games-net-status').innerHTML = text;

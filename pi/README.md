@@ -24,12 +24,33 @@ Eingabegeräte, Strombegrenzung der LEDs, Live-Bild der LEDs), liegen als kleine
 |---|---|
 | `wage-pi-backend` | FastAPI Backend (gunicorn, 2 Worker) |
 | `wage-pi-network` | Netzwerk: AP für die Waage, WLAN des USB-Sticks (läuft als root) |
-| `wage-pi-games` | Spielleiter für die Minispiele (Port 8001, ein Prozess; im Spiele-WLAN auch Port 80 fürs Anmeldefenster) |
+| `wage-pi-games` | Spielleiter für die Minispiele (Port 8001, ein Prozess; im Spiele-WLAN auch Port 80 fürs Anmeldefenster). Läuft nur im Spiele-Modus: der Netzwerkdienst startet ihn beim Einschalten und stoppt ihn 15 s nach dem Zurückschalten |
 | `wage-pi-leds` | WS2812B LED-Rahmen (läuft als root): Muster je Zustand (25 Bilder/s), Spiel-Lichter, Testlicht, Strombegrenzung (bei Unterspannung automatisch gesenkt) |
 | `wage-pi-oled` | OLED Info-Display (I2C) |
 | `wage-pi-kiosk` | Chromium Kiosk-Browser auf dem Pi-Bildschirm (mit Ton) |
 | `wage-pi-screen-save` | Energiesparmodus (entscheidet auch für LEDs und OLED; Schwarzbild oder aus, Dimmen per DDC/CI, Wecken per Touch) + Auto-Shutdown |
 | `wage-pi-hw-mgmt` | Hardware Power-Management (Boot und nach jedem Update): CPU-Takt, Bluetooth aus, USB-Stromsparen aus (kein USB-Gerät geht in den Ruhezustand; wieder einschaltbar mit `WAGE_USB_AUTOSUSPEND=1`) |
+
+### Startreihenfolge beim Booten
+
+Ziel: schnell einsatzbereit, aber keine gleichzeitigen Last- und Stromspitzen (die LEDs hängen an derselben
+Versorgung wie der Pi).
+
+| Schritt | Dienst | Wann |
+|---|---|---|
+| 1 | `wage-pi-hw-mgmt` | gleich nach dem Grundsystem (Prozessortakt, Bluetooth aus, USB wach) |
+| 2 | NetworkManager (Waage-WLAN `wage-net` verbindet sich selbst), `wage-pi-network` | sofort |
+| 3 | `wage-pi-backend` | sofort nach dem Netzwerk – wartet **nicht** mehr auf `network-online.target` (das wartete, bis auch der USB-Stick im Haus-WLAN war, bis zu 30–60 s) |
+| 4 | `wage-pi-kiosk`, `wage-pi-screen-save` | sobald der Desktop läuft (der Kiosk wartet, bis das Backend antwortet) |
+| 5 | `wage-pi-oled` | gestaffelt: ab 10 s nach dem Start, sobald die CPU-Last unter 70 % fällt, spätestens nach 40 s |
+| 6 | `wage-pi-leds` | gestaffelt: ab 20 s, sobald die CPU-Last unter 60 % fällt, spätestens nach 60 s; dann 2 s Hochdimmen |
+| – | `wage-pi-games` | gar nicht beim Booten, nur im Spiele-Modus |
+| – | Tagessicherung | 3 Minuten nach dem Start des Backends |
+
+Die Staffelung macht `scripts/boot_gate.sh` (als `ExecStartPre` in den Units). Startet ein Dienst später neu (Update,
+Watchdog, „Dienste neu starten“), wartet er nicht – die LEDs sind dann sofort wieder an (früher jedes Mal 20 s dunkel).
+Wie lange der Start gedauert hat und wann jeder Dienst lief, steht unter **Status → Gesundheit des Pi**
+(„Start dauerte“, Spalte „Start nach Boot“).
 
 LEDs, OLED und Bildschirm-Dienst werden von systemd überwacht (`WatchdogSec=90`): meldet sich ihre Hauptschleife
 90 s nicht (z. B. hängender I2C-Bus oder LED-Treiber), startet systemd den Dienst neu. Wie oft das passiert ist, steht

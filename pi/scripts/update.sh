@@ -187,8 +187,11 @@ print('  Migration abgeschlossen')
 log "7/7 Services neu starten..."
 progress "Dienste werden neu gestartet..." 90
 for svc in "${SERVICES[@]}"; do
+    [ "$svc" = "wage-pi-games" ] && continue
     sudo systemctl enable "$svc" 2>/dev/null || true
 done
+# Der Spieldienst startet nicht mehr beim Booten, sondern nur im Spiele-Modus (Netzwerkdienst)
+sudo systemctl disable wage-pi-games 2>/dev/null || true
 # Nur Dienste neu starten, deren Code (oder Unit, oder die Python-Pakete) sich geaendert hat - vorher startete jedes
 # Update alle neu: LEDs ~20 s dunkel, OLED leer, Bildschirm-Dienst mit neuer Schonzeit, laufende Spiele beendet.
 # Ein Dienst, der nicht laeuft, wird immer gestartet.
@@ -223,6 +226,13 @@ RESTART_BACKEND=0
 for svc in "${SERVICES[@]}"; do
     if [ "$svc" = "wage-pi-backend" ]; then
         needs_restart "$svc" && RESTART_BACKEND=1
+        continue
+    fi
+    # Spieldienst: laeuft nur im Spiele-Modus - nur neu starten, wenn er gerade laeuft
+    if [ "$svc" = "wage-pi-games" ]; then
+        if systemctl is-active --quiet "$svc" && needs_restart "$svc"; then
+            sudo systemctl restart "$svc" 2>/dev/null && log "  Restarted: $svc" || log "  Warnung: $svc konnte nicht gestartet werden"
+        fi
         continue
     fi
     # (Kiosk und hw-mgmt ausgenommen: den Kiosk beendet man absichtlich, um den Pi-Desktop zu sehen)

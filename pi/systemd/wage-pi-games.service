@@ -1,7 +1,6 @@
 [Unit]
 Description=WAGE Pi Spiele (Spielleiter fuer Minispiele, Port 8001)
-After=network-online.target wage-pi-backend.service
-Wants=network-online.target
+After=network.target wage-pi-backend.service
 
 [Service]
 Type=simple
@@ -17,5 +16,6 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 # Die Waage geht vor: Spiele bekommen weniger CPU, wenn es eng wird
 Nice=5
 
-[Install]
-WantedBy=multi-user.target
+# Kein [Install]: startet nicht beim Booten. Der Netzwerkdienst startet ihn beim Einschalten des Spiele-Modus
+# und stoppt ihn danach wieder (network/service.py, GamesUnit) - spart beim Booten und im Waagen-Modus
+# Rechenzeit und Speicher.

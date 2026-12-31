@@ -25,7 +25,8 @@ pip install -r "$ROOT/requirements.txt"
 mkdir -p "$ROOT/data" "$ROOT/logs"
 
 bash "$ROOT/scripts/create_services.sh"
-sudo systemctl enable wage-pi-backend wage-pi-network wage-pi-games wage-pi-oled wage-pi-leds wage-pi-kiosk wage-pi-screen-save wage-pi-hw-mgmt
+# wage-pi-games nicht: startet nur im Spiele-Modus (der Netzwerkdienst startet und stoppt ihn)
+sudo systemctl enable wage-pi-backend wage-pi-network wage-pi-oled wage-pi-leds wage-pi-kiosk wage-pi-screen-save wage-pi-hw-mgmt
 
 # Netzwerk (AP fuer die Waage, WLAN-Liste fuer den USB-Stick): Dienst wage-pi-network
 sudo systemctl start wage-pi-network || true
@@ -34,7 +35,7 @@ sudo systemctl start wage-pi-network || true
 bash "$ROOT/scripts/install_cron.sh"
 
 echo "Installation abgeschlossen"
-echo "Start: sudo systemctl start wage-pi-backend wage-pi-network wage-pi-games wage-pi-oled wage-pi-leds"
+echo "Start: sudo systemctl start wage-pi-backend wage-pi-network wage-pi-oled wage-pi-leds"
 echo "Web:  http://<pi-ip>:8000"
 
 # sudo-Rechte für Update, Dienste, Netzwerk und Herunterfahren (geprüft mit visudo,
