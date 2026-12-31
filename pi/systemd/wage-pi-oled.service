@@ -8,6 +8,9 @@ Type=simple
 WorkingDirectory=/home/wage/wage/pi
 ExecStart=/home/wage/wage/pi/.venv/bin/python oled/oled_service.py
 Restart=always
+# Ueberwachung: haengt die Hauptschleife (meldet sich 90 s nicht), startet systemd den Dienst neu
+WatchdogSec=90
+NotifyAccess=main
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
 

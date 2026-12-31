@@ -6,6 +6,8 @@ Vergleich mit aware-Zeiten, den die Dienste still als "kein Power-Save" werteten
 """
 from __future__ import annotations
 
+import os
+import socket
 import subprocess
 import time
 from datetime import datetime, UTC
@@ -153,3 +155,49 @@ def system_stop_kind() -> str | None:
     except (OSError, subprocess.SubprocessError):
         state = ""
     return "poweroff" if state == "stopping" else None
+
+
+def sd_notify(message: str) -> bool:
+    """Nachricht an systemd (NOTIFY_SOCKET), z.B. "WATCHDOG=1". Ohne systemd (Tests, Entwicklung): nichts."""
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return False
+    if addr.startswith("@"):
+        addr = "\0" + addr[1:]          # abstrakter Socket
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.connect(addr)
+            s.sendall(message.encode())
+        return True
+    except OSError:
+        return False
+
+
+class Watchdog:
+    """systemd-Watchdog (WatchdogSec= in der Unit). Die Hauptschleife ruft ping() in jedem Durchlauf; gemeldet wird
+    hoechstens alle WatchdogSec/3. Bleibt die Schleife haengen (I2C-Bus, LED-Treiber, gesperrte Datenbank), startet
+    systemd den Dienst neu - vorher lief er weiter, tat aber nichts mehr (Restart=always greift nur bei Absturz)."""
+
+    def __init__(self, environ: dict | None = None, clock=time.monotonic):
+        env = os.environ if environ is None else environ
+        try:
+            usec = int(env.get("WATCHDOG_USEC") or 0)
+        except ValueError:
+            usec = 0
+        pid = env.get("WATCHDOG_PID")
+        mine = not pid or pid == str(os.getpid())
+        self.interval = usec / 1e6 / 3 if usec > 0 and mine else 0.0
+        self.clock = clock
+        self._last = -1e18
+
+    @property
+    def enabled(self) -> bool:
+        return self.interval > 0
+
+    def ping(self) -> None:
+        if not self.enabled:
+            return
+        now = self.clock()
+        if now - self._last >= self.interval:
+            self._last = now
+            sd_notify("WATCHDOG=1")

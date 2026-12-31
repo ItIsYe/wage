@@ -13,6 +13,9 @@ Environment=DISPLAY=:0
 Environment=XAUTHORITY=/home/wage/.Xauthority
 ExecStart=/home/wage/wage/pi/.venv/bin/python3 /home/wage/wage/pi/screen/screen_save.py
 Restart=always
+# Ueberwachung: haengt die Hauptschleife (meldet sich 90 s nicht), startet systemd den Dienst neu
+WatchdogSec=90
+NotifyAccess=main
 RestartSec=5
 
 [Install]
