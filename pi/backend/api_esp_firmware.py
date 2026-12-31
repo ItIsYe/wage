@@ -13,6 +13,8 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
+from common.state import write_values
+
 from .config import PI_ROOT
 from .database import db_cursor
 
@@ -129,14 +131,8 @@ def _write_meta(manifest: dict, sha256: str) -> None:
 def _record_check(manifest: dict) -> None:
     now = datetime.now(UTC).isoformat()
     with db_cursor() as (_, cur):
-        cur.execute(
-            "INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)",
-            ("esp_firmware_last_check_at", now),
-        )
-        cur.execute(
-            "INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)",
-            ("esp_firmware_latest_version", str(manifest.get("version", ""))),
-        )
+        write_values(cur, {"esp_firmware_last_check_at": now,
+                           "esp_firmware_latest_version": str(manifest.get("version", ""))})
 
 
 @router.get("/manifest")
@@ -262,8 +258,7 @@ def _mark_ota_active(seconds: int) -> None:
     until = datetime.fromtimestamp(time.time() + seconds, UTC).isoformat()
     try:
         with db_cursor() as (_, cur):
-            cur.execute("INSERT INTO app_state(key, value) VALUES('esp_ota_active_until', ?) "
-                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (until,))
+            write_values(cur, {"esp_ota_active_until": until})
     except Exception:
         pass
 

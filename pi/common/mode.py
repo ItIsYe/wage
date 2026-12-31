@@ -13,6 +13,8 @@ import secrets
 import sqlite3
 from datetime import datetime, UTC
 
+from common.state import read_keys, write_values
+
 MODE_SCALE, MODE_GAMES = "scale", "games"
 MODES = (MODE_SCALE, MODE_GAMES)
 K_MODE, K_MODE_BOOT, K_MODE_SINCE = "pi_mode", "pi_mode_boot", "pi_mode_since"
@@ -49,15 +51,11 @@ def effective_mode(values: dict) -> str:
 
 
 def _read(conn: sqlite3.Connection, keys=KEYS) -> dict[str, str]:
-    marks = ",".join("?" for _ in keys)
-    rows = conn.execute(f"SELECT key, value FROM app_state WHERE key IN ({marks})", tuple(keys)).fetchall()
-    return {r[0]: r[1] for r in rows}
+    return read_keys(conn, keys)
 
 
 def _write(conn: sqlite3.Connection, values: dict[str, str]) -> None:
-    conn.executemany(
-        "INSERT INTO app_state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        list(values.items()))
+    write_values(conn, values)
 
 
 def get_mode(conn: sqlite3.Connection) -> str:

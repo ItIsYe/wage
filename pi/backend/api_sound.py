@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from common import sound as sound_mod
+from common.state import read_keys, write_values
 
 from .database import db_cursor, utc_now_iso
 
@@ -21,17 +22,13 @@ class SoundConfig(BaseModel):
 
 def _put(values: dict[str, str]) -> None:
     with db_cursor() as (_, cur):
-        for key, value in values.items():
-            cur.execute("INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                        (key, value))
+        write_values(cur, values)
 
 
 @router.get("")
 def get_sound():
-    keys = sound_mod.KEYS
-    with db_cursor() as (_, cur):
-        rows = cur.execute(f"SELECT key, value FROM app_state WHERE key IN ({','.join('?' * len(keys))})", keys).fetchall()
-    return sound_mod.settings({r["key"]: r["value"] for r in rows})
+    with db_cursor() as (conn, _):
+        return sound_mod.settings(read_keys(conn, sound_mod.KEYS))
 
 
 @router.post("")

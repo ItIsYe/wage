@@ -14,6 +14,8 @@ import asyncio
 import sqlite3
 import time
 
+from common.state import write_values
+
 from .database import get_connection, utc_now_iso
 
 MIN_WRITE_INTERVAL_SECONDS = 30.0
@@ -28,6 +30,8 @@ _IGNORED_PREFIXES = (
     "/api/v1/esp-firmware/",     # Cron und Waage
     "/api/v1/system/update/status",
     "/esp-proxy/ota/status",     # Polling der OTA-Seite
+    "/api/v1/screen/",           # Kiosk-Meldungen (wake/activity) speichern die Bedienung selbst
+    "/api/v1/system/health",     # Gesundheits-Seite fragt regelmaessig nach
 )
 _DEVICE_EXACT = ("/api/v1/runs",)  # POST /api/v1/runs = Lauf der Waage
 
@@ -47,11 +51,7 @@ def _write_activity() -> None:
     try:
         conn = get_connection()
         try:
-            conn.execute(
-                "INSERT INTO app_state(key,value) VALUES('last_activity_at',?) "
-                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (utc_now_iso(),),
-            )
+            write_values(conn, {"last_activity_at": utc_now_iso()})
             conn.commit()
         finally:
             conn.close()
