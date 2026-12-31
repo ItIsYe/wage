@@ -187,7 +187,7 @@ pi/
 | GET | `/api/v1/system/health` | Gesundheit: Temperatur, Unterspannung/Drosselung, Speicher, SD-Karte, Datenbank, LED-Strom, Zustand und Neustarts der Dienste, Hinweise |
 | GET | `/api/v1/system/logs` | Protokoll eines Dienstes (`service=leds…`, `lines`, `errors_only`) aus dem Journal bzw. `update.log`/`network.log` |
 | GET | `/api/v1/system/backup` | Sicherungen (SD-Karte, USB-Stick), letzte automatische Sicherung |
-| GET | `/api/v1/system/backup/download` | aktuellen Stand als Datei herunterladen; `GET …/backup/file/{name}` = gespeicherte Sicherung |
+| GET | `/api/v1/system/backup/download` | aktuellen Stand als Datei herunterladen (`?with_secrets=1`: mit WLAN-Passwörtern); `GET …/backup/file/{name}` = gespeicherte Sicherung |
 | POST | `/api/v1/system/backup/usb` | auf den USB-Stick sichern; `POST …/backup/local` = auf die SD-Karte |
 | POST | `/api/v1/system/backup/restore` | Sicherung einspielen (Datei als Body; vorher wird der jetzige Stand gesichert) |
 | GET | `/api/v1/system/update/status` | Stand des Pi-Updates; `POST …/update/check` = prüfen |
@@ -236,6 +236,20 @@ Einen Modus ohne AP gibt es nicht mehr: die Waage erreicht den Pi (und ihre Upda
 - **Verbindung testen** probiert Zugangsdaten auf dem Stick aus, ohne zu speichern (bis ca. 45 s, der Stick ist so lange
   getrennt; danach wird die vorige Verbindung wiederhergestellt). Meldet IP und ob Internet erreichbar ist
 - Passwörter: alle Tastaturzeichen außer Umlauten und ß (WPA2-Standard), auch `#`, `!`, `+`, `;`
+
+### Wo die WLAN-Passwörter stehen
+- Passwörter von Waage-WLAN und Haus-WLANs stehen **nicht in der Datenbank**, sondern in `pi/data/secrets.json`
+  (nur für den Benutzer `wage` lesbar, 0600; daneben `secrets.json.bak` mit dem vorigen Stand). In der Datenbank steht
+  nur, dass eins gesetzt ist. So sind sie in keiner Sicherung (Herunterladen, USB-Stick, Kopien vor Updates).
+- Gespeichert und angewendet sind getrennt (`settings` / `applied`): ein neues Passwort gilt erst nach **Jetzt anwenden**.
+- Beim ersten Start nach dem Update verschiebt der Pi vorhandene Passwörter aus der Datenbank dorthin und bereinigt
+  die Datenbankdatei (VACUUM). Das passiert auch beim Wiederherstellen einer älteren Sicherung (deren Passwörter gelten).
+- Fehlt `secrets.json` (und die `.bak`), holt der Netzwerkdienst die Passwörter aus den installierten
+  NetworkManager-Profilen zurück; den AP baut er nie mit leerem Passwort um.
+- **Verbindung testen** gibt das Passwort über eine Datei im Arbeitsspeicher (`/dev/shm`, 0600) an den Netzwerkdienst,
+  der sie nach dem Lesen löscht.
+- Das Passwort des **Spiele-WLANs** bleibt in der Datenbank (es ist ohnehin öffentlich: QR-Code auf OLED und Bildschirm).
+- Nicht auf eine ältere Version zurückwechseln: die liest die Passwörter nur aus der Datenbank (dort sind sie leer).
 
 ### Fremde WLAN-Profile
 WLAN-Profile, die nicht vom Dienst stammen (z. B. `preconfigured` vom Raspberry Pi Imager), verbinden
@@ -514,6 +528,10 @@ Sicherungen (**Status → Sicherung der Daten**):
   (`pi/data/backups/`, max. 10) und – falls ein USB-Stick steckt – zusätzlich dorthin (Ordner `wage-backups`, max. 30),
 - vor jedem Update und vor jedem Wiederherstellen,
 - von Hand: **Herunterladen** (Handy/Laptop), **Auf USB-Stick sichern**, **Jetzt auf SD-Karte sichern**,
+- WLAN-Passwörter sind in keiner dieser Sicherungen. **mit Passwörtern (für neue SD-Karte)** lädt eine Datei, in der
+  sie zusätzlich stehen (nur in dieser heruntergeladenen Datei, `app_state backup_secrets`); beim Wiederherstellen
+  kommen sie zurück nach `secrets.json`. Eine Sicherung ohne Passwörter behält beim Wiederherstellen die
+  bisherigen dieses Pi; auf einer neuen SD-Karte müssen sie dann neu eingegeben werden,
 - **Wiederherstellen** aus einer heruntergeladenen Datei ersetzt alle Läufe, Personen und Einstellungen
   (die Datei wird vorher geprüft, der jetzige Stand gesichert).
 

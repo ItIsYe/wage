@@ -189,6 +189,15 @@ class Reconciler:
         old_text = _read(path)
         old_channel = channel_of(old_text)
         current = old_channel if old_channel in (1, 6, 11) else None
+        if not s.ap_password:
+            # Passwort fehlt (secrets.json verloren, kein Profil zum Wiederherstellen): den AP nicht mit leerem
+            # Passwort neu aufsetzen - ein laufender AP bleibt so, wie er ist
+            error = "Passwort des Waage-WLANs fehlt - bitte in den Netzwerk-Einstellungen neu eingeben"
+            self._log_once("no-ap-password", error)
+            return self._ap_clients({"adapter": ap_ad.name, "ssid": s.ap_ssid, "channel": current,
+                                     "channel_mode": s.ap_channel, "dhcp": "", "active": self._ap_active(),
+                                     "pending": None, "error": error, "bind": ""}, ctx)
+        self._logged.discard("no-ap-password")
 
         def build(ch: int) -> Profile:
             return ap_profile(s, ap_ad, ch, dhcp if use_prop else None, bind_by_name)

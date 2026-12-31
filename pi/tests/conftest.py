@@ -22,6 +22,8 @@ def client():
 
     for suffix in ("", "-wal", "-shm"):
         Path(str(DB_PATH) + suffix).unlink(missing_ok=True)
+    for name in ("secrets.json", "secrets.json.bak"):           # WLAN-Passwoerter gehoeren zur Datenbank
+        (DB_PATH.parent / name).unlink(missing_ok=True)
     with TestClient(app) as c:
         yield c
 

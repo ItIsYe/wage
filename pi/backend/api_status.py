@@ -14,7 +14,7 @@ from .config import OFFLINE_THRESHOLD_SECONDS
 from .database import db_cursor
 from .api_health import health_warnings
 from .api_mode import SCREEN_KEYS, games_service_ok, screen_blank
-from .api_network_config import _load as load_network_settings
+from .api_network_config import load_public as load_network_settings
 
 router = APIRouter(prefix="/api/v1/status", tags=["status"])
 

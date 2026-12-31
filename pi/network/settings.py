@@ -2,6 +2,10 @@
 
 Gemeinsam genutzt vom Backend (Weboberflaeche) und vom Netzwerkdienst, damit es nur eine Stelle
 gibt, die festlegt, was gueltig ist. Nur Standardbibliothek: der Dienst laeuft mit dem System-Python.
+
+Passwoerter (Waage-WLAN, Haus-WLANs) stehen NICHT in der Datenbank, sondern in secrets.json daneben
+(common/secretstore.py): die Datenbank landet in jeder Sicherung. load()/save() und applied_json()/
+applied_from_json() setzen beides zusammen. Passwoerter aus aelteren Versionen verschiebt move_secrets_out().
 """
 from __future__ import annotations
 
@@ -9,9 +13,11 @@ import ipaddress
 import json
 import secrets
 import sqlite3
+from pathlib import Path
 from dataclasses import asdict, dataclass, field
 
-from common.state import read_keys, write_values
+from common import secretstore
+from common.state import read_keys, read_value, write_values
 
 MODES = ("ap", "ap_client")
 MODE_LABELS = {
@@ -28,6 +34,8 @@ K_MODE, K_AP_SSID, K_AP_PASSWORD, K_AP_IP = "network_mode", "ap_ssid", "ap_passw
 K_AP_CHANNEL, K_AP_PMF, K_WIFI = "ap_channel", "ap_pmf", "wifi_networks"
 K_WIFI_SELECTED = "wifi_selected"   # ID des WLANs, mit dem sich der Stick verbindet ("" = keins)
 K_VERSION = "network_settings_version"
+K_APPLIED = "network_applied"       # zuletzt angewendete Einstellungen (Netzwerkdienst), ohne Passwoerter
+K_VACUUM = "secrets_vacuum_pending"  # "1": alte Passwoerter wurden geleert, die Datenbankdatei muss noch bereinigt werden
 LEGACY_KEYS = ("client_ssid", "client_password", "ap_dhcp_start", "ap_dhcp_end", "ap_band")
 
 DEFAULTS = {
@@ -85,8 +93,14 @@ class NetworkSettings:
     wifi_selected: str = ""
 
     # --- Umwandlung -------------------------------------------------------------------------
-    def to_dict(self) -> dict:
-        return asdict(self)
+    def to_dict(self, include_secrets: bool = True) -> dict:
+        """Alle Werte; include_secrets=False: Passwoerter leer (zum Speichern in der Datenbank)."""
+        d = asdict(self)
+        if not include_secrets:
+            d["ap_password"] = ""
+            for n in d["wifi_networks"]:
+                n["password"] = ""
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> NetworkSettings:
@@ -120,16 +134,33 @@ class NetworkSettings:
         )
 
     def to_state(self) -> dict[str, str]:
+        """Werte fuer app_state - ohne Passwoerter (die stehen in secrets.json, siehe secrets())."""
+        d = self.to_dict(include_secrets=False)
         return {
             K_MODE: self.mode,
             K_AP_SSID: self.ap_ssid,
-            K_AP_PASSWORD: self.ap_password,
+            K_AP_PASSWORD: "",
             K_AP_IP: self.ap_ip,
             K_AP_CHANNEL: self.ap_channel,
             K_AP_PMF: self.ap_pmf,
-            K_WIFI: json.dumps([asdict(n) for n in self.wifi_networks], ensure_ascii=False),
+            K_WIFI: json.dumps(d["wifi_networks"], ensure_ascii=False),
             K_WIFI_SELECTED: self.wifi_selected,
         }
+
+    def secrets(self) -> dict:
+        """Passwoerter fuer secrets.json: {"ap_password", "wifi": {WLAN-ID: Passwort}}."""
+        return {"ap_password": self.ap_password,
+                "wifi": {n.id: n.password for n in self.wifi_networks if n.password}}
+
+    def apply_secrets(self, data: dict) -> None:
+        """Passwoerter aus secrets.json eintragen. Fehlt dort etwas, bleibt der bisherige Wert (z.B. aus einer
+        Datenbank, deren Passwoerter noch nicht verschoben sind)."""
+        if data.get("ap_password"):
+            self.ap_password = str(data["ap_password"])
+        wifi = data.get("wifi") if isinstance(data.get("wifi"), dict) else {}
+        for n in self.wifi_networks:
+            if wifi.get(n.id):
+                n.password = str(wifi[n.id])
 
     # --- Abgeleitete Werte ------------------------------------------------------------------
     @property
@@ -241,13 +272,131 @@ def write_state(conn: sqlite3.Connection, values: dict[str, str]) -> None:
     write_values(conn, values)
 
 
-def load(conn: sqlite3.Connection) -> NetworkSettings:
-    return NetworkSettings.from_state(read_state(conn, DEFAULTS.keys()))
+def load(conn: sqlite3.Connection, with_secrets: bool = True) -> NetworkSettings:
+    """Gespeicherte Einstellungen; with_secrets=False: ohne Passwoerter (z.B. fuer die Statusanzeige)."""
+    s = NetworkSettings.from_state(read_state(conn, DEFAULTS.keys()))
+    if with_secrets:
+        s.apply_secrets(secretstore.section(secretstore.path_for_conn(conn), "settings"))
+    return s
+
+
+def _put_secrets(conn: sqlite3.Connection, section: str, s: NetworkSettings) -> None:
+    def change(data: dict) -> dict:
+        data[section] = s.secrets()
+        return data
+    try:
+        secretstore.update(secretstore.path_for_conn(conn), change)
+    except OSError as e:
+        raise SettingsError(f"Passwörter konnten nicht gespeichert werden ({e}).")
 
 
 def save(conn: sqlite3.Connection, s: NetworkSettings) -> None:
+    """Pruefen und speichern: erst die Passwoerter (secrets.json), dann der Rest (Datenbank). Scheitert das
+    Schreiben der Passwoerter, bleibt die Datenbank unveraendert."""
     validate(s)
+    _put_secrets(conn, "settings", s)
     write_state(conn, s.to_state())
+
+
+def applied_json(conn: sqlite3.Connection, s: NetworkSettings) -> str:
+    """Angewendete Einstellungen speichern: Passwoerter in secrets.json (Abschnitt "applied"), Rueckgabe: der
+    Wert fuer app_state network_applied (ohne Passwoerter)."""
+    _put_secrets(conn, "applied", s)
+    return json.dumps(s.to_dict(include_secrets=False), ensure_ascii=False)
+
+
+def applied_from_json(conn: sqlite3.Connection, raw: str | None) -> NetworkSettings | None:
+    """Gegenstueck zu applied_json(); None, wenn nichts (Lesbares) gespeichert ist."""
+    if not raw:
+        return None
+    try:
+        s = NetworkSettings.from_dict(json.loads(raw))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    s.apply_secrets(secretstore.section(secretstore.path_for_conn(conn), "applied"))
+    return s
+
+
+def _db_secrets(d: dict) -> dict:
+    """Passwoerter, die (noch) in Datenbank-Werten stehen: {"ap_password", "wifi": {...}} (leere weggelassen)."""
+    wifi = {}
+    nets = d.get("wifi_networks")
+    for n in nets if isinstance(nets, list) else []:
+        if isinstance(n, dict) and n.get("password") and n.get("id"):
+            wifi[str(n["id"])] = str(n["password"])
+    return {"ap_password": str(d.get("ap_password") or ""), "wifi": wifi}
+
+
+def move_secrets_out(conn: sqlite3.Connection) -> bool:
+    """Passwoerter, die noch in der Datenbank stehen, nach secrets.json verschieben und in der Datenbank leeren.
+    Idempotent; True, wenn etwas verschoben wurde.
+
+    Die Datenbank-Werte gelten: diese Version schreibt nie Passwoerter in die Datenbank - steht dort eins, ist es
+    neuer als secrets.json (erster Start nach dem Update, wiederhergestellte aeltere Sicherung, zwischendurch
+    aeltere Version gelaufen). Die Datenbankdatei enthaelt die alten Werte danach noch in freien Bereichen;
+    vacuum_if_pending() raeumt sie weg."""
+    state = read_state(conn, (K_AP_PASSWORD, K_WIFI, K_APPLIED))
+    try:
+        nets = json.loads(state.get(K_WIFI) or "[]")
+    except ValueError:
+        nets = None
+    if not isinstance(nets, list):
+        nets = None                     # unlesbar: nicht anfassen
+    found = {"settings": _db_secrets({"ap_password": state.get(K_AP_PASSWORD), "wifi_networks": nets or []})}
+    try:
+        applied = json.loads(state.get(K_APPLIED) or "null")
+    except ValueError:
+        applied = None
+    if isinstance(applied, dict):
+        found["applied"] = _db_secrets(applied)
+    else:
+        applied = None
+    if not any(v["ap_password"] or v["wifi"] for v in found.values()):
+        return False
+    try:
+        secretstore.update(secretstore.path_for_conn(conn),           # erst sicher wegschreiben, dann leeren
+                           lambda data: secretstore.merged(data, found, prefer_incoming=True))
+    except OSError:
+        return False                    # nicht schreibbar: Passwoerter bleiben vorerst in der Datenbank (wie bisher)
+    clean = {K_VACUUM: "1"}
+    if found["settings"]["ap_password"]:
+        clean[K_AP_PASSWORD] = ""
+    if found["settings"]["wifi"]:
+        clean[K_WIFI] = json.dumps([{**n, "password": ""} if isinstance(n, dict) else n for n in nets],
+                                   ensure_ascii=False)
+    if applied is not None and (found["applied"]["ap_password"] or found["applied"]["wifi"]):
+        applied["ap_password"] = ""
+        for n in applied["wifi_networks"] if isinstance(applied.get("wifi_networks"), list) else []:
+            if isinstance(n, dict):
+                n["password"] = ""
+        clean[K_APPLIED] = json.dumps(applied, ensure_ascii=False)
+    write_state(conn, clean)
+    return True
+
+
+def vacuum_if_pending(db_path) -> bool:
+    """Nach move_secrets_out(): Datenbankdatei neu schreiben (VACUUM) und das WAL leeren, damit die alten
+    Passwoerter auch aus freien Bereichen der Datei verschwinden. Einmalig (mehrere Backend-Worker und der
+    Netzwerkdienst starten gleichzeitig: Sperre, Merker danach neu lesen). Scheitert es (Datenbank belegt), beim
+    naechsten Start erneut. True, wenn bereinigt wurde."""
+    if not Path(db_path).exists():
+        return False
+    try:
+        with secretstore.locked(secretstore.path_for_db(db_path)):
+            conn = sqlite3.connect(db_path, timeout=10)
+            try:
+                if read_value(conn, K_VACUUM) != "1":
+                    return False
+                conn.execute("VACUUM")
+                write_values(conn, {K_VACUUM: ""})
+                conn.commit()
+                conn.execute("PRAGMA busy_timeout=3000")
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                return True
+            finally:
+                conn.close()
+    except (OSError, sqlite3.Error):
+        return False
 
 
 def migrate(conn: sqlite3.Connection) -> bool:
@@ -266,7 +415,7 @@ def migrate(conn: sqlite3.Connection) -> bool:
     except ValueError:
         version = 1
     if version >= int(SETTINGS_VERSION):
-        return False
+        return move_secrets_out(conn)
     updates: dict[str, str] = {}
     for k, v in DEFAULTS.items():
         if k not in state:
@@ -292,4 +441,5 @@ def migrate(conn: sqlite3.Connection) -> bool:
         updates[K_WIFI_SELECTED] = str(nets[0].get("id", ""))
     updates[K_VERSION] = SETTINGS_VERSION
     write_state(conn, updates)
+    move_secrets_out(conn)
     return True

@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from common.state import read_keys, write_values
 from leds import effects as led_effects
-from network.settings import migrate as migrate_network_settings
+from network.settings import migrate as migrate_network_settings, vacuum_if_pending
 
 from .config_defaults import DEFAULTS
+from .config import DB_PATH
 from .database import db_cursor
 
 
@@ -17,6 +18,8 @@ def ensure_config_defaults() -> dict[str, str]:
         existing = read_keys(conn, DEFAULTS.keys())
         missing = {key: default for key, default in DEFAULTS.items() if key not in existing}
         write_values(conn, missing)          # fehlende Vorgaben ergaenzen, vorhandene Werte bleiben
+    # Nach dem Verschieben der WLAN-Passwoerter (secrets.json) die alten Werte auch aus der Datei tilgen
+    vacuum_if_pending(DB_PATH)
     return {**DEFAULTS, **existing}
 
 
