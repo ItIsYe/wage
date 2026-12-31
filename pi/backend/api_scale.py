@@ -1,7 +1,7 @@
 """Steuerung der Waage vom Pi aus: Neustart."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 import httpx
 from fastapi import APIRouter
@@ -30,7 +30,7 @@ def _scale_state() -> dict:
         "last_seen_at": dev["last_seen_at"] if dev else None,
         "boot_id": dev["last_boot_id"] if dev else None,
         "network_pending": bool(req) and req != app.get("network_apply_done"),
-        "ota_active": ota_until is not None and ota_until > datetime.now(timezone.utc),
+        "ota_active": ota_until is not None and ota_until > datetime.now(UTC),
     }
 
 

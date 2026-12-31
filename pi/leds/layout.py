@@ -359,7 +359,6 @@ class Layout:
         self.a = list(self.u)
         self.depth, self.nx, self.ny = [0.5] * n, [0.0] * n, [0.0] * n
         self.seg, self.k, self.f = [-1] * n, [0] * n, [0.0] * n
-        self.segment_specs = model_segments(self.model_name)
         for si, entry in enumerate(self.config["segments"]):
             if entry["from"] is None:
                 continue
@@ -385,7 +384,6 @@ class Layout:
                 self.nx[i], self.ny[i] = x / half_w, y / half_h
                 self.seg[i], self.k[i] = si, k
                 self.f[i] = k / (count - 1) if count > 1 else 0.0
-        self.ring_count = len(rings)
         self.sizes = [n]               # Kette als ein Stueck (fuer Aufrufer, die Streifengroessen erwarten)
         self.free = n - sum(self.mapped)
 

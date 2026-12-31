@@ -3,7 +3,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from hashlib import sha256
 from pathlib import Path
 
@@ -49,7 +49,7 @@ def test_run_gets_person_active_at_measurement_time(client):
     # Lauf wurde vor 1 h gemessen, als noch "Unbekannt" aktiv war -> nicht Anna
     with db() as c:
         c.execute("UPDATE person_activations SET activated_at=? WHERE person_id=?",
-                  ((datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat(), anna))
+                  ((datetime.now(UTC) - timedelta(minutes=30)).isoformat(), anna))
     r = client.post("/api/v1/runs", json=run_payload(age_ms=3_600_000)).json()
     assert r["active_person_id"] == 1
     r2 = client.post("/api/v1/runs", json=run_payload(2, age_ms=1000)).json()
@@ -58,7 +58,7 @@ def test_run_gets_person_active_at_measurement_time(client):
 
 def test_deleted_person_history_goes_to_unknown(client):
     a = client.post("/api/v1/persons", json={"name": "A", "activate": True}).json()["person_id"]
-    t_a = datetime.now(timezone.utc)
+    t_a = datetime.now(UTC)
     b = client.post("/api/v1/persons", json={"name": "B", "activate": True}).json()["person_id"]
     with db() as c:  # A ab vor 20 min, B ab vor 10 min
         c.execute("UPDATE person_activations SET activated_at=? WHERE person_id=?", ((t_a - timedelta(minutes=20)).isoformat(), a))
@@ -269,7 +269,7 @@ def test_ota_download_marks_guard(client, tmp_path, monkeypatch):
     assert client.get("/api/v1/esp-firmware/latest.bin").status_code == 200
     with db() as c:
         until = c.execute("SELECT value FROM app_state WHERE key='esp_ota_active_until'").fetchone()[0]
-    assert datetime.fromisoformat(until) > datetime.now(timezone.utc)
+    assert datetime.fromisoformat(until) > datetime.now(UTC)
 
 
 def _fake_release(fw, monkeypatch, manifest_sha, fw_bytes, version):
@@ -319,7 +319,7 @@ def test_update_state_cli(client):
 
 def test_seconds_since_latest():
     from common.runtime import seconds_since_latest
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     age = seconds_since_latest((now - timedelta(minutes=30)).isoformat(), (now - timedelta(minutes=2)).isoformat(), None, "kaputt")
     assert 100 < age < 140
     assert seconds_since_latest(None, "") is None
@@ -602,7 +602,7 @@ def test_kiosk_screen_blank_state(client):
     from datetime import timedelta
     from backend.api_mode import screen_blank
     from backend.database import db_cursor
-    ago = lambda s: (datetime.now(timezone.utc) - timedelta(seconds=s)).isoformat()
+    ago = lambda s: (datetime.now(UTC) - timedelta(seconds=s)).isoformat()
     assert screen_blank({"screen_blank_since": ago(60), "last_activity_at": ago(200)}) is True
     assert screen_blank({"screen_blank_since": ago(60), "last_activity_at": ago(5)}) is False      # beruehrt
     assert screen_blank({"screen_blank_since": ago(60), "last_run_received_at": ago(5)}) is False  # Lauf
@@ -662,7 +662,7 @@ def test_screen_decide_debug_mode_keeps_screen_on_and_pi_running():
     up = ss.STARTUP_GRACE_SECONDS + 1
 
     def cfg(idle_min, **kw):
-        ts = (datetime.now(timezone.utc) - timedelta(minutes=idle_min)).isoformat()
+        ts = (datetime.now(UTC) - timedelta(minutes=idle_min)).isoformat()
         return {"last_activity_at": ts, "power_save_after_minutes": "1", "auto_shutdown_after_minutes": "10", **kw}
 
     assert ss.decide(cfg(2), up) == (True, False)                       # Bildschirm aus, noch kein Shutdown

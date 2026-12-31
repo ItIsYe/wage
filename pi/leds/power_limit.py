@@ -66,9 +66,6 @@ class LimitedStrip:
     def numPixels(self) -> int:
         return self._n
 
-    def getPixelColor(self, i: int) -> int:
-        return self._colors[i] if 0 <= i < self._n else 0
-
     def setPixelColor(self, i: int, color: int) -> None:
         if not 0 <= i < self._n:
             return

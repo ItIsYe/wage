@@ -2,7 +2,7 @@ import csv
 import io
 import sqlite3
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
@@ -53,7 +53,7 @@ def _set_state(cur, key: str, value: str) -> None:
 
 
 def _insert_run(cur, run: RunIn):
-    received = datetime.now(timezone.utc)
+    received = datetime.now(UTC)
     received_at = received.isoformat()
     measured_at = _measured_at(received, run.age_ms).isoformat()
     person_id, person_name = _person_at(cur, measured_at)
@@ -156,8 +156,8 @@ def create_manual_run(payload: ManualRunIn):
     if payload.received_at is not None:
         stamp = payload.received_at
         if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=timezone.utc)
-        received_at = stamp.astimezone(timezone.utc).isoformat()
+            stamp = stamp.replace(tzinfo=UTC)
+        received_at = stamp.astimezone(UTC).isoformat()
     else:
         received_at = utc_now_iso()
 
@@ -244,7 +244,7 @@ def export_runs_csv():
     for row in rows:
         writer.writerow([_csv_safe(v) for v in row])
 
-    filename = f"wage_runs_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.csv"
+    filename = f"wage_runs_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.csv"
     return Response(
         content="﻿" + output.getvalue(),
         media_type="text/csv; charset=utf-8",

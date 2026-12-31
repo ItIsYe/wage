@@ -12,7 +12,7 @@ import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Callable
+from collections.abc import Callable
 
 IP_FREEBIND = getattr(socket, "IP_FREEBIND", 15)
 RETRY_SECONDS = 30.0

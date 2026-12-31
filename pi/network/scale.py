@@ -17,7 +17,7 @@ TIMEOUT = 8
 
 def checksum(ssid: str, password: str) -> str:
     """Wie die Firmware: SHA-256 ueber "SSID\\nPasswort" als Hex."""
-    return hashlib.sha256(f"{ssid}\n{password}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{ssid}\n{password}".encode()).hexdigest()
 
 
 @dataclass

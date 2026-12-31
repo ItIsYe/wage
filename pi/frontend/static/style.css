@@ -410,9 +410,6 @@ pre { white-space: pre-wrap; word-wrap: break-word; background: var(--bg-card2);
 .seg-top .form-group { flex: 0 1 220px; }
 .find-row { display: flex; gap: 8px; }
 .find-row input { width: 100px; }
-.seg-table tr.seg-ring td { background: var(--bg-card2); color: var(--text-muted); font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; padding: 6px 10px; cursor: default; }
-.range-cell { display: flex; align-items: center; gap: 6px; }
-.range-cell input { width: 84px; }
 .seg-table td small.seg-count { margin-left: 0; margin-top: 2px; }
 .seg-errors { margin-top: 8px; color: var(--err); font-size: 0.85rem; font-weight: 600; }
 .seg-errors[hidden] { display: none; }

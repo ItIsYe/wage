@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import time
+from functools import partial
 from pathlib import Path
 
 # Der Dienst wird als "python <ordner>/<dienst>.py" gestartet; sys.path[0] ist dann der Unterordner,
@@ -8,6 +9,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.runtime import ServiceStop, get_pi_ip, install_stop_handler, seconds_since, seconds_since_latest, system_stop_kind  # noqa: E402
+from datetime import UTC
 
 DB = Path(__file__).resolve().parents[1] / "data" / "wage_pi.sqlite3"
 OLED_ADDRESS = int(os.getenv("WAGE_PI_OLED_ADDRESS", "0x3c"), 16)
@@ -57,6 +59,20 @@ def _is_power_save() -> bool:
     except Exception:
         return False
 
+def _games_qr(qrcode, cache: dict, size: tuple, text: str):
+    """QR-Code fuer den Spiele-Modus (gecacht, hoechstens 8). None ohne qrcode-Paket oder auf zu kleinem Display."""
+    if qrcode is None or min(size) < 64 or not text:
+        return None
+    if text not in cache:
+        if len(cache) > 8:
+            cache.clear()
+        q = qrcode.QRCode(border=1, box_size=2)
+        q.add_data(text)
+        q.make(fit=True)
+        cache[text] = q.make_image(fill_color="black", back_color="white").convert("1")
+    return cache[text]
+
+
 try:
     from backend.config import OFFLINE_THRESHOLD_SECONDS
 except Exception:
@@ -65,14 +81,14 @@ except Exception:
 
 def _local_midnight_utc_iso() -> str:
     """Beginn des heutigen Tages (Ortszeit des Pi) als UTC-ISO, passend zu den gespeicherten Zeiten."""
-    from datetime import datetime, timezone
+    from datetime import datetime
     from zoneinfo import ZoneInfo
     try:
         tz = ZoneInfo(os.getenv("WAGE_PI_TIMEZONE", "Europe/Berlin"))  # wie die Statistik
     except Exception:
-        tz = timezone.utc
+        tz = UTC
     local_midnight = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
-    return local_midnight.astimezone(timezone.utc).isoformat()
+    return local_midnight.astimezone(UTC).isoformat()
 
 
 _last_status = None
@@ -212,19 +228,8 @@ if __name__ == "__main__":
                 join = _games_join(_get_hw_config())
                 if join is not None:
                     # Spiele-Modus: Raumcode, WLAN und QR-Codes statt Waagen-Status
-                    def make_qr(text: str):
-                        if qrcode is None or min(dev.size) < 64 or not text:
-                            return None
-                        if text not in games_qr:
-                            if len(games_qr) > 8:
-                                games_qr.clear()
-                            q = qrcode.QRCode(border=1, box_size=2)
-                            q.add_data(text)
-                            q.make(fit=True)
-                            games_qr[text] = q.make_image(fill_color="black", back_color="white").convert("1")
-                        return games_qr[text]
-
                     from games_screen import render as render_games
+                    make_qr = partial(_games_qr, qrcode, games_qr, dev.size)
                     dev.display(render_games(Image, ImageDraw, ImageFont, dev.size, join, now, make_qr))
                     set_status(f"games:{driver}")
                     time.sleep(1)

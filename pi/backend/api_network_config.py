@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import secrets
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -207,7 +207,7 @@ def get_client_password_secret(request: Request):
 
 
 def _new_request_id(suffix: str = "") -> str:
-    return f"{datetime.now(timezone.utc).isoformat()}-{secrets.token_hex(3)}{suffix}"
+    return f"{datetime.now(UTC).isoformat()}-{secrets.token_hex(3)}{suffix}"
 
 
 def _public_wifi(n: net.WifiNetwork) -> dict:

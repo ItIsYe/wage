@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import secrets
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 MODE_SCALE, MODE_GAMES = "scale", "games"
 MODES = (MODE_SCALE, MODE_GAMES)
@@ -67,7 +67,7 @@ def get_mode(conn: sqlite3.Connection) -> str:
 def set_mode(conn: sqlite3.Connection, mode: str) -> None:
     if mode not in MODES:
         raise ValueError(f"Unbekannte Betriebsart: {mode}")
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     values = {K_MODE: mode, K_MODE_BOOT: current_boot_id() if mode == MODE_GAMES else "", K_MODE_SINCE: now}
     if mode == MODE_GAMES:
         values["last_activity_at"] = now  # Umschalten ist Bedienung: Inaktivitaets-Zeit beginnt neu

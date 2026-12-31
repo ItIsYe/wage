@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import random
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 from . import teams as teams_mod
 from .engine import Game, ranking
@@ -124,7 +124,7 @@ class ScaleStore:
             seen = datetime.fromisoformat(row["s"]) if row and row["s"] else None
         except ValueError:
             return False
-        return seen is not None and datetime.now(timezone.utc) - seen < timedelta(seconds=OFFLINE_SECONDS)
+        return seen is not None and datetime.now(UTC) - seen < timedelta(seconds=OFFLINE_SECONDS)
 
 
 def fmt_time(ms: int | None) -> str:

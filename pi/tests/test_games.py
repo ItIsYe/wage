@@ -6,6 +6,7 @@ import pytest
 
 from common import mode as mode_mod
 from games.rooms import MAX_PLAYERS, JoinError, Room
+from datetime import UTC
 
 
 # --- Raumlogik --------------------------------------------------------------------------------
@@ -79,14 +80,14 @@ def test_mode_api_and_guards(client, monkeypatch):
 
 def test_screen_stays_on_in_games_mode(monkeypatch):
     import importlib
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     ss = importlib.import_module("screen.screen_save")
     monkeypatch.setattr(mode_mod, "current_boot_id", lambda: "b1")
-    old = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
+    old = (datetime.now(UTC) - timedelta(minutes=30)).isoformat()
     cfg = {"power_save_after_minutes": "1", "auto_shutdown_after_minutes": "10", "last_activity_at": old,
            "pi_mode": "games", "pi_mode_boot": "b1"}
     assert ss.decide(cfg, 10_000) == (False, True)     # Bildschirm an; nach langer Ruhe trotzdem aus
-    cfg["last_activity_at"] = datetime.now(timezone.utc).isoformat()
+    cfg["last_activity_at"] = datetime.now(UTC).isoformat()
     assert ss.decide(cfg, 10_000) == (False, False)
 
 
@@ -789,10 +790,10 @@ def test_led_game_frames():
     assert max(st.frame(fl, [n], 102.0)[0]) < 255
     assert st.frame({**fl, "key": "reveal:2"}, [n], 103.0)[0] == (255, 255, 255)
     # Zustand aus app_state: nur im Spiele-Modus, alte Runde zaehlt nicht
-    from datetime import datetime, timezone
+    from datetime import datetime
     boot = mode_mod.current_boot_id()
     now = time.time()
-    since = datetime.fromtimestamp(now - 30, timezone.utc).isoformat()
+    since = datetime.fromtimestamp(now - 30, UTC).isoformat()
     vals = {"pi_mode": "games", "pi_mode_boot": boot, "pi_mode_since": since,
             "games_light": json.dumps({"effect": "party", "at": now - 5})}
     assert current_light({**vals, "pi_mode": "scale"}, now) is None
@@ -821,9 +822,9 @@ def test_oled_games_screen():
     assert seen == [join["wifi_qr"], join["url"]]
     assert gs.render(Image, ImageDraw, ImageFont, (128, 64), {}, 0, make_qr).getbbox() is not None
     # Daten aus app_state
-    from datetime import datetime, timezone
+    from datetime import datetime
     boot = mode_mod.current_boot_id()
-    since = datetime.fromtimestamp(time.time() - 30, timezone.utc).isoformat()
+    since = datetime.fromtimestamp(time.time() - 30, UTC).isoformat()
     vals = {"pi_mode": "games", "pi_mode_boot": boot, "pi_mode_since": since,
             "games_join": json.dumps({**join, "at": time.time() - 3})}
     assert gs.current_join(vals)["code"] == "ABCD"
@@ -884,9 +885,9 @@ def test_mode_api_shows_join_and_qr(games, client):
 
 
 def test_published_join_ignores_old_round():
-    from datetime import datetime, timezone
+    from datetime import datetime
     boot = mode_mod.current_boot_id()
-    since = datetime.now(timezone.utc).isoformat()
+    since = datetime.now(UTC).isoformat()
     base = {"pi_mode": "games", "pi_mode_boot": boot, "pi_mode_since": since}
     assert mode_mod.published_join(base) == {}
     assert mode_mod.published_join({**base, "games_join": json.dumps({"code": "ABCD", "at": time.time()})})["code"] == "ABCD"

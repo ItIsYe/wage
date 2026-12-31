@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter
@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/v1/stats", tags=["stats"])
 try:
     LOCAL_TZ = ZoneInfo(os.getenv("WAGE_PI_TIMEZONE", "Europe/Berlin"))
 except ZoneInfoNotFoundError:  # keine Zeitzonen-Daten installiert
-    LOCAL_TZ = timezone.utc
+    LOCAL_TZ = UTC
 
 # Zeitpunkt der Messung; ältere Läufe ohne measured_at: Eingangszeit
 MEASURED = "COALESCE(measured_at, received_at)"
@@ -30,13 +30,13 @@ def _since_iso(period: str) -> str | None:
         start = now - timedelta(days=30)
     else:
         return None
-    return start.astimezone(timezone.utc).isoformat()
+    return start.astimezone(UTC).isoformat()
 
 
 def _local_day(iso: str) -> str:
     parsed = datetime.fromisoformat(iso)
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
     return parsed.astimezone(LOCAL_TZ).date().isoformat()
 
 
@@ -65,7 +65,7 @@ def get_stats(period: str = "all"):
         # Tagesverlauf: heute und die 6 Tage davor, nach lokalem Datum
         first_day = (datetime.now(LOCAL_TZ) - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
         stamps = cur.execute(
-            f"SELECT {MEASURED} FROM runs WHERE {MEASURED} >= ?", (first_day.astimezone(timezone.utc).isoformat(),)
+            f"SELECT {MEASURED} FROM runs WHERE {MEASURED} >= ?", (first_day.astimezone(UTC).isoformat(),)
         ).fetchall()
 
     per_day: dict[str, int] = {}

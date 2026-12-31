@@ -1088,8 +1088,8 @@ function setOtaStatus(msg, percent) {
 // === Pi Hardware Konfiguration ===
 
 async function loadHardwareConfig() {
-  // Nur auf der Konfig-Seite (Abschnitt "Pi Hardware"). Streifengrößen und LED-Helligkeit gehören zur
-  // LED-Seite (/config/leds); hier stehen nur OLED-Drehung und Energiesparmodus.
+  // Nur auf der Konfig-Seite (Abschnitt "Pi Hardware"): OLED, Energiesparmodus, Bildschirm. Der LED-Rahmen hat
+  // eine eigene Seite (/config/leds).
   if (!document.getElementById('pi-oled-rotation')) return;
   try {
     const d = await api('/api/v1/config/hardware');

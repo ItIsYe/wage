@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from .config import DB_PATH
 
 
 def write_state(entries: dict[str, str]) -> str:
     """Schreibt die Einträge in app_state und setzt last_update_at. Gibt den Zeitstempel zurück."""
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     values = {**entries, "last_update_at": now}
     conn = sqlite3.connect(DB_PATH, timeout=15)
     try:

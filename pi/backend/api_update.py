@@ -173,7 +173,7 @@ def _local_blob_hash(path: str) -> str:
     if not file_path.exists() or not file_path.is_file():
         return ""
     data = file_path.read_bytes()
-    header = f"blob {len(data)}\0".encode("utf-8")
+    header = f"blob {len(data)}\0".encode()
     return hashlib.sha1(header + data).hexdigest()
 
 
@@ -275,14 +275,13 @@ def update_status():
                 ui_state="updating",
                 ui_message=state.get("last_update_ui_message") or "Pi-Update wird durchgeführt...",
             )
-        else:
-            # Job läuft nicht mehr aber State ist noch "updating" -> Neustart hat ihn abgebrochen
-            _persist_update_state(
-                "unterbrochen durch Neustart", "", "", [], [], sorted(PROTECTED_RUNTIME_FILES),
-                ui_state="error", ui_message="Update wurde durch Neustart unterbrochen. Bitte erneut prüfen.",
-                progress_step="Unterbrochen", progress_percent=0
-            )
-            state = _read_state(["last_update_status", "last_update_at", "last_update_ui_state", "last_update_ui_message", "last_update_progress_step", "last_update_progress_percent"])
+        # Job läuft nicht mehr aber State ist noch "updating" -> Neustart hat ihn abgebrochen
+        _persist_update_state(
+            "unterbrochen durch Neustart", "", "", [], [], sorted(PROTECTED_RUNTIME_FILES),
+            ui_state="error", ui_message="Update wurde durch Neustart unterbrochen. Bitte erneut prüfen.",
+            progress_step="Unterbrochen", progress_percent=0
+        )
+        state = _read_state(["last_update_status", "last_update_at", "last_update_ui_state", "last_update_ui_message", "last_update_progress_step", "last_update_progress_percent"])
 
     if not _has_internet():
         return _response_payload(mode, state, "", "", [], [], sorted(PROTECTED_RUNTIME_FILES), ui_state="blocked", ui_message="Kein Internet verfügbar. Bitte LAN-Kabel einstecken oder den USB-WLAN-Stick mit einem WLAN mit Internet verbinden.")

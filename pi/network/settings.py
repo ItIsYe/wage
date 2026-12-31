@@ -60,7 +60,7 @@ class WifiNetwork:
         return secrets.token_hex(4)
 
     @classmethod
-    def from_dict(cls, d: dict) -> "WifiNetwork":
+    def from_dict(cls, d: dict) -> WifiNetwork:
         return cls(
             id=str(d.get("id") or cls.new_id()),
             ssid=str(d.get("ssid", "")),
@@ -87,7 +87,7 @@ class NetworkSettings:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, d: dict) -> "NetworkSettings":
+    def from_dict(cls, d: dict) -> NetworkSettings:
         return cls(
             mode=str(d.get("mode", "ap")),
             ap_ssid=str(d.get("ap_ssid", "wage-net")),
@@ -100,7 +100,7 @@ class NetworkSettings:
         )
 
     @classmethod
-    def from_state(cls, state: dict[str, str]) -> "NetworkSettings":
+    def from_state(cls, state: dict[str, str]) -> NetworkSettings:
         merged = {**DEFAULTS, **{k: v for k, v in state.items() if v is not None}}
         try:
             nets = json.loads(merged.get(K_WIFI) or "[]")
