@@ -7,6 +7,8 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 
+from common.state import read_keys
+
 from .database import db_cursor
 
 router = APIRouter(prefix="/esp-proxy", tags=["esp-proxy"])
@@ -72,9 +74,8 @@ async def proxy_to_esp_post(path: str, request: Request):
 
 def _network_apply_pending() -> bool:
     try:
-        with db_cursor() as (_, cur):
-            rows = {r["key"]: r["value"] for r in cur.execute(
-                "SELECT key, value FROM app_state WHERE key IN ('network_apply_request', 'network_apply_done')")}
+        with db_cursor() as (conn, _):
+            rows = read_keys(conn, ("network_apply_request", "network_apply_done"))
     except Exception:
         return False
     return bool(rows.get("network_apply_request")) and rows.get("network_apply_request") != rows.get("network_apply_done")

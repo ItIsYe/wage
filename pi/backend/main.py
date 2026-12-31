@@ -31,11 +31,11 @@ from .web_perf import WebPerfMiddleware
 from .api_esp_proxy import router as esp_proxy_router
 from .api_scale import router as scale_router
 from .api_mode import router as mode_router
-from common.state import write_values
+from common.state import read_int, write_values
 
 from .config import APP_VERSION, PI_ROOT
 from .config_migration import ensure_config_defaults
-from .database import get_connection, init_db, db_cursor
+from .database import connection, init_db, db_cursor
 from .schemas import DebugModeIn
 
 
@@ -71,16 +71,12 @@ def favicon():
 
 @app.get("/api/v1/health")
 def health():
-    db_ok = True
-    conn = None
     try:
-        conn = get_connection()
-        conn.execute("SELECT 1")
+        with connection() as conn:
+            conn.execute("SELECT 1")
+        db_ok = True
     except sqlite3.Error:
         db_ok = False
-    finally:
-        if conn:
-            conn.close()
     return {
         "ok": True,
         "service": "wage-pi",
@@ -234,8 +230,7 @@ def restart_all_services():
 @app.get("/api/v1/system/debug-mode")
 def get_debug_mode():
     with db_cursor() as (_, cur):
-        row = cur.execute("SELECT value FROM app_state WHERE key='debug_mode'").fetchone()
-    return {"debug_mode": int(row["value"]) if row else 0}
+        return {"debug_mode": read_int(cur, "debug_mode", 0)}
 
 
 @app.post("/api/v1/system/debug-mode")

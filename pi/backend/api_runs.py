@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, UTC
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-from common.state import write_values
+from common.state import read_int, write_values
 
 from .database import db_cursor, utc_now_iso
 from .schemas import HeartbeatIn, ManualRunIn, RunBatchIn, RunIn, RunUpdate
@@ -19,11 +19,7 @@ MAX_RUN_AGE = timedelta(days=7)
 
 
 def _current_active_person(cur):
-    row = cur.execute("SELECT value FROM app_state WHERE key='active_person_id'").fetchone()
-    try:
-        pid = int(row[0]) if row else 1
-    except (TypeError, ValueError):
-        pid = 1
+    pid = read_int(cur, "active_person_id", 1)
     person = cur.execute("SELECT id, name FROM persons WHERE id=?", (pid,)).fetchone()
     return (1, "Unbekannt") if not person else (person["id"], person["name"])
 
