@@ -36,6 +36,7 @@ from common.state import read_int, write_values
 
 from .config import APP_VERSION, PI_ROOT
 from .config_migration import ensure_config_defaults
+from . import update_state
 from .database import connection, init_db, db_cursor
 from .schemas import DebugModeIn
 
@@ -44,6 +45,7 @@ from .schemas import DebugModeIn
 async def lifespan(app: FastAPI):
     init_db()
     ensure_config_defaults()
+    update_state.finish_pending()     # Update hat das Backend neu gestartet: Ergebnis erst jetzt melden
     backup_task = asyncio.create_task(auto_backup_loop())   # Tagessicherung (lokal + USB-Stick)
     try:
         yield

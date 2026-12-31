@@ -12,6 +12,7 @@ from .rooms import Room
 
 POLL_SECONDS = 0.5          # so oft nach neuen Laeufen schauen
 OFFLINE_SECONDS = 90
+MEASURE_TOLERANCE_S = 0.5  # Lauf zaehlt, wenn er nach Beginn des Spielzugs gemessen wurde (Messzeit auf ~0,1 s genau)
 
 
 class ScaleStore:
@@ -51,10 +52,16 @@ class ScaleStore:
             row = conn.execute("SELECT MAX(id) AS m FROM runs").fetchone()
             return int(row["m"] or 0)
 
-    def new_run(self, after_id: int, person_id: int) -> dict | None:
+    def new_run(self, after_id: int, person_id: int, since: str | None = None) -> dict | None:
+        """Erster neuer gueltiger Lauf der Person. since (ISO-Zeit, Beginn des Spielzugs): nur Laeufe, die danach
+        gemessen wurden - ein nachgereichter aelterer Lauf (Warteschlange der Waage, von Hand nachgetragen) zaehlt nicht."""
+        sql = "SELECT id, time_ms FROM runs WHERE id > ? AND person_id = ? AND status = 'ok'"
+        params: list = [after_id, person_id]
+        if since:
+            sql += " AND julianday(measured_at) >= julianday(?) - ?"
+            params += [since, MEASURE_TOLERANCE_S / 86400.0]
         with self._conn() as conn:
-            row = conn.execute("SELECT id, time_ms FROM runs WHERE id > ? AND person_id = ? AND status = 'ok' "
-                               "ORDER BY id LIMIT 1", (after_id, person_id)).fetchone()
+            row = conn.execute(sql + " ORDER BY id LIMIT 1", params).fetchone()
             if not row:
                 return None
             best = conn.execute("SELECT MIN(time_ms) AS b FROM runs WHERE person_id = ? AND status = 'ok' AND id < ?",
@@ -138,7 +145,9 @@ class ScaleGame(Game):
     def send_to_scale(self, player_id: str, now: float) -> None:
         person = self.room.players[player_id].person_id
         self.store.activate(person)
-        self.waiting = {"player": player_id, "person": person, "after": self.store.last_run_id(), "since": now}
+        # since: Spieluhr (Anzeige "wartet seit"), since_at: Uhrzeit fuer die Auswahl des Laufs (nach Beginn gemessen)
+        self.waiting = {"player": player_id, "person": person, "after": self.store.last_run_id(), "since": now,
+                        "since_at": datetime.now(UTC).isoformat()}
         self.next_poll = now
 
     def poll_run(self, now: float) -> dict | None:
@@ -146,7 +155,7 @@ class ScaleGame(Game):
             return None
         self.next_poll = now + POLL_SECONDS
         self.online = self.store.scale_online()
-        return self.store.new_run(self.waiting["after"], self.waiting["person"])
+        return self.store.new_run(self.waiting["after"], self.waiting["person"], since=self.waiting.get("since_at"))
 
     def finish(self) -> None:
         """Vorher aktive Person wieder einstellen (Spielende)."""

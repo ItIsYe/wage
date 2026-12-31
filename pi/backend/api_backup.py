@@ -48,11 +48,13 @@ KEEP_LOCAL = 10            # wie update.sh
 KEEP_USB = 30
 AUTO_EVERY_HOURS = 20      # "einmal am Tag", auch wenn der Pi zu wechselnden Zeiten laeuft
 AUTO_CHECK_SECONDS = 6 * 3600
+AUTO_RETRY_SECONDS = 3600  # nach einem Fehler: in etwa einer Stunde erneut versuchen (nicht erst nach 20 h)
 AUTO_FIRST_DELAY_SECONDS = 180  # erst wenn nach dem Booten alles laeuft (keine zusaetzliche Last beim Start)
 MAX_RESTORE_BYTES = 500 * 1024 * 1024
 NAME_RE = re.compile(r"^wage_pi_[A-Za-z0-9_]+\.sqlite3$")
 REQUIRED_TABLES = {"runs", "persons", "app_state"}
-K_AUTO_AT, K_AUTO_RESULT = "backup_auto_at", "backup_auto_result"
+K_AUTO_AT, K_AUTO_RESULT = "backup_auto_at", "backup_auto_result"   # letzter Versuch und sein Ergebnis
+K_AUTO_OK_AT = "backup_auto_ok_at"                                         # letzte erfolgreiche Sicherung
 K_BACKUP_SECRETS = "backup_secrets"     # nur in "mit Passwoertern" heruntergeladenen Dateien
 
 
@@ -153,8 +155,7 @@ def auto_backup(force: bool = False) -> str | None:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return None
-        age = seconds_since(_state((K_AUTO_AT,)).get(K_AUTO_AT))
-        if not force and age is not None and 0 <= age < AUTO_EVERY_HOURS * 3600:
+        if not force and not _auto_due():
             return None
         name = f"wage_pi_auto_{_stamp()}.sqlite3"
         parts = []
@@ -170,30 +171,50 @@ def auto_backup(force: bool = False) -> str | None:
             result = f"gesichert ({', '.join(parts)})"
         except (OSError, sqlite3.Error) as exc:
             result = f"Fehler: {exc}" + (f" (gesichert: {', '.join(parts)})" if parts else "")
-        _put_state({K_AUTO_AT: utc_now_iso(), K_AUTO_RESULT: result})
+        now = utc_now_iso()
+        values = {K_AUTO_AT: now, K_AUTO_RESULT: result}
+        if not result.startswith("Fehler"):
+            values[K_AUTO_OK_AT] = now                 # nur eine gelungene Sicherung zaehlt fuer "heute schon gesichert"
+        _put_state(values)
         return result
 
 
+def _auto_due() -> bool:
+    """Faellig, wenn seit der letzten GELUNGENEN Sicherung 20 h vergangen sind. Nach einem Fehler wird nach etwa
+    einer Stunde erneut versucht (vorher zaehlte auch ein Fehlversuch als "heute gesichert")."""
+    st = _state((K_AUTO_AT, K_AUTO_RESULT, K_AUTO_OK_AT))
+    ok_at = st.get(K_AUTO_OK_AT) or (st.get(K_AUTO_AT) if st.get(K_AUTO_RESULT, "").startswith("gesichert") else "")
+    ok_age = seconds_since(ok_at)
+    if ok_age is not None and 0 <= ok_age < AUTO_EVERY_HOURS * 3600:
+        return False
+    try_age = seconds_since(st.get(K_AUTO_AT))
+    return not (try_age is not None and 0 <= try_age < AUTO_RETRY_SECONDS)
+
+
 async def auto_backup_loop() -> None:
-    """Hintergrundaufgabe des Backends: kurz nach dem Start, danach alle 6 h pruefen, ob die Tagessicherung faellig ist."""
+    """Hintergrundaufgabe des Backends: kurz nach dem Start, danach alle 6 h pruefen, ob die Tagessicherung faellig ist
+    (nach einem Fehler schon nach etwa einer Stunde)."""
     await asyncio.sleep(AUTO_FIRST_DELAY_SECONDS)
     while True:
+        failed = False
         try:
             await asyncio.to_thread(auto_backup)
+            failed = _state((K_AUTO_RESULT,)).get(K_AUTO_RESULT, "").startswith("Fehler")
         except Exception as exc:          # die Sicherung darf das Backend nie stoeren
             print(f"backup: {exc}", flush=True)
-        await asyncio.sleep(AUTO_CHECK_SECONDS)
+        await asyncio.sleep(AUTO_RETRY_SECONDS if failed else AUTO_CHECK_SECONDS)
 
 
 @router.get("")
 def backup_overview():
-    state = _state((K_AUTO_AT, K_AUTO_RESULT))
+    state = _state((K_AUTO_AT, K_AUTO_RESULT, K_AUTO_OK_AT))
     usb = usb_targets()
     return {
         "local": _list(BACKUP_DIR),
         "usb": [{**t, "backups": _list(Path(t["path"]) / USB_FOLDER)[:5]} for t in usb],
         "auto_at": state.get(K_AUTO_AT, ""),
         "auto_result": state.get(K_AUTO_RESULT, ""),
+        "auto_ok_at": state.get(K_AUTO_OK_AT, ""),
     }
 
 

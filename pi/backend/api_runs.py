@@ -50,23 +50,43 @@ def _set_state(cur, key: str, value: str) -> None:
     write_values(cur, {key: value})
 
 
+UNKNOWN_TIME_NOTE = "Messzeit unbekannt (Waage war neu gestartet) – Person bitte prüfen"
+
+
+def _from_earlier_boot(cur, run: RunIn) -> bool:
+    """Lauf aus einem frueheren Start der Waage (nach einem Neustart aus ihrem Speicher nachgereicht)? Dann kennt die
+    Waage sein Alter nicht mehr. Aktueller Start laut letztem Heartbeat; ohne Heartbeat-Wert: nicht erkennbar."""
+    if run.boot_id is None:
+        return False
+    row = cur.execute("SELECT hb_boot_id FROM devices WHERE device_id=?", (run.device_id,)).fetchone()
+    return bool(row) and row["hb_boot_id"] is not None and str(row["hb_boot_id"]) != str(run.boot_id)
+
+
 def _insert_run(cur, run: RunIn):
     received = datetime.now(UTC)
     received_at = received.isoformat()
     measured_at = _measured_at(received, run.age_ms).isoformat()
-    person_id, person_name = _person_at(cur, measured_at)
+    note = ""
+    if run.age_ms is None and _from_earlier_boot(cur, run):
+        # Messzeit unbekannt: nicht der gerade aktiven Person zuschreiben (sie kann laengst gewechselt haben),
+        # sondern "Unbekannt" (Person 1) - in der Laeufe-Liste zum Nachtragen markiert
+        unknown = cur.execute("SELECT id, name FROM persons WHERE id=1").fetchone()
+        person_id, person_name = (unknown["id"], unknown["name"]) if unknown else (None, None)
+        note = UNKNOWN_TIME_NOTE
+    else:
+        person_id, person_name = _person_at(cur, measured_at)
     duplicate = False
     try:
         cur.execute(
             """INSERT INTO runs (device_id, boot_id, run_number, event_id, time_ms, start_weight_g,
             min_weight_g, start_drop_threshold_g, stop_rise_threshold_g,
             status, firmware_version, queue_depth, received_at, measured_at, person_id, person_name, note)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')""",
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 run.device_id, run.boot_id, run.run_number, run.event_id, run.time_ms, run.start_weight_g,
                 run.min_weight_g, run.start_drop_threshold_g, run.stop_rise_threshold_g,
                 run.status, run.firmware_version, run.queue_depth, received_at, measured_at,
-                person_id, person_name,
+                person_id, person_name, note,
             ),
         )
         run_id = cur.lastrowid
@@ -121,15 +141,17 @@ def receive_heartbeat(payload: HeartbeatIn, request: Request):
     client_ip = request.client.host if request.client else None
     with db_cursor() as (_, cur):
         cur.execute(
-            """INSERT INTO devices (device_id, firmware_version, last_seen_at, last_boot_id, last_queue_depth, last_ip)
-            VALUES (?, ?, ?, ?, ?, ?)
+            """INSERT INTO devices (device_id, firmware_version, last_seen_at, last_boot_id, last_queue_depth, last_ip, hb_boot_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(device_id) DO UPDATE SET
                 firmware_version=excluded.firmware_version,
                 last_seen_at=excluded.last_seen_at,
                 last_boot_id=COALESCE(excluded.last_boot_id, devices.last_boot_id),
+                hb_boot_id=COALESCE(excluded.hb_boot_id, devices.hb_boot_id),
                 last_queue_depth=excluded.last_queue_depth,
                 last_ip=excluded.last_ip""",
-            (payload.device_id, payload.firmware_version, utc_now_iso(), payload.boot_id, payload.queue_depth, client_ip),
+            (payload.device_id, payload.firmware_version, utc_now_iso(), payload.boot_id, payload.queue_depth, client_ip,
+             payload.boot_id),
         )
         if payload.wifi_switch is not None:
             # Fuer den Netzwerkdienst: kann die Waage in ein geaendertes Waage-WLAN mitziehen, und hat sie es getan?

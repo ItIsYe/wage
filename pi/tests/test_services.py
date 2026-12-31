@@ -2,9 +2,11 @@
 (Gesundheit, Protokolle, Sicherung)."""
 import importlib
 import json
+import os
 import socket
 import sqlite3
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -691,3 +693,96 @@ def test_games_wifi_blocked_from_web_ui(client):
     assert api.status_code == 403 and api.json()["detail"].startswith("Im Spiele-WLAN")
     assert proxy.status_code == 403
     assert home.status_code == 200 and scale.status_code == 200
+
+
+# --- Punkte aus der Codepruefung (Pi) ----------------------------------------------------------------
+def test_backup_retry_after_failure(client, tmp_path, monkeypatch):
+    """Fehlgeschlagene Tagessicherung: nicht 20 h warten, sondern nach etwa einer Stunde erneut versuchen."""
+    from backend import api_backup
+    monkeypatch.setattr(api_backup, "BACKUP_DIR", tmp_path / "backups")
+    monkeypatch.setattr(api_backup, "usb_targets", lambda: [])
+    real = api_backup.snapshot
+
+    def boom(_):
+        raise OSError("Ziel nicht verfuegbar")
+    monkeypatch.setattr(api_backup, "snapshot", boom)
+    assert api_backup.auto_backup().startswith("Fehler")
+    monkeypatch.setattr(api_backup, "snapshot", real)
+    assert api_backup.auto_backup() is None                       # gerade erst versucht
+    ago = (datetime.now(UTC) - timedelta(seconds=api_backup.AUTO_RETRY_SECONDS + 5)).isoformat()
+    api_backup._put_state({api_backup.K_AUTO_AT: ago})            # eine Stunde spaeter
+    assert api_backup.auto_backup().startswith("gesichert")       # neuer Versuch klappt
+    assert api_backup.auto_backup() is None                       # jetzt: heute gesichert
+    ov = client.get("/api/v1/system/backup").json()
+    assert ov["auto_ok_at"] and ov["auto_result"].startswith("gesichert")
+    # alter Stand ohne backup_auto_ok_at: eine gelungene Sicherung zaehlt weiter als "heute gesichert"
+    api_backup._put_state({api_backup.K_AUTO_OK_AT: "", api_backup.K_AUTO_AT: datetime.now(UTC).isoformat(),
+                           api_backup.K_AUTO_RESULT: "gesichert (lokal)"})
+    assert api_backup._auto_due() is False
+
+
+def _update_tail(tmp_path, fail_restart="", fail_active="", backend_changed=True):
+    """Ende von update.sh (Neustarts, Pruefung, Ergebnis) mit nachgebautem systemctl/sudo ausfuehren."""
+    import re
+    import subprocess
+    script = (PI_DIR / "scripts" / "update.sh").read_text()
+    tail = script[script.index("RESTART_BACKEND=0"):]
+    tail = tail[:tail.index('    set_update_state "${FINAL[@]}" 100\nfi') + len('    set_update_state "${FINAL[@]}" 100\nfi')]
+    tail = re.sub(r"sleep 5", "true", tail)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "sudo").write_text('#!/bin/bash\nexec "$@"\n')
+    (bin_dir / "systemctl").write_text(f'''#!/bin/bash
+case "$1" in
+  is-active) for a in "$@"; do [ "$a" = "{fail_active}" ] && exit 3; done; exit 0 ;;
+  restart) for a in "$@"; do [ "$a" = "{fail_restart}" ] && exit 1; done; exit 0 ;;
+esac
+exit 0
+''')
+    for f in bin_dir.iterdir():
+        f.chmod(0o755)
+    harness = tmp_path / "tail.sh"
+    harness.write_text(
+        'LOG=/dev/null; PI=.; PY=true; log() { echo "LOG $*"; }\n'
+        'set_update_state() { echo "STATE $1|$3"; }\n'
+        f'needs_restart() {{ [ "$1" != "wage-pi-backend" ] || [ "{1 if backend_changed else 0}" = 1 ]; }}\n'
+        'git() { echo x; }\n'
+        'SERVICES=(wage-pi-backend wage-pi-network wage-pi-leds wage-pi-oled wage-pi-kiosk wage-pi-screen-save wage-pi-hw-mgmt)\n'
+        + tail)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    return subprocess.run(["bash", str(harness)], capture_output=True, text=True, env=env).stdout
+
+
+def test_update_reports_failed_services(tmp_path):
+    """Startet ein Dienst nach dem Update nicht (oder stuerzt gleich ab), meldet das Update das - nicht 'erfolgreich'."""
+    for sub in ("a", "b", "c", "d"):
+        (tmp_path / sub).mkdir()
+    out = _update_tail(tmp_path / "a", fail_restart="wage-pi-leds", backend_changed=False)
+    assert "STATE error|Update installiert, aber nicht gestartet: wage-pi-leds" in out and "STATE success" not in out
+    out = _update_tail(tmp_path / "b", fail_active="wage-pi-oled", backend_changed=False)
+    assert "wage-pi-oled läuft nach dem Neustart nicht" in out and "STATE error|" in out
+    out = _update_tail(tmp_path / "c", backend_changed=False)
+    assert "STATE success|Update abgeschlossen" in out
+    # Backend wird neu gestartet: Ergebnis erst nach dem Neustart (vorgemerkt), bis dahin "Weboberflaeche startet neu"
+    out = _update_tail(tmp_path / "d", backend_changed=True)
+    assert "STATE updating|Weboberfläche startet neu" in out and "STATE success" not in out
+
+
+def test_update_pending_finished_by_backend(client):
+    """Das neu gestartete Backend traegt das vorgemerkte Ergebnis ein; veraltet = Fehler."""
+    from backend import update_state
+    from backend.api_update import _read_state
+    update_state.set_pending("success", "update erfolgreich", "Update abgeschlossen", "Update abgeschlossen", 100)
+    update_state.write_state(update_state.progress_entries("updating", "x", "Weboberfläche startet neu …", "", 97))
+    assert update_state.finish_pending() is True and update_state.finish_pending() is False
+    st = _read_state(["last_update_ui_state", "last_update_ui_message", update_state.K_PENDING])
+    assert st["last_update_ui_state"] == "success" and st[update_state.K_PENDING] == ""
+    update_state.set_pending("success", "update erfolgreich", "Update abgeschlossen", "Update abgeschlossen", 100)
+    with sqlite3.connect(update_state.DB_PATH) as c:              # Backend kam erst viel spaeter wieder hoch
+        raw = json.loads(c.execute("SELECT value FROM app_state WHERE key=?", (update_state.K_PENDING,)).fetchone()[0])
+        raw["at"] = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+        c.execute("UPDATE app_state SET value=? WHERE key=?", (json.dumps(raw), update_state.K_PENDING))
+    update_state.finish_pending()
+    assert _read_state(["last_update_ui_state"])["last_update_ui_state"] == "error"
+    assert update_state.main(["x", "--pending", "success", "s", "m", "st", "100"]) == 0
+    assert _read_state([update_state.K_PENDING])[update_state.K_PENDING]

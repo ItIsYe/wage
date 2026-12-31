@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 
 from common.state import read_keys
 
+from . import update_state as update_state_mod
 from .database import db_cursor
 from .update_state import write_state
 
@@ -263,7 +264,8 @@ def update_status():
     # auf no_update zurücksetzen damit der Browser nicht ewig bei X% hängt
     persisted_ui_state = state.get("last_update_ui_state", "")
     if persisted_ui_state == "updating":
-        if _update_job_running():
+        if _update_job_running() or _read_state([update_state_mod.K_PENDING]).get(update_state_mod.K_PENDING):
+            # (vorgemerktes Ergebnis: update.sh ist mit dem Neustart des Backends beendet, das neue Backend meldet es)
             # Update läuft: nur den Fortschritt melden. Kein git fetch / Repo-Vergleich,
             # sonst konkurriert jede Status-Abfrage (alle 1,5-2 s) mit update.sh um die
             # Git-Locks, und der Vergleich wäre mitten im Update ohnehin nicht aussagekräftig.
