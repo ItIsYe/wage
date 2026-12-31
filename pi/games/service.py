@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from common import mode as mode_mod
 from common import sound as sound_mod
 from common.runtime import get_pi_addresses
+from common.state import read_keys, write_values
 from backend.database import get_connection, utc_now_iso
 from backend.web_perf import WebPerfMiddleware
 
@@ -52,9 +53,7 @@ LOCAL = ("127.0.0.1", "::1", "localhost")
 def _db_values(keys: tuple[str, ...]) -> dict[str, str]:
     conn = get_connection()
     try:
-        marks = ",".join("?" for _ in keys)
-        rows = conn.execute(f"SELECT key, value FROM app_state WHERE key IN ({marks})", keys).fetchall()
-        return {r["key"]: r["value"] for r in rows}
+        return read_keys(conn, keys)
     finally:
         conn.close()
 
@@ -77,8 +76,7 @@ def mark_activity() -> None:
     conn = get_connection()
     try:
         with conn:
-            conn.execute("INSERT INTO app_state(key, value) VALUES('last_activity_at', ?) "
-                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (utc_now_iso(),))
+            write_values(conn, {"last_activity_at": utc_now_iso()})
     finally:
         conn.close()
 
@@ -116,8 +114,7 @@ def write_state(values: dict[str, str]) -> None:
     conn = get_connection()
     try:
         with conn:
-            conn.executemany("INSERT INTO app_state(key, value) VALUES(?, ?) "
-                             "ON CONFLICT(key) DO UPDATE SET value=excluded.value", list(values.items()))
+            write_values(conn, values)
     finally:
         conn.close()
 

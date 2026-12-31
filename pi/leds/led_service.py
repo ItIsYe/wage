@@ -7,13 +7,16 @@ from pathlib import Path
 # nicht pi/. Ohne das Elternverzeichnis liessen sich backend/ und common/ nicht importieren.
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.runtime import ServiceStop, install_stop_handler, seconds_since, seconds_since_latest  # noqa: E402
+from common import power, ramfile  # noqa: E402
+from common.runtime import ServiceStop, Watchdog, install_stop_handler, seconds_since  # noqa: E402
+from common.state import CachedReader, ChangeWriter, Store  # noqa: E402
 
 # WAGE_PI_DATA_DIR wie beim Backend (Tests, Entwicklung); Standard pi/data
 DB = Path(os.getenv("WAGE_PI_DATA_DIR", str(Path(__file__).resolve().parents[1] / "data"))) / "wage_pi.sqlite3"
 POLL_SECONDS = 1.0           # DB-Status alle 1s abfragen
 POLL_SECONDS_POWERSAVE = 10.0 # DB-Status im Power-Save alle 10s
-ANIM_SECONDS = 0.08          # LED-Animation alle 80ms (12 FPS) - stabiler bei 322 Pixeln
+ANIM_SECONDS = 0.04          # LED-Animation 25 Bilder/s (frueher 12,5) - siehe FrameClock
+ANIM_SECONDS_MAX = 0.08      # langsamster Takt, falls der Pi die 25 Bilder/s nicht schafft
 ANIM_SECONDS_POWERSAVE = 0.12 # Power-Save: Sternenhimmel flimmert im Takt der Waage (120 ms)
 # Strombegrenzung: bei atmenden/wandernden Mustern mit dem hellsten Bild der letzten Sekunden rechnen, damit das
 # Muster als Ganzes gedimmt wird statt oben abgeschnitten (siehe power_limit.py). Blitze nicht festhalten.
@@ -24,38 +27,28 @@ REINIT_SECONDS = 10.0
 # nach dem Booten braucht der Pi selbst den meisten Strom (Desktop, Kiosk-Browser, WLAN).
 START_DELAY_SECONDS = float(os.getenv("WAGE_PI_LED_START_DELAY", "20"))
 DEFAULT_MAX_CURRENT_MA = 1200
+POWER_INFO_FILE = ramfile.LED_POWER_FILE   # Strombegrenzung und Unterspannung fuer die Gesundheits-Seite
 
+CONFIG_KEYS = (
+    "pi_led_brightness", "pi_led_strip_sizes", "power_save_after_minutes", "last_run_received_at", "last_activity_at",
+    "led_brightness_rainbow", "led_brightness_pulse_offline", "led_brightness_wave", "led_brightness_power_save",
+    "led_brightness_boot", "led_brightness_error", "led_brightness_games", "pi_led_max_current_ma",
+    "pi_mode", "pi_mode_boot", "pi_mode_since", "games_light", "pi_led_layout", "led_test", "pi_led_total",
+    "pi_led_segments", "led_effect_online", "led_effect_offline", "led_effect_run", "led_effect_power_save",
+    "led_color_online", "led_color_offline", "led_color_run", "led_color_power_save",
+)
 
-# Die Hauptschleife fragt die Konfiguration mehrfach pro Animations-Tick (80 ms) ab.
-# Ohne Cache waren das rund 50 DB-Verbindungen pro Sekunde. Eine Sekunde Verzögerung
-# bei Konfigurationsänderungen ist unkritisch.
-_HW_CONFIG_TTL_SECONDS = 1.0
-_hw_config_cache: dict = {}
-_hw_config_cache_at = None
+store = Store(DB)
+# Die Hauptschleife fragt die Konfiguration mehrfach pro Bild ab; gelesen wird hoechstens einmal pro Sekunde
+# (eine Sekunde Verzoegerung bei Aenderungen ist unkritisch). Ist die Datenbank kurz nicht lesbar, bleibt der
+# letzte Stand (sonst wuerde der Strip mit falscher Pixelzahl neu initialisiert).
+_config = CachedReader(store, CONFIG_KEYS, ttl=1.0)
+# Status nur bei Aenderung schreiben (frueher zusaetzlich jede Minute: ~1500 Schreibvorgaenge am Tag)
+_status_writer = ChangeWriter(store)
 
 
 def _get_hw_config() -> dict:
-    global _hw_config_cache, _hw_config_cache_at
-    now = time.monotonic()
-    if _hw_config_cache_at is not None and (now - _hw_config_cache_at) < _HW_CONFIG_TTL_SECONDS:
-        return _hw_config_cache
-    try:
-        with sqlite3.connect(DB) as c:
-            rows = c.execute(
-                "SELECT key, value FROM app_state WHERE key IN "
-                "('pi_led_brightness','pi_led_strip_sizes','power_save_after_minutes','last_run_received_at','last_activity_at','led_brightness_rainbow','led_brightness_pulse_offline','led_brightness_wave','led_brightness_power_save','led_brightness_boot','led_brightness_error','led_brightness_games','pi_led_max_current_ma',"
-                "'pi_mode','pi_mode_boot','pi_mode_since','games_light','pi_led_layout','led_test','pi_led_total','pi_led_segments',"
-                "'led_effect_online','led_effect_offline','led_effect_run','led_effect_power_save',"
-                "'led_color_online','led_color_offline','led_color_run','led_color_power_save')"
-            ).fetchall()
-        _hw_config_cache = {r[0]: r[1] for r in rows}
-    except Exception:
-        # DB kurz nicht lesbar (z.B. gesperrt): letzten bekannten Stand behalten statt
-        # auf Defaults zurückzufallen (das würde den Strip mit falscher Pixelzahl neu
-        # initialisieren). Gibt es noch keinen Stand, greifen die Defaults der Aufrufer.
-        pass
-    _hw_config_cache_at = now
-    return _hw_config_cache
+    return _config.get()
 
 
 DEFAULT_STRIP_SIZES = [80, 80, 82, 82]
@@ -147,24 +140,34 @@ def _games_light() -> dict | None:
         return None
 
 
-def _is_power_save() -> bool:
-    if time.time() - _service_start < STARTUP_GRACE_SECONDS:
+_shared_power: tuple[float, dict | None] = (-1e9, None)
+
+
+def _power_state(now_mono: float) -> dict | None:
+    """Energiesparzustand des Bildschirm-Dienstes (common/power.py), hoechstens einmal pro Sekunde gelesen."""
+    global _shared_power
+    if now_mono - _shared_power[0] >= 1.0:
+        _shared_power = (now_mono, power.shared_state())
+    return _shared_power[1]
+
+
+def _is_power_save(now: float | None = None) -> bool:
+    """Energiesparen: wie der Bildschirm-Dienst entscheidet (gemeinsamer Zustand). Laeuft er nicht, selbst rechnen
+    (Zeit seit dem letzten Lauf oder der letzten Bedienung; ohne beides seit dem Dienststart)."""
+    now = time.time() if now is None else now
+    if now - _service_start < STARTUP_GRACE_SECONDS:
         return False
     if _games_light() is not None:
         return False  # Spiele-Modus: LEDs bleiben an (wie der Bildschirm)
     try:
         hw = _get_hw_config()
-        minutes = int(hw.get("power_save_after_minutes", "1"))
-        if minutes == 0:
-            return False
-        # Inaktivitaet = Zeit seit dem letzten Lauf ODER der letzten Bedienung (Touch, Start)
-        age = seconds_since_latest(hw.get("last_run_received_at"), hw.get("last_activity_at"))
-        if age is None:
-            # Noch nie ein Lauf/eine Bedienung -> Service-Start als Referenz nehmen
-            age = time.time() - _service_start
-        return age / 60 >= minutes
+        followed = power.follow(hw, _power_state(time.monotonic()))
+        if followed is not None:
+            return followed
+        return power.idle_power_save(hw, fallback_idle=now - _service_start)
     except Exception:
         return False
+
 
 try:
     from backend.config import OFFLINE_THRESHOLD_SECONDS
@@ -172,40 +175,25 @@ except Exception:
     OFFLINE_THRESHOLD_SECONDS = 90
 
 
-# set_state() wird in jedem Animations-Tick aufgerufen, der Wert ändert sich aber fast
-# nie. Ohne Vergleich waren das rund 12 Schreib-Commits pro Sekunde (ca. 1 Mio. pro Tag)
-# auf die SD-Karte. Geschrieben wird nur bei Änderung, sonst höchstens einmal pro Minute.
-_STATE_REFRESH_SECONDS = 60.0
-_last_written_state: dict = {}  # key -> (value, Zeitpunkt des letzten erfolgreichen Schreibens)
-
-
 def set_state(key: str, value: str) -> None:
-    now = time.monotonic()
-    last = _last_written_state.get(key)
-    if last is not None and last[0] == value and (now - last[1]) < _STATE_REFRESH_SECONDS:
-        return
-    try:
-        with sqlite3.connect(DB) as c:
-            c.execute(
-                "INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (key, value),
-            )
-            c.commit()
-        _last_written_state[key] = (value, now)
-    except Exception:
-        pass
+    """Zustand fuer die Oberflaeche (led_status), nur bei Aenderung geschrieben."""
+    _status_writer.put(key, value)
 
 
 def get_status() -> dict:
-    with sqlite3.connect(DB) as c:
-        c.row_factory = sqlite3.Row
-        app = {r["key"]: r["value"] for r in c.execute("SELECT key,value FROM app_state")}
+    """Neuester Lauf, letzter Kontakt der Waage und Abschalt-Signal in einer Verbindung.
+    (Frueher wurde dazu jede Sekunde die ganze Tabelle app_state gelesen - samt LED-Modell - und nicht benutzt.)"""
+    c = store.connect(readonly=True)
+    try:
         last_run = c.execute("SELECT id FROM runs ORDER BY id DESC LIMIT 1").fetchone()
         last_dev = c.execute("SELECT last_seen_at FROM devices ORDER BY last_seen_at DESC LIMIT 1").fetchone()
+        shutdown = c.execute("SELECT value FROM app_state WHERE key='led_shutdown'").fetchone()
+    finally:
+        c.close()
     return {
-        "app": app,
-        "last_run_id": int(last_run["id"]) if last_run else None,
-        "last_seen": last_dev["last_seen_at"] if last_dev else None,
+        "last_run_id": int(last_run[0]) if last_run else None,
+        "last_seen": last_dev[0] if last_dev else None,
+        "shutdown": bool(shutdown and shutdown[0] == "1"),
     }
 
 
@@ -293,19 +281,29 @@ def set_pattern(strip, key, hold: bool = True) -> None:
         strip.set_pattern(key, LIMIT_HOLD_SECONDS if hold else 0.0)
 
 
-def show_frame(strip, Color, colors: list, color_scale: float = 1.0) -> list:
+def show_frame(strip, Color, colors: list, color_scale: float = 1.0, collect: bool = True) -> list:
     """Farben (Kettenreihenfolge) an den Streifen geben; color_scale dimmt die Farben selbst (0..1).
-    Liefert die gesetzten Farben (fuer das Live-Bild der Oberflaeche)."""
+    Liefert die gesetzten Farben (fuer das Live-Bild der Oberflaeche; collect=False: leere Liste, spart Arbeit)."""
     n = strip.numPixels()
-    sent = []
-    for i in range(n):
-        r, g, b = colors[i] if i < len(colors) else (0, 0, 0)
-        if color_scale < 1.0:
-            r, g, b = int(r * color_scale), int(g * color_scale), int(b * color_scale)
-        strip.setPixelColor(i, Color(r, g, b))
-        sent.append((r, g, b))
+    m = min(n, len(colors))
+    if color_scale < 1.0:
+        rgb = [(int(c[0] * color_scale), int(c[1] * color_scale), int(c[2] * color_scale)) for c in colors[:m]]
+    else:
+        rgb = colors[:m]
+    if hasattr(strip, "set_all"):
+        # LimitedStrip: alle Pixel in einem Aufruf (Farbwert wie rpi_ws281x.Color: rot<<16 | gruen<<8 | blau)
+        strip.set_all([(int(c[0]) << 16) | (int(c[1]) << 8) | int(c[2]) for c in rgb])
+    else:
+        set_px = strip.setPixelColor
+        for i, c in enumerate(rgb):
+            set_px(i, Color(c[0], c[1], c[2]))
+        black = Color(0, 0, 0)
+        for i in range(m, n):
+            set_px(i, black)
     strip.show()
-    return sent
+    if not collect:
+        return []
+    return [tuple(c) for c in rgb] + [(0, 0, 0)] * (n - m)
 
 
 _preview_layout: tuple | None = None   # (Schluessel, Layout) fuer die Vorschau mit eingetragener Zuordnung
@@ -359,9 +357,47 @@ def state_frame(state: str, layout, t: float) -> tuple[list, int, float]:
     return colors, _get_led_brightness(), value / 255.0
 
 
+class FrameClock:
+    """Takt der Animation: 25 Bilder/s, solange der Pi das locker schafft. Braucht ein Bild laenger (viele Pixel,
+    Pi unter Last), wird der Takt langsamer (bis ANIM_SECONDS_MAX), damit der LED-Dienst hoechstens etwa 40 % eines
+    Kerns belegt. Fester Takt statt "Arbeitszeit + Pause": gleichmaessige Abstaende zwischen den Bildern."""
+
+    def __init__(self, fast: float = ANIM_SECONDS, slow: float = ANIM_SECONDS_MAX, clock=time.monotonic):
+        self.fast, self.slow, self.clock = fast, slow, clock
+        self.work = 0.0                 # gleitender Mittelwert der Rechenzeit je Bild
+        self.next_tick = clock()
+        self._started = self.next_tick
+
+    def begin(self) -> None:
+        self._started = self.clock()
+
+    def period(self, power_save: bool) -> float:
+        if power_save:
+            return ANIM_SECONDS_POWERSAVE
+        return min(self.slow, max(self.fast, self.work * 2.5))
+
+    def wait(self, power_save: bool, sleep=time.sleep) -> None:
+        now = self.clock()
+        self.work = 0.9 * self.work + 0.1 * (now - self._started)
+        self.next_tick += self.period(power_save)
+        delay = self.next_tick - now
+        if delay > 0:
+            sleep(delay)
+        else:
+            self.next_tick = now            # zu spaet dran (z.B. Neuinitialisierung): nicht aufholen
+
+
+def _publish_power_info(guard, configured_ma: int, strip) -> None:
+    info = guard.info(configured_ma)
+    if strip is not None and hasattr(strip, "limit_info"):
+        info["limit"] = strip.limit_info()
+    ramfile.write_json(POWER_INFO_FILE, info)
+
+
 if __name__ == "__main__":
     import effects
     from common import ledlive
+    from undervoltage import UndervoltageGuard
 
     set_state("led_status", "starting:white")
 
@@ -374,31 +410,31 @@ if __name__ == "__main__":
     run_started = 0.0
     last_db_poll = 0.0
     last_live_write = 0.0
+    last_power_info = 0.0
     status = "running:blue"
     online = False
     from game_lights import GameLightState
     game_light_state = GameLightState()
     db_errors = 0
+    watchdog = Watchdog()
+    guard = UndervoltageGuard()
 
     install_stop_handler()
 
     if START_DELAY_SECONDS > 0:
         set_state("led_status", "starting:delay")
+        watchdog.ping()
         time.sleep(START_DELAY_SECONDS)
 
-    # led_shutdown Flag beim Start zurücksetzen
-    try:
-        with __import__('sqlite3').connect(DB) as _c:
-            _c.execute("INSERT INTO app_state(key,value) VALUES('led_shutdown','0') "
-                      "ON CONFLICT(key) DO UPDATE SET value='0'")
-            _c.commit()
-    except Exception:
-        pass
+    store.put("led_shutdown", "0")   # Abschalt-Signal vom letzten Herunterfahren zuruecksetzen
 
-    next_tick = time.monotonic()
+    frames = FrameClock()
     try:
         while True:
+            watchdog.ping()
+            frames.begin()
             now = time.time()
+            power_save = _is_power_save(now)
             if strip is None and now - last_init_try >= REINIT_SECONDS:
                 last_init_try = now
                 try:
@@ -411,8 +447,11 @@ if __name__ == "__main__":
 
             # Geänderte Pixelzahl -> Strip neu initialisieren. Helligkeitsänderungen braucht es dafür nicht:
             # apply_brightness() setzt sie im nächsten Tick (früher: Neuinitialisierung mit Hochdimmen).
+            configured_ma = _get_max_current_ma()
+            guard.update()
             if strip is not None:
-                strip.max_current_ma = _get_max_current_ma()  # wirkt sofort, ohne Neuinitialisierung
+                # wirkt sofort, ohne Neuinitialisierung; bei Unterspannung gesenkt (undervoltage.py)
+                strip.max_current_ma = guard.limit(configured_ma)
                 current_count = _get_led_count()
                 if current_count != last_led_count:
                     try:
@@ -423,20 +462,21 @@ if __name__ == "__main__":
                     strip = None
                     last_init_try = 0.0
                     continue
+            if now - last_power_info >= 5.0:
+                last_power_info = now
+                _publish_power_info(guard, configured_ma, strip)
 
             # DB-Status alle POLL_SECONDS abfragen
-            _poll_interval = POLL_SECONDS_POWERSAVE if _is_power_save() else POLL_SECONDS
+            _poll_interval = POLL_SECONDS_POWERSAVE if power_save else POLL_SECONDS
             if now - last_db_poll >= _poll_interval:
                 last_db_poll = now
                 try:
-                    # Shutdown-Signal prüfen
-                    with __import__('sqlite3').connect(DB) as _c:
-                        _sd = _c.execute("SELECT value FROM app_state WHERE key='led_shutdown'").fetchone()
-                        if _sd and _sd[0] == '1':
-                            if strip and Color:
-                                fill(strip, Color(0, 0, 0))
-                            break
                     s = get_status()
+                    if s["shutdown"]:
+                        # Herunterfahren ueber die Oberflaeche / Auto-Shutdown
+                        if strip and Color:
+                            fill(strip, Color(0, 0, 0))
+                        break
                     db_errors = 0
                     online = is_online(s["last_seen"])
                     current_status = "running:blue" if not s["last_seen"] else ("running:green" if online else "running:yellow")
@@ -460,13 +500,13 @@ if __name__ == "__main__":
                     strip = None
                     Color = None
 
-            # LED-Animation bei jedem ANIM_SECONDS Tick rendern
+            # Ein Bild rendern
             if strip and Color:
                 try:
                     total = strip.numPixels()
                     layout = _get_layout()
-                    power_save = _is_power_save()
                     status_shown = None
+                    live = now - last_live_write >= ledlive.WRITE_EVERY_SECONDS and ledlive.live_requested(now)
                     test = effects.active_test(_get_hw_config(), now)
                     if test is not None and "preview" in test:
                         # Muster-Vorschau aus der LED-Konfiguration (auch ungespeicherte Einstellungen)
@@ -475,45 +515,46 @@ if __name__ == "__main__":
                         set_pattern(strip, ("preview", spec.get("game") or spec.get("effect")),
                                     spec.get("game") not in SPIKE_GAME_EFFECTS)
                         apply_brightness(strip, bright)
-                        sent = show_frame(strip, Color, colors, cscale)
+                        sent = show_frame(strip, Color, colors, cscale, live)
                         status_shown = "preview"
                     elif test is not None:
                         # Testlicht aus der LED-Konfiguration: zeigt Anfang und Laufrichtung der Streifen
                         set_pattern(strip, ("test",), hold=False)
                         apply_brightness(strip, max(40, _get_led_brightness()))
-                        sent = show_frame(strip, Color, effects.test_frame(layout, test))
+                        sent = show_frame(strip, Color, effects.test_frame(layout, test), 1.0, live)
                         status_shown = "test"
                     elif now < blink_until:
                         colors, bright, cscale = state_frame("run", layout, now - run_started)
                         set_pattern(strip, ("state", "run"))
                         apply_brightness(strip, bright)
-                        sent = show_frame(strip, Color, colors, cscale)
+                        sent = show_frame(strip, Color, colors, cscale, live)
                     elif power_save:
                         colors, bright, cscale = state_frame("power_save", layout, now)
                         set_pattern(strip, ("state", "power_save"))
                         apply_brightness(strip, bright)
-                        sent = show_frame(strip, Color, colors, cscale)
+                        sent = show_frame(strip, Color, colors, cscale, live)
                         status_shown = "power_save"
                     elif status == "error:red":
                         # Regler "Fehler" = Helligkeit des Streifens (wie bei allen Zustaenden)
                         set_pattern(strip, ("error",), hold=False)
                         apply_brightness(strip, _get_led_brightness_for("led_brightness_error", 100))
-                        sent = show_frame(strip, Color, layout.apply_mask([effects.ERROR_COLOR] * total))
+                        sent = show_frame(strip, Color, layout.apply_mask([effects.ERROR_COLOR] * total), 1.0, live)
                     elif (game_light := _games_light()) is not None:
                         effect = game_light.get("effect", "lobby")
                         set_pattern(strip, ("games", effect), effect not in SPIKE_GAME_EFFECTS)
                         apply_brightness(strip, _get_led_brightness_for("led_brightness_games", 90))
-                        sent = show_frame(strip, Color, game_light_state.frame(game_light, layout.sizes, now, layout)[:total])
+                        sent = show_frame(strip, Color, game_light_state.frame(game_light, layout.sizes, now, layout)[:total],
+                                          1.0, live)
                         status_shown = f"games:{game_light.get('effect', 'lobby')}"
                     else:
                         state_id = "online" if online else "offline"
                         colors, bright, cscale = state_frame(state_id, layout, now)
                         set_pattern(strip, ("state", state_id, effects.state_choice(_get_hw_config(), state_id)[0]))
                         apply_brightness(strip, bright)
-                        sent = show_frame(strip, Color, colors, cscale)
+                        sent = show_frame(strip, Color, colors, cscale, live)
                     set_state("led_status", status_shown or status)
                     # Live-Bild fuer die Oberflaeche, nur solange jemand zuschaut
-                    if now - last_live_write >= ledlive.WRITE_EVERY_SECONDS and ledlive.live_requested(now):
+                    if live:
                         last_live_write = now
                         limit = strip.limit_info() if hasattr(strip, "limit_info") else None
                         ledlive.write_frame(sent, _applied_brightness or 0, status_shown or status, limit)
@@ -523,15 +564,8 @@ if __name__ == "__main__":
                     strip = None
                     Color = None
 
-            # Fester Takt: bis zum naechsten Bild-Zeitpunkt schlafen (frueher: Arbeitszeit + 80 ms, dadurch
-            # ungleichmaessige Abstaende). Im Power-Save langsamer, das spart CPU.
-            period = ANIM_SECONDS_POWERSAVE if _is_power_save() else ANIM_SECONDS
-            next_tick += period
-            wait = next_tick - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            else:
-                next_tick = time.monotonic()      # zu spaet dran (z.B. Neuinitialisierung): nicht aufholen
+            # Bis zum naechsten Bild warten (im Power-Save langsamer, das spart CPU)
+            frames.wait(power_save)
     except ServiceStop:
         # Dienst wird gestoppt (Herunterfahren, Neustart, Update): LEDs ausschalten. Ohne das behielt der
         # Streifen die letzte Farbe, auch wenn der Pi schon aus war (die LEDs haben eigene Versorgung).

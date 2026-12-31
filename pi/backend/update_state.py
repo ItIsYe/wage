@@ -10,6 +10,8 @@ import sqlite3
 import sys
 from datetime import datetime, UTC
 
+from common.state import write_values
+
 from .config import DB_PATH
 
 
@@ -20,8 +22,7 @@ def write_state(entries: dict[str, str]) -> str:
     conn = sqlite3.connect(DB_PATH, timeout=15)
     try:
         with conn:
-            for key, value in values.items():
-                conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (key, value))
+            write_values(conn, values)
     finally:
         conn.close()
     return now

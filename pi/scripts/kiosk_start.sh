@@ -10,9 +10,13 @@ if [ -z "$BROWSER" ]; then
 fi
 
 # Alte Kiosk-Session löschen damit keine "existing browser session" entsteht
-rm -rf /tmp/wage-kiosk
+# Browser-Profil im Arbeitsspeicher (/dev/shm) statt auf der SD-Karte (/tmp liegt bei Pi OS auf der Karte):
+# Chromium schreibt dort laufend Cache und Sitzungsdaten. Nach einem Neustart ist es ohnehin leer.
+PROFILE=/dev/shm/wage-kiosk
+[ -d /dev/shm ] || PROFILE=/tmp/wage-kiosk
+rm -rf "$PROFILE" /tmp/wage-kiosk
 # Eventuell noch laufende Chromium-Prozesse beenden
-pkill -f "user-data-dir=/tmp/wage-kiosk" 2>/dev/null || true
+pkill -f "user-data-dir=.*/wage-kiosk" 2>/dev/null || true
 sleep 1
 
 # Warten bis Backend erreichbar ist (max. 60s)
@@ -33,7 +37,7 @@ exec "$BROWSER" \
   --touch-events=enabled \
   --enable-features=VirtualKeyboard \
   --disable-features=TranslateUI \
-  --user-data-dir=/tmp/wage-kiosk \
+  --user-data-dir="$PROFILE" \
   --enable-gpu-rasterization \
   --enable-zero-copy \
   --ignore-gpu-blocklist \

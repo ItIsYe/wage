@@ -74,6 +74,17 @@ class LimitedStrip:
             self._sum += _channel_sum(color) - _channel_sum(old)
             self._colors[i] = color
 
+    def set_all(self, colors: list[int]) -> None:
+        """Alle Pixel auf einmal (Farbwerte wie bei setPixelColor). Schneller als n einzelne Aufrufe: beim LED-Dienst
+        mit 25 Bildern/s der groesste Teil der Rechenzeit je Bild."""
+        n = self._n
+        if len(colors) != n:
+            colors = (list(colors) + [0] * n)[:n]
+        else:
+            colors = list(colors)
+        self._colors = colors
+        self._sum = sum([((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) for c in colors])
+
     def setBrightness(self, value: int) -> None:
         self._target = max(0, min(255, int(value)))
 

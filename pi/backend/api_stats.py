@@ -15,8 +15,10 @@ try:
 except ZoneInfoNotFoundError:  # keine Zeitzonen-Daten installiert
     LOCAL_TZ = UTC
 
-# Zeitpunkt der Messung; ältere Läufe ohne measured_at: Eingangszeit
-MEASURED = "COALESCE(measured_at, received_at)"
+# Zeitpunkt der Messung. measured_at ist immer gesetzt (init_db traegt bei aelteren Laeufen die Eingangszeit ein);
+# frueher stand hier COALESCE(measured_at, received_at) - damit konnte SQLite den Index nicht nutzen und las bei
+# jeder Abfrage alle Laeufe.
+MEASURED = "measured_at"
 
 
 def _since_iso(period: str) -> str | None:
@@ -47,20 +49,19 @@ def get_stats(period: str = "all"):
     params = (since,) if since else ()
 
     with db_cursor() as (_, cur):
-        total = cur.execute(f"SELECT COUNT(*) FROM runs {where}", params).fetchone()[0]
-        # Läufe mit 0 g / 0 ms (z.B. fehlerhafte Messungen) verfälschen die Mittelwerte nicht
-        avg_weight = cur.execute(f"SELECT AVG(start_weight_g) FROM runs {where} AND start_weight_g > 0", params).fetchone()[0]
-        avg_time = cur.execute(f"SELECT AVG(time_ms) FROM runs {where} AND time_ms > 0", params).fetchone()[0]
-        top_person = cur.execute(
-            f"SELECT person_name, COUNT(*) AS cnt FROM runs {where} AND person_name IS NOT NULL AND person_name != '' "
-            "GROUP BY person_name ORDER BY cnt DESC LIMIT 1",
-            params,
-        ).fetchone()
+        # Anzahl und Mittelwerte in einem Durchgang (frueher drei Abfragen). Läufe mit 0 g / 0 ms (z.B. fehlerhafte
+        # Messungen) verfälschen die Mittelwerte nicht.
+        total, avg_weight, avg_time = cur.execute(
+            f"SELECT COUNT(*), AVG(CASE WHEN start_weight_g > 0 THEN start_weight_g END), "
+            f"AVG(CASE WHEN time_ms > 0 THEN time_ms END) FROM runs {where}", params).fetchone()
         per_person = cur.execute(
-            f"SELECT COALESCE(person_name,'—') AS name, COUNT(*) AS cnt FROM runs {where} "
+            f"SELECT person_name, COUNT(*) AS cnt FROM runs {where} "
             "GROUP BY person_name ORDER BY cnt DESC LIMIT 10",
             params,
         ).fetchall()
+        # Haeufigste Person mit Namen: steht in per_person spaetestens an zweiter Stelle (nur "ohne Person" kann
+        # davor liegen) - frueher eine eigene Abfrage
+        top_person = next(((r[0], r[1]) for r in per_person if r[0]), None)
 
         # Tagesverlauf: heute und die 6 Tage davor, nach lokalem Datum
         first_day = (datetime.now(LOCAL_TZ) - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -80,6 +81,6 @@ def get_stats(period: str = "all"):
         "avg_weight_g": round(avg_weight, 3) if avg_weight else None,
         "avg_time_ms": round(avg_time) if avg_time else None,
         "top_person": {"name": top_person[0], "count": top_person[1]} if top_person else None,
-        "per_person": [{"name": r[0], "count": r[1]} for r in per_person],
+        "per_person": [{"name": r[0] if r[0] is not None else "—", "count": r[1]} for r in per_person],
         "daily": [{"day": day, "count": per_day[day]} for day in sorted(per_day)],
     }

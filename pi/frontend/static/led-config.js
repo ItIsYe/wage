@@ -1,5 +1,5 @@
 // LED-Konfiguration: 3D-Ansicht des Rahmens, Pixelbereiche je Ring-Abschnitt, Muster je Zustand.
-// Laedt nach app.js (defer) und nutzt dessen api(), byId(), esc(), flash().
+// Laedt nach core.js (defer) und nutzt dessen api(), byId(), esc(), flash().
 (() => {
   'use strict';
   const canvas = byId('led3d');

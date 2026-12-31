@@ -215,10 +215,10 @@ def test_led_service_state_frame_and_show():
     sys.path.insert(0, LEDS_DIR)
     try:
         led = importlib.import_module("led_service")
-        led._hw_config_cache, led._hw_config_cache_at = {
+        led._config.prime({
             "pi_led_brightness": "32", "led_brightness_rainbow": "70", "led_brightness_pulse_offline": "51",
             "led_effect_offline": "solid", "led_color_offline": "#ff0000",
-        }, time.monotonic() + 999
+        }, hold=999)
         L = led._get_layout()
         assert L.n == TOTAL and L.free == 0 and led._get_layout() is L          # zwischengespeichert
         colors, bright, scale = led.state_frame("online", L, 1.0)
@@ -227,8 +227,8 @@ def test_led_service_state_frame_and_show():
         colors, bright, scale = led.state_frame("offline", L, 1.0)
         assert bright == 51 and scale == 1.0 and colors[0] == (255, 0, 0)
         # Pixel gesamt + Bereiche je Abschnitt
-        led._hw_config_cache = {**led._hw_config_cache, "pi_led_total": "120",
-                                "pi_led_segments": json.dumps({"segments": [{"name": "COB_4_1", "from": 11, "to": 100}]})}
+        led._config.prime({**led._config.get(), "pi_led_total": "120",
+                           "pi_led_segments": json.dumps({"segments": [{"name": "COB_4_1", "from": 11, "to": 100}]})}, hold=999)
         assert led._get_led_count() == 120
         L = led._get_layout()
         assert L.n == 120 and L.free == 30 and L.ring[10] == 3 and not L.mapped[0]
@@ -379,7 +379,7 @@ def test_led_service_preview_frame():
     sys.path.insert(0, LEDS_DIR)
     try:
         led = importlib.import_module("led_service")
-        led._hw_config_cache, led._hw_config_cache_at = {"pi_led_brightness": "32"}, time.monotonic() + 999
+        led._config.prime({"pi_led_brightness": "32"}, hold=999)
         segs = json.dumps({"segments": [{"name": "COB_1_1", "from": 11, "to": 40}]})
         colors, bright, scale = led.preview_frame({"effect": "solid", "color": "#00ff00", "brightness": 150,
                                                    "mode": "strip", "segments": segs}, 50, 1.0)
@@ -422,8 +422,8 @@ def test_led_service_run_watch_and_bad_brightness():
         w2 = led.RunWatch()
         assert w2.new_run(57) is False             # Dienststart mit vorhandenen Laeufen: kein Lauf-Muster
         assert w2.new_run(58) is True
-        led._hw_config_cache, led._hw_config_cache_at = {
-            "pi_led_brightness": "hell", "led_brightness_rainbow": "", "led_brightness_wave": "300"}, time.monotonic() + 999
+        led._config.prime({
+            "pi_led_brightness": "hell", "led_brightness_rainbow": "", "led_brightness_wave": "300"}, hold=999)
         assert led._get_led_brightness() == 32
         assert led._get_led_brightness_for("led_brightness_rainbow", 80) == 80
         assert led._get_led_brightness_for("led_brightness_wave", 120) == 255

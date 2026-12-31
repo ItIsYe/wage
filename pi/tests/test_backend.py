@@ -103,7 +103,7 @@ def test_stats(client):
     assert s["total_runs"] == 2 and s["avg_weight_g"] == 335.0 and s["daily"][-1]["count"] == 2
 
 
-def test_hardware_config_roundtrip(client):
+def test_hardware_config_roundtrip(client, runtime):
     cfg = {"pi_oled_rotation": 2, "pi_oled_driver": "sh1106", "power_save_after_minutes": 5, "auto_shutdown_after_minutes": 0,
            "screen_off_mode": "off", "screen_ddc_dim": False}
     assert client.post("/api/v1/config/hardware", json=cfg).status_code == 200
@@ -325,10 +325,14 @@ def test_seconds_since_latest():
     assert seconds_since_latest(None, "") is None
 
 
-@pytest.mark.parametrize("path", ["/", "/runs", "/persons", "/status", "/config", "/config/leds", "/stats", "/ota", "/runs/new"])
-def test_pages_render(client, path):
+@pytest.mark.parametrize("path,script", [("/", "page-dashboard.js"), ("/runs", "page-runs.js"), ("/persons", "page-runs.js"),
+                                         ("/status", "page-status.js"), ("/config", "page-config.js"),
+                                         ("/config/leds", "led-config.js"), ("/stats", "page-stats.js"),
+                                         ("/ota", "page-ota.js"), ("/runs/new", "page-runs.js"), ("/games", "page-games.js")])
+def test_pages_render(client, path, script):
     r = client.get(path)
-    assert r.status_code == 200 and "app.js" in r.text and "keyboard.js" in r.text and "fonts.googleapis" not in r.text
+    assert r.status_code == 200 and "core.js" in r.text and script in r.text and "keyboard.js" in r.text
+    assert "fonts.googleapis" not in r.text and "app.js" not in r.text
 
 
 def test_esp_proxy_injects_keyboard(client, monkeypatch):
@@ -401,7 +405,7 @@ def test_activity_rules():
     assert not is_user_activity("GET", "/api/v1/status/stream")         # Dashboard im Kiosk
     assert not is_user_activity("GET", "/api/v1/system/update/status")
     assert not is_user_activity("POST", "/api/v1/esp-firmware/sync")    # Cron
-    assert not is_user_activity("GET", "/static/app.js")
+    assert not is_user_activity("GET", "/static/core.js")
     assert not is_user_activity("GET", "/esp-proxy/ota/status")
 
 
@@ -476,17 +480,29 @@ class _Done:
         self.returncode, self.stdout = code, stdout
 
 
-def test_screen_hdmi_uses_wlopm_with_wayland_env(tmp_path, monkeypatch):
+def _state_db(path):
+    with sqlite3.connect(path) as c:
+        c.execute("CREATE TABLE IF NOT EXISTS app_state(key TEXT PRIMARY KEY, value TEXT)")
+    return path
+
+
+def _state(db, key):
+    row = sqlite3.connect(db).execute("SELECT value FROM app_state WHERE key=?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def test_screen_hdmi_uses_wlopm_with_wayland_env(tmp_path, monkeypatch, runtime):
+    from screen import display
     ss = _load_screen_save()
     (tmp_path / "wayland-0").touch()
     (tmp_path / "wayland-0.lock").touch()
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    monkeypatch.setattr(ss, "BACKLIGHT", None)
-    monkeypatch.setattr(ss.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(display, "BACKLIGHT", None)
+    monkeypatch.setattr(display.shutil, "which", lambda name: f"/usr/bin/{name}")
     calls = []
-    monkeypatch.setattr(ss, "DB", tmp_path / "fehlt.sqlite3")
-    monkeypatch.setattr(ss.subprocess, "run",
+    monkeypatch.setattr(ss.store, "path", tmp_path / "fehlt.sqlite3")
+    monkeypatch.setattr(display.subprocess, "run",
                         lambda cmd, **kw: calls.append((cmd, kw["env"]["WAYLAND_DISPLAY"])) or _Done())
     ss._screen_off_cmd("off")
     ss._screen_on_cmd()
@@ -494,40 +510,35 @@ def test_screen_hdmi_uses_wlopm_with_wayland_env(tmp_path, monkeypatch):
     assert not (tmp_path / "fehlt.sqlite3").exists()     # legt keine leere Datenbank an
 
 
-def test_screen_black_mode_keeps_monitor_on(tmp_path, monkeypatch):
+def test_screen_black_mode_keeps_monitor_on(tmp_path, monkeypatch, runtime):
     """Schwarzbild: Monitor bleibt an (Touch aktiv), der Kiosk bekommt screen_blank_since."""
-    import sqlite3
+    from screen import display
     ss = _load_screen_save()
     (tmp_path / "wayland-0").touch()
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    monkeypatch.setattr(ss, "BACKLIGHT", None)
-    monkeypatch.setattr(ss.shutil, "which", lambda name: f"/usr/bin/{name}")
-    db = tmp_path / "wage_pi.sqlite3"
-    with sqlite3.connect(db) as c:
-        c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
-    monkeypatch.setattr(ss, "DB", db)
+    monkeypatch.setattr(display, "BACKLIGHT", None)
+    monkeypatch.setattr(display.shutil, "which", lambda name: f"/usr/bin/{name}")
+    db = _state_db(tmp_path / "wage_pi.sqlite3")
+    monkeypatch.setattr(ss.store, "path", db)
     calls = []
-    monkeypatch.setattr(ss.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or _Done())
-    blank = lambda: sqlite3.connect(db).execute("SELECT value FROM app_state WHERE key='screen_blank_since'").fetchone()[0]
+    monkeypatch.setattr(display.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or _Done())
     assert ss.screen_mode({}) == "black" and ss.screen_mode({"screen_off_mode": "off"}) == "off"
     assert ss.screen_mode({"screen_off_mode": "quatsch"}) == "black"
     ss._screen_off_cmd(ss.screen_mode({}))
-    assert calls == [["wlopm", "--on", "*"]] and blank()
+    assert calls == [["wlopm", "--on", "*"]] and _state(db, "screen_blank_since")
     ss._screen_on_cmd()
-    assert blank() == "" and calls[-1] == ["wlopm", "--on", "*"]
+    assert _state(db, "screen_blank_since") == "" and calls[-1] == ["wlopm", "--on", "*"]
     ss._screen_off_cmd("off")
-    assert calls[-1] == ["wlopm", "--off", "*"] and blank() == ""
+    assert calls[-1] == ["wlopm", "--off", "*"] and _state(db, "screen_blank_since") == ""
 
 
-def _ddc_setup(tmp_path, monkeypatch, ss, responses):
+def _ddc_setup(tmp_path, monkeypatch, responses):
     """Fake-ddcutil: responses[(befehl)] -> (returncode, stdout); merkt sich die Aufrufe."""
-    import sqlite3
-    db = tmp_path / "wage_pi.sqlite3"
-    with sqlite3.connect(db) as c:
-        c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
-    monkeypatch.setattr(ss, "DB", db)
-    monkeypatch.setattr(ss.shutil, "which", lambda name: f"/usr/bin/{name}")
+    from common.state import Store
+    from screen import ddc
+    store = Store(_state_db(tmp_path / "wage_pi.sqlite3"))
+    monkeypatch.setattr(ddc.shutil, "which", lambda name: f"/usr/bin/{name}")
     calls = []
 
     def fake_run(cmd, **kw):
@@ -538,55 +549,56 @@ def _ddc_setup(tmp_path, monkeypatch, ss, responses):
             out = out()
         return _Done(code, out)
 
-    monkeypatch.setattr(ss.subprocess, "run", fake_run)
-    restore = lambda: sqlite3.connect(db).execute(
-        "SELECT value FROM app_state WHERE key='screen_ddc_restore'").fetchone()
-    return calls, restore
+    monkeypatch.setattr(ddc.subprocess, "run", fake_run)
+    return store, calls, lambda: store.get("screen_ddc_restore")
 
 
 def test_screen_ddc_dims_and_restores(tmp_path, monkeypatch):
-    ss = _load_screen_save()
+    from screen.ddc import DdcDimmer
     level = {"v": 80}
     detect = "Display 1\n   I2C bus:  /dev/i2c-20\n   Monitor:  DZX:Z3:0\n\nInvalid display\n   I2C bus:  /dev/i2c-21\n"
     responses = {"detect": (0, detect), "getvcp": (0, lambda: f"VCP 10 C {level['v']} 100\n"), "setvcp": (0, "")}
-    calls, restore = _ddc_setup(tmp_path, monkeypatch, ss, responses)
-    dim = ss.DdcDimmer()
+    store, calls, restore = _ddc_setup(tmp_path, monkeypatch, responses)
+    seen = []
+    dim = DdcDimmer(store, seen.append)
     dim.apply(False)
     assert calls == []                                   # nichts gedimmt: kein ddcutil-Aufruf
     dim.apply(True)
-    assert calls[-1] == ["ddcutil", "--bus=20", "setvcp", "10", "0"] and restore()[0] == "80"
+    assert calls[-1] == ["ddcutil", "--bus=20", "setvcp", "10", "0"] and restore() == "80"
     level["v"] = 0
     dim.apply(True)                                      # nochmal dimmen: alter Wert bleibt 80, nicht 0
-    assert restore()[0] == "80"
+    assert restore() == "80"
     dim.apply(False)
-    assert calls[-1] == ["ddcutil", "--bus=20", "setvcp", "10", "80"] and restore()[0] == ""
-    assert ss._input_info["ddc"] == "bereit (Helligkeit 80)"
+    assert calls[-1] == ["ddcutil", "--bus=20", "setvcp", "10", "80"] and restore() == ""
+    assert dim.status == "bereit (Helligkeit 80)" and seen[-1] == dim.status
     assert sum(1 for c in calls if "detect" in c) == 1   # Bus nur einmal suchen
 
 
 def test_screen_ddc_restores_after_restart_and_reports_problems(tmp_path, monkeypatch):
-    ss = _load_screen_save()
+    from screen import ddc
     responses = {"detect": (0, "Display 1\n   I2C bus:  /dev/i2c-20\n"), "getvcp": (0, lambda: "VCP 10 C 0 100"),
                  "setvcp": (0, "")}
-    calls, restore = _ddc_setup(tmp_path, monkeypatch, ss, responses)
-    ss._put_state("screen_ddc_restore", "65")            # Pi ging gedimmt aus
-    ss.DdcDimmer().apply(False)
-    assert calls[-1][-1] == "65" and restore()[0] == ""
+    store, calls, restore = _ddc_setup(tmp_path, monkeypatch, responses)
+    store.put("screen_ddc_restore", "65")                # Pi ging gedimmt aus
+    ddc.DdcDimmer(store).apply(False)
+    assert calls[-1][-1] == "65" and restore() == ""
     # Monitor ohne DDC/CI
     responses["detect"] = (1, "No displays found")
-    nodd = ss.DdcDimmer()
+    nodd = ddc.DdcDimmer(store)
     nodd.apply(True)
-    assert "antwortet nicht" in ss._input_info["ddc"] and restore()[0] == ""
+    assert "antwortet nicht" in nodd.status and restore() == ""
     # ddcutil nicht installiert
-    monkeypatch.setattr(ss.shutil, "which", lambda name: None)
-    ss.DdcDimmer().apply(True)
-    assert "sudo apt install ddcutil" in ss._input_info["ddc"]
+    monkeypatch.setattr(ddc.shutil, "which", lambda name: None)
+    missing = ddc.DdcDimmer(store)
+    missing.apply(True)
+    assert "sudo apt install ddcutil" in missing.status
 
 
-def test_screen_black_mode_requests_ddc(tmp_path, monkeypatch):
+def test_screen_black_mode_requests_ddc(monkeypatch, runtime):
+    from screen import display
     ss = _load_screen_save()
-    monkeypatch.setattr(ss, "BACKLIGHT", None)
-    monkeypatch.setattr(ss, "_display_power", lambda on: True)
+    monkeypatch.setattr(display, "BACKLIGHT", None)
+    monkeypatch.setattr(display, "power", lambda on: True)
     monkeypatch.setattr(ss, "_set_blank", lambda on: None)
     wanted = []
     monkeypatch.setattr(ss._ddc, "request", wanted.append)
@@ -616,12 +628,12 @@ def test_kiosk_screen_blank_state(client):
 
 
 def test_screen_hdmi_falls_back_to_wlr_randr(tmp_path, monkeypatch):
-    ss = _load_screen_save()
+    from screen import display
     (tmp_path / "wayland-1").touch()
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    monkeypatch.setattr(ss, "BACKLIGHT", None)
-    monkeypatch.setattr(ss.shutil, "which", lambda name: None if name == "wlopm" else f"/usr/bin/{name}")
+    monkeypatch.setattr(display, "BACKLIGHT", None)
+    monkeypatch.setattr(display.shutil, "which", lambda name: None if name == "wlopm" else f"/usr/bin/{name}")
     listing = 'HDMI-A-1 "DZX Z3 0000000000000 (HDMI-A-1)"\n  Make: DZX\n  Enabled: yes\n'
     calls = []
 
@@ -629,27 +641,28 @@ def test_screen_hdmi_falls_back_to_wlr_randr(tmp_path, monkeypatch):
         calls.append(cmd)
         return _Done(stdout=listing if cmd == ["wlr-randr"] else "")
 
-    monkeypatch.setattr(ss.subprocess, "run", fake_run)
-    assert ss._display_power(False) is True
+    monkeypatch.setattr(display.subprocess, "run", fake_run)
+    assert display.power(False) is True
     assert calls == [["wlr-randr"], ["wlr-randr", "--output", "HDMI-A-1", "--off"]]
 
 
 def test_screen_without_wayland_does_nothing(tmp_path, monkeypatch):
-    ss = _load_screen_save()
+    from screen import display
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))  # kein wayland-Socket
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    monkeypatch.setattr(ss, "BACKLIGHT", None)
-    monkeypatch.setattr(ss.subprocess, "run", lambda *a, **k: pytest.fail("kein Aufruf erwartet"))
-    assert ss._display_power(False) is False
+    monkeypatch.setattr(display, "BACKLIGHT", None)
+    monkeypatch.setattr(display.subprocess, "run", lambda *a, **k: pytest.fail("kein Aufruf erwartet"))
+    assert display.power(False) is False
 
 
-def test_screen_backlight_preferred_over_hdmi(tmp_path, monkeypatch):
+def test_screen_backlight_preferred_over_hdmi(tmp_path, monkeypatch, runtime):
+    from screen import display
     ss = _load_screen_save()
     brightness = tmp_path / "brightness"
     brightness.write_text("255\n")
     (tmp_path / "max_brightness").write_text("200\n")
-    monkeypatch.setattr(ss, "BACKLIGHT", brightness)
-    monkeypatch.setattr(ss, "_display_power", lambda on: pytest.fail("HDMI-Weg nicht erwartet"))
+    monkeypatch.setattr(display, "BACKLIGHT", brightness)
+    monkeypatch.setattr(display, "power", lambda on: pytest.fail("HDMI-Weg nicht erwartet"))
     ss._screen_off_cmd()
     assert brightness.read_text() == "0\n"
     ss._screen_on_cmd()
@@ -657,7 +670,6 @@ def test_screen_backlight_preferred_over_hdmi(tmp_path, monkeypatch):
 
 
 def test_screen_decide_debug_mode_keeps_screen_on_and_pi_running():
-    from datetime import timedelta
     ss = _load_screen_save()
     up = ss.STARTUP_GRACE_SECONDS + 1
 
@@ -672,6 +684,51 @@ def test_screen_decide_debug_mode_keeps_screen_on_and_pi_running():
     assert ss.decide({}, up) == (False, False)                          # Datenbank nicht lesbar -> nichts tun
     assert ss.decide(cfg(30, auto_shutdown_after_minutes="0"), up) == (True, False)
     assert ss.decide(cfg(30, power_save_after_minutes="0"), up) == (False, True)
+
+
+def test_screen_step_publishes_shared_power_state(tmp_path, monkeypatch, runtime):
+    """Der Bildschirm-Dienst entscheidet fuer alle: LEDs/OLED folgen; Bedienung danach weckt sie sofort."""
+    from common import power
+    ss = _load_screen_save()
+    db = _state_db(tmp_path / "wage_pi.sqlite3")
+    monkeypatch.setattr(ss.store, "path", db)
+    actions = []
+    monkeypatch.setattr(ss, "_screen_off_cmd", lambda *a: actions.append("off"))
+    monkeypatch.setattr(ss, "_screen_on_cmd", lambda: actions.append("on"))
+    idle = (datetime.now(UTC) - timedelta(minutes=3)).isoformat()
+    ss.store.write({"last_activity_at": idle, "power_save_after_minutes": "1", "auto_shutdown_after_minutes": "0"})
+    start = ss._start_time
+    assert ss.step(start + 10) is False and power.shared_state()["power_save"] is False   # Schonzeit
+    assert ss.step(start + ss.STARTUP_GRACE_SECONDS + 1) is False and actions == ["off"]
+    state = power.shared_state()
+    assert state["power_save"] is True and state["since"]
+    assert power.follow({"last_activity_at": idle}, state) is True
+    later = (datetime.now(UTC) + timedelta(seconds=1)).isoformat()
+    assert power.follow({"last_activity_at": later}, state) is False      # Bedienung nach Beginn: sofort wach
+    # Touch: Bildschirm an, Bedienung sofort gespeichert; weitere Bedienung erst nach 30 s wieder gespeichert
+    ss._note_input()
+    ss.step(start + ss.STARTUP_GRACE_SECONDS + 2)
+    assert actions == ["off", "on"] and power.shared_state()["power_save"] is False
+    first = _state(db, "last_activity_at")
+    assert first != idle
+    ss._note_input()
+    ss.step(start + ss.STARTUP_GRACE_SECONDS + 3)
+    assert _state(db, "last_activity_at") == first
+
+
+def test_power_follow_and_fallback(runtime):
+    from common import power
+    old = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
+    assert power.follow({}, None) is None or power.shared_state() is not None
+    assert power.idle_power_save({"last_activity_at": old, "power_save_after_minutes": "2"}) is True
+    assert power.idle_power_save({"last_activity_at": old, "power_save_after_minutes": "0"}) is False
+    assert power.idle_power_save({}, fallback_idle=30) is False and power.idle_power_save({}, fallback_idle=61) is True
+    assert power.follow({}) is None                                       # Bildschirm-Dienst laeuft nicht
+    power.publish(True, old)
+    assert power.follow({"last_run_received_at": old}) is True
+    assert power.follow({"last_run_received_at": datetime.now(UTC).isoformat()}) is False
+    power.publish(False, old)
+    assert power.follow({}) is False and power.shared_state()["since"] == ""
 
 
 class _Ecodes:
@@ -689,32 +746,27 @@ class _Ev:
 
 
 def test_screen_classify_input_devices():
-    ss = _load_screen_save()
+    from screen.inputwatch import classify_device, is_wake_event
     e = _Ecodes
-    assert ss.classify_device({e.EV_ABS: [e.ABS_X, e.ABS_MT_POSITION_X], e.EV_KEY: [e.BTN_TOUCH]}, e) == "touch"
-    assert ss.classify_device({e.EV_ABS: [e.ABS_X], e.EV_KEY: [e.BTN_TOUCH]}, e) == "touch"
-    assert ss.classify_device({e.EV_ABS: [e.ABS_X, 0x01], e.EV_KEY: [e.BTN_LEFT]}, e) == "touch"   # absolute Maus
-    assert ss.classify_device({e.EV_REL: [e.REL_X], e.EV_KEY: [e.BTN_LEFT]}, e) == "mouse"
-    assert ss.classify_device({e.EV_KEY: list(range(1, 120))}, e) == "keyboard"
-    # Funkempfaenger "Consumer Control" mit Lautstaerke-Achse: frueher als Touch genommen (erstes EV_ABS-Geraet)
-    assert ss.classify_device({e.EV_ABS: [e.ABS_VOLUME], e.EV_KEY: [e.KEY_VOLUMEUP]}, e) is None
-    assert ss.classify_device({e.EV_KEY: [e.KEY_POWER]}, e) is None                            # Ein/Aus-Taste
-    assert ss.is_wake_event(_Ev(e.EV_ABS), e) and ss.is_wake_event(_Ev(e.EV_KEY, value=1), e)
-    assert not ss.is_wake_event(_Ev(e.EV_KEY, value=0), e) and not ss.is_wake_event(_Ev(e.EV_SYN), e)
+    assert classify_device({e.EV_ABS: [e.ABS_X, e.ABS_MT_POSITION_X], e.EV_KEY: [e.BTN_TOUCH]}, e) == "touch"
+    assert classify_device({e.EV_ABS: [e.ABS_X], e.EV_KEY: [e.BTN_TOUCH]}, e) == "touch"
+    assert classify_device({e.EV_ABS: [e.ABS_X, 0x01], e.EV_KEY: [e.BTN_LEFT]}, e) == "touch"   # absolute Maus
+    assert classify_device({e.EV_REL: [e.REL_X], e.EV_KEY: [e.BTN_LEFT]}, e) == "mouse"
+    assert classify_device({e.EV_KEY: list(range(1, 120))}, e) == "keyboard"
+    assert classify_device({e.EV_ABS: [e.ABS_VOLUME], e.EV_KEY: [e.KEY_VOLUMEUP]}, e) is None
+    assert classify_device({e.EV_KEY: [e.KEY_POWER]}, e) is None                            # Ein/Aus-Taste
+    assert is_wake_event(_Ev(e.EV_ABS), e) and is_wake_event(_Ev(e.EV_KEY, value=1), e)
+    assert not is_wake_event(_Ev(e.EV_KEY, value=0), e) and not is_wake_event(_Ev(e.EV_SYN), e)
 
 
-def test_screen_input_watcher_watches_all_devices(tmp_path, monkeypatch):
+def test_screen_input_watcher_watches_all_devices(tmp_path, monkeypatch, runtime):
     """Touch auf dem zweiten Geraet weckt den Bildschirm; Geraete ohne Zugriff und Abstecken werden gemeldet."""
     import os
-    import sqlite3
     import threading
     import types
+    from common import ramfile
     ss = _load_screen_save()
-    db = tmp_path / "wage_pi.sqlite3"
-    with sqlite3.connect(db) as c:
-        c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
-    monkeypatch.setattr(ss, "DB", db)
-    monkeypatch.setattr(ss, "TOUCH_RETRY_SECONDS", 0.2)
+    monkeypatch.setattr(ss._watcher, "retry_seconds", 0.2)
     e = _Ecodes
     pipes, events, present = {}, {}, {"event0", "event1", "event2"}
     caps = {"event0": ("Funkempfaenger Consumer Control", {e.EV_ABS: [e.ABS_VOLUME]}),
@@ -757,35 +809,48 @@ def test_screen_input_watcher_watches_all_devices(tmp_path, monkeypatch):
             time.sleep(0.02)
         return False
 
-    t = threading.Thread(target=ss._input_watcher, daemon=True)
+    info = ss._watcher.info
+    t = threading.Thread(target=ss._watcher.run, daemon=True)
     t.start()
     try:
-        assert wait_for(lambda: ss._input_info["devices"] == ["ILITEK Multi-Touch (touch)"])
-        assert ss._input_info["denied"] == 1
+        assert wait_for(lambda: info["devices"] == ["ILITEK Multi-Touch (touch)"])
+        assert info["denied"] == 1
         ss._screen_off = True
         events["event1"] = [_Ev(e.EV_ABS, e.ABS_MT_POSITION_X, 300), _Ev(e.EV_SYN, 0, 0)]
         os.write(pipes["event1"]._w, b"x")
         assert wait_for(lambda: ss._touch_wakeup and ss._wake.is_set())
-        with sqlite3.connect(db) as c:
-            stored = json.loads(c.execute("SELECT value FROM app_state WHERE key='screen_input'").fetchone()[0])
+        stored = ramfile.read_json(ramfile.SCREEN_INPUT_FILE)        # im Arbeitsspeicher, nicht in der Datenbank
         assert stored["devices"] == ["ILITEK Multi-Touch (touch)"] and stored["last_input_at"]
         # Monitor schaltet den Touch im Standby ab: wird vermerkt
         present.discard("event1")
         os.write(pipes["event1"]._w, b"x")
-        assert wait_for(lambda: ss._input_info["lost_while_off"] == 1 and ss._input_info["devices"] == [])
+        assert wait_for(lambda: info["lost_while_off"] == 1 and info["devices"] == [])
     finally:
-        ss._stop_watcher.set()
+        ss._watcher.stop.set()
         t.join(2)
         ss._screen_off = False
 
 
-def test_hardware_config_reports_screen_input(client):
-    from backend.database import db_cursor
+def test_hardware_config_reports_screen_input(client, runtime):
+    from common import ramfile
     info = {"devices": ["ILITEK Multi-Touch (touch)"], "denied": 0, "error": "", "last_input_at": "", "lost_while_off": 0}
-    with db_cursor() as (_, cur):
-        cur.execute("INSERT INTO app_state(key,value) VALUES('screen_input',?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(info),))
+    ramfile.write_json(ramfile.SCREEN_INPUT_FILE, info)
     assert client.get("/api/v1/config/hardware").json()["screen_input"] == info
+    assert client.get("/api/v1/screen/diagnostics").json()["screen_input"] == info
+
+
+def test_screen_activity_throttled(client):
+    from backend.database import db_cursor
+    assert client.post("/api/v1/screen/activity").json()["ok"] is True
+    with db_cursor() as (_, cur):
+        first = cur.execute("SELECT value FROM app_state WHERE key='last_activity_at'").fetchone()["value"]
+    time.sleep(0.01)
+    client.post("/api/v1/screen/activity")                    # gleich danach: nicht erneut geschrieben
+    with db_cursor() as (_, cur):
+        assert cur.execute("SELECT value FROM app_state WHERE key='last_activity_at'").fetchone()["value"] == first
+    client.post("/api/v1/screen/wake")                        # Wecken schreibt immer
+    with db_cursor() as (_, cur):
+        assert cur.execute("SELECT value FROM app_state WHERE key='last_activity_at'").fetchone()["value"] != first
 
 
 def _fake_scale(monkeypatch, response=None, exc=None):
@@ -997,16 +1062,17 @@ def test_screen_recently_touched_keeps_screen_on():
 
 def test_screen_ddc_does_not_dim_after_wake(tmp_path, monkeypatch):
     """Kommt waehrend des langsamen Dimmens das Aufwachen, wird nicht mehr gedimmt (frueher: kurz schwarz)."""
-    ss = _load_screen_save()
-    dim = ss.DdcDimmer()
+    from screen.ddc import DdcDimmer
+    box = {}
 
     def getvcp():
-        with dim._cond:
-            dim._want = False                    # Touch weckt, waehrend ddcutil noch die Helligkeit liest
+        with box["dim"]._cond:
+            box["dim"]._want = False             # Touch weckt, waehrend ddcutil noch die Helligkeit liest
         return "VCP 10 C 80 100"
 
     responses = {"detect": (0, "Display 1\n   I2C bus:  /dev/i2c-20\n"), "getvcp": (0, getvcp), "setvcp": (0, "")}
-    calls, restore = _ddc_setup(tmp_path, monkeypatch, ss, responses)
+    store, calls, restore = _ddc_setup(tmp_path, monkeypatch, responses)
+    dim = box["dim"] = DdcDimmer(store)
     dim.apply(True)
     assert not [c for c in calls if "setvcp" in c]          # nicht gedimmt
     assert restore() is None and dim.pending_restore() is False

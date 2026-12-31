@@ -1,5 +1,4 @@
 import os
-import sqlite3
 import time
 from functools import partial
 from pathlib import Path
@@ -8,24 +7,23 @@ from pathlib import Path
 # nicht pi/. Ohne das Elternverzeichnis liessen sich backend/ und common/ nicht importieren.
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.runtime import ServiceStop, get_pi_ip, install_stop_handler, seconds_since, seconds_since_latest, system_stop_kind  # noqa: E402
+from common import power  # noqa: E402
+from common.runtime import ServiceStop, Watchdog, get_pi_ip, install_stop_handler, seconds_since, system_stop_kind  # noqa: E402
+from common.state import CachedReader, ChangeWriter, Store  # noqa: E402
 from datetime import UTC
 
-DB = Path(__file__).resolve().parents[1] / "data" / "wage_pi.sqlite3"
 OLED_ADDRESS = int(os.getenv("WAGE_PI_OLED_ADDRESS", "0x3c"), 16)
 REINIT_SECONDS = 10
+CONFIG_KEYS = ("pi_oled_rotation", "pi_oled_driver", "power_save_after_minutes", "last_run_received_at",
+               "last_activity_at", "pi_mode", "pi_mode_boot", "pi_mode_since", "games_join", "active_person_id")
+
+store = Store()
+_config = CachedReader(store, CONFIG_KEYS, ttl=1.0)
+_status_writer = ChangeWriter(store)
 
 
 def _get_hw_config() -> dict:
-    try:
-        with sqlite3.connect(DB) as c:
-            rows = c.execute(
-                "SELECT key, value FROM app_state WHERE key IN ('pi_oled_rotation','pi_oled_driver','power_save_after_minutes','last_run_received_at','last_activity_at',"
-                "'pi_mode','pi_mode_boot','pi_mode_since','games_join')"
-            ).fetchall()
-            return {r[0]: r[1] for r in rows}
-    except Exception:
-        return {}
+    return _config.get()
 
 
 _service_start = time.time()
@@ -42,20 +40,18 @@ def _games_join(hw: dict) -> dict | None:
 
 
 def _is_power_save() -> bool:
+    """Energiesparen wie der Bildschirm-Dienst (gemeinsamer Zustand, common/power.py); laeuft er nicht, selbst
+    rechnen (ohne Lauf und ohne Bedienung: kein Energiesparen)."""
     if time.time() - _service_start < STARTUP_GRACE_SECONDS:
         return False
     try:
         hw = _get_hw_config()
         if _games_join(hw) is not None:
             return False  # Spiele-Modus: Raumcode bleibt sichtbar (wie der Bildschirm)
-        minutes = int(hw.get("power_save_after_minutes", "1"))
-        if minutes == 0:
-            return False
-        # Inaktivitaet = Zeit seit dem letzten Lauf oder der letzten Bedienung
-        age = seconds_since_latest(hw.get("last_run_received_at"), hw.get("last_activity_at"))
-        if age is None:
-            return False  # noch kein Lauf / keine Bedienung -> kein Power-Save
-        return age / 60 >= minutes
+        followed = power.follow(hw)
+        if followed is not None:
+            return followed
+        return power.idle_power_save(hw)
     except Exception:
         return False
 
@@ -91,59 +87,51 @@ def _local_midnight_utc_iso() -> str:
     return local_midnight.astimezone(UTC).isoformat()
 
 
-_last_status = None
-
-
 def set_status(v: str):
-    """oled_status in die DB schreiben, aber nur bei Änderung. Vorher alle 2 s (rund 43.000
-    Schreibvorgänge pro Tag auf die SD-Karte), obwohl sich der Wert fast nie ändert."""
-    global _last_status
-    if v == _last_status:
-        return
-    try:
-        with sqlite3.connect(DB) as c:
-            c.execute(
-                "INSERT INTO app_state(key,value) VALUES('oled_status',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (v,),
-            )
-            c.commit()
-        _last_status = v
-    except Exception:
-        pass
+    """oled_status in die DB schreiben, aber nur bei Änderung (frueher alle 2 s: ~43.000 Schreibvorgänge am Tag)."""
+    _status_writer.put("oled_status", v)
+
+
+_runs_today: tuple | None = None   # (Tagesbeginn, neueste Lauf-ID, Anzahl)
 
 
 def get_runtime_status() -> dict:
-    with sqlite3.connect(DB) as c:
-        c.row_factory = sqlite3.Row
-        app = {r["key"]: r["value"] for r in c.execute("SELECT key,value FROM app_state")}
-        active = int(app.get("active_person_id", "1"))
+    """Anzeige-Daten. "Laeufe heute" wird nur neu gezaehlt, wenn ein Lauf dazukam oder ein neuer Tag beginnt
+    (frueher alle 2 s eine Zaehlung ueber alle Laeufe, dazu die ganze Tabelle app_state)."""
+    global _runs_today
+    hw = _get_hw_config()
+    try:
+        active = int(hw.get("active_person_id", "1"))
+    except (TypeError, ValueError):
+        active = 1
+    c = store.connect(readonly=True)
+    try:
         person = c.execute("SELECT id,name FROM persons WHERE id=?", (active,)).fetchone()
         dev = c.execute("SELECT last_seen_at FROM devices ORDER BY last_seen_at DESC LIMIT 1").fetchone()
-        runs_today = c.execute(
-            "SELECT COUNT(*) FROM runs WHERE COALESCE(measured_at, received_at) >= ?",
-            (_local_midnight_utc_iso(),),
-        ).fetchone()[0]
+        last_id = (c.execute("SELECT MAX(id) FROM runs").fetchone() or (None,))[0]
+        midnight = _local_midnight_utc_iso()
+        if _runs_today is None or _runs_today[:2] != (midnight, last_id):
+            count = c.execute("SELECT COUNT(*) FROM runs WHERE measured_at >= ?",
+                              (midnight,)).fetchone()[0]
+            _runs_today = (midnight, last_id, count)
+    finally:
+        c.close()
     ip = get_pi_ip()
-    last_seen = dev["last_seen_at"] if dev else None
+    last_seen = dev[0] if dev else None
     age = seconds_since(last_seen)
     online = age is not None and age <= OFFLINE_THRESHOLD_SECONDS
     return {
         "url": f"http://{ip}:8000",
         "ip": ip,
-        "person": dict(person) if person else {"id": 1, "name": "Unbekannt"},
+        "person": {"id": person[0], "name": person[1]} if person else {"id": 1, "name": "Unbekannt"},
         "last_seen": last_seen,
         "scale_online": online,
-        "runs_today": runs_today,
+        "runs_today": _runs_today[2],
     }
 
 
 def _led_shutdown_flag() -> bool:
-    try:
-        with sqlite3.connect(DB) as c:
-            row = c.execute("SELECT value FROM app_state WHERE key='led_shutdown'").fetchone()
-        return bool(row and row[0] == "1")
-    except Exception:
-        return False
+    return store.get("led_shutdown") == "1"
 
 
 def show_stop_screen(dev, Image, ImageDraw) -> None:
@@ -185,8 +173,10 @@ if __name__ == "__main__":
     last_try = 0.0
 
     install_stop_handler()
+    watchdog = Watchdog()
     try:
         while True:
+            watchdog.ping()
             now = time.time()
             if dev is None and now - last_try >= REINIT_SECONDS:
                 last_try = now
@@ -220,7 +210,7 @@ if __name__ == "__main__":
                 if _is_power_save():
                     dev.hide()
                     set_status("power_save")
-                    time.sleep(10)  # Im Power-Save seltener prüfen
+                    time.sleep(3)  # Im Power-Save seltener prüfen (Aufwachen nach Bedienung/Lauf: hoechstens 3 s)
                     continue
                 else:
                     dev.show()

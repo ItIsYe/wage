@@ -2,6 +2,8 @@ import sqlite3
 
 from fastapi import APIRouter, HTTPException
 
+from common.state import write_values
+
 from .database import db_cursor, utc_now_iso
 from .schemas import PersonCreate, PersonUpdate
 
@@ -9,10 +11,7 @@ router = APIRouter(prefix="/api/v1/persons", tags=["persons"])
 
 
 def _set_active_person(cur, person_id: int):
-    cur.execute(
-        "INSERT INTO app_state(key, value) VALUES('active_person_id', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        (str(person_id),),
-    )
+    write_values(cur, {"active_person_id": str(person_id)})
     # Historie fuer die Zuordnung verspaetet eintreffender Laeufe (siehe api_runs._person_at)
     cur.execute("INSERT INTO person_activations (person_id, activated_at) VALUES (?, ?)", (person_id, utc_now_iso()))
 

@@ -64,4 +64,52 @@
 </div>
 
 <div id="status-grid" class="grid"></div>
+
+<div class="card" id="health">
+  <div class="card-head"><b>🩺 Gesundheit des Pi</b> <small id="health-age" class="hint"></small></div>
+  <div id="health-warnings"></div>
+  <div id="health-grid" class="health-grid"><small>Wird geladen …</small></div>
+  <table class="svc-table">
+    <thead><tr><th>Dienst</th><th>Zustand</th><th>läuft seit</th><th>Neustarts</th></tr></thead>
+    <tbody id="health-services"></tbody>
+  </table>
+  <small class="hint">Neustarts zählen seit dem Start des Pi (auch durch die Überwachung, wenn ein Dienst hing).</small>
+</div>
+
+<div class="card" id="logs">
+  <b>📜 Protokolle</b>
+  <div class="log-controls">
+    <select id="log-source"></select>
+    <select id="log-lines"><option>100</option><option selected>200</option><option>500</option><option>1000</option></select>
+    <label class="inline"><input type="checkbox" id="log-errors"> nur Fehler/Warnungen</label>
+    <button class="btn-secondary" onclick="loadLogs()">Anzeigen</button>
+  </div>
+  <div id="log-hint" class="msg"></div>
+  <pre id="log-view" class="log-view" hidden></pre>
+</div>
+
+<div class="card" id="backup">
+  <b>💾 Sicherung der Daten</b>
+  <small class="hint">Läufe, Personen und alle Einstellungen. Einmal am Tag sichert der Pi automatisch (auf die SD-Karte
+    und – falls einer steckt – auf einen USB-Stick).</small>
+  <div id="backup-auto" class="hint"></div>
+  <div class="btn-row">
+    <a class="btn btn-secondary" href="/api/v1/system/backup/download">⬇️ Herunterladen</a>
+    <button class="btn-secondary" id="btn-backup-usb" onclick="backupUsb()" hidden>Auf USB-Stick sichern</button>
+    <button class="btn-secondary" onclick="backupLocal()">Jetzt auf SD-Karte sichern</button>
+  </div>
+  <div id="backup-msg" class="msg"></div>
+  <details>
+    <summary>Gespeicherte Sicherungen und Wiederherstellen</summary>
+    <div id="backup-list"></div>
+    <div class="restore-box">
+      <b>Wiederherstellen</b>
+      <small class="hint">Ersetzt ALLE Läufe, Personen und Einstellungen durch die Sicherung. Der jetzige Stand wird vorher
+        auf der SD-Karte gesichert.</small>
+      <input type="file" id="restore-file" accept=".sqlite3,.db,application/octet-stream">
+      <button class="btn-danger" onclick="restoreBackup()">Wiederherstellen</button>
+    </div>
+  </details>
+</div>
 {% endblock %}
+{% block scripts %}<script src="/static/page-status.js?v=1"></script>{% endblock %}

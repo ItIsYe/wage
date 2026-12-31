@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import time
 
 import httpx
 from fastapi import APIRouter, HTTPException, Response
@@ -12,6 +13,7 @@ from pydantic import BaseModel
 from common import mode as mode_mod
 from common import sound as sound_mod
 from common.runtime import seconds_since
+from common.state import read_keys
 
 from .database import db_cursor
 
@@ -20,13 +22,22 @@ router = APIRouter(prefix="/api/v1/mode", tags=["mode"])
 GAMES_HEALTH_URL = os.getenv("WAGE_GAMES_HEALTH_URL", f"http://127.0.0.1:{mode_mod.GAMES_PORT}/api/health")
 
 
-def _games_service_ok() -> bool:
+_games_ok_cache: dict = {"at": -1e9, "ok": False}
+
+
+def games_service_ok() -> bool:
     """Laeuft der Spieldienst? Nur dann springt der Pi-Bildschirm auf den Spielbildschirm
-    (sonst stuende dort eine Fehlerseite, von der er nicht mehr zurueckkommt)."""
+    (sonst stuende dort eine Fehlerseite, von der er nicht mehr zurueckkommt). 3 s gecacht: der Status-Stream
+    jeder offenen Seite fragt im Spiele-Modus danach."""
+    now = time.monotonic()
+    if now - _games_ok_cache["at"] < 3.0:
+        return _games_ok_cache["ok"]
     try:
-        return httpx.get(GAMES_HEALTH_URL, timeout=1.0).status_code == 200
+        ok = httpx.get(GAMES_HEALTH_URL, timeout=1.0).status_code == 200
     except httpx.HTTPError:
-        return False
+        ok = False
+    _games_ok_cache.update(at=time.monotonic(), ok=ok)
+    return ok
 
 
 class ModeIn(BaseModel):
@@ -63,8 +74,7 @@ def _snapshot() -> dict:
         row = cur.execute("SELECT value FROM app_state WHERE key='network_status'").fetchone()
         keys = ((mode_mod.K_MODE, mode_mod.K_MODE_BOOT, mode_mod.K_MODE_SINCE, mode_mod.K_GAMES_JOIN) + SCREEN_KEYS
                 + sound_mod.KEYS + (sound_mod.TEST_KEY,))
-        values = {r["key"]: r["value"] for r in cur.execute(
-            f"SELECT key, value FROM app_state WHERE key IN ({','.join('?' * len(keys))})", keys)}
+        values = read_keys(conn, keys)
     try:
         games_net = (json.loads(row["value"]) if row else {}).get("games") or {}
     except ValueError:
@@ -78,7 +88,7 @@ def _snapshot() -> dict:
                        "qr_text": mode_mod.wifi_qr_text(wifi["ssid"], wifi["password"])},
         # Zustand laut Netzwerkdienst: active, band, channel, clients, fallback, error
         "games_network": games_net,
-        "games_service_ok": _games_service_ok() if current == mode_mod.MODE_GAMES else None,
+        "games_service_ok": games_service_ok() if current == mode_mod.MODE_GAMES else None,
         # Raumcode und Spieladresse vom Spieldienst (nur im Spiele-Modus; {} solange er nichts veroeffentlicht hat)
         "join": mode_mod.published_join(values),
         # Schwarzbild im Energiesparmodus (nur der Kiosk am Pi zeigt es an; diese Abfrage macht er ohnehin)

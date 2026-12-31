@@ -11,6 +11,8 @@ import secrets
 import sqlite3
 from dataclasses import asdict, dataclass, field
 
+from common.state import read_keys, write_values
+
 MODES = ("ap", "ap_client")
 MODE_LABELS = {
     "ap": "Nur Waage-WLAN",
@@ -232,16 +234,11 @@ def choose_channel(scan: list[tuple[int, int, str]], ap_ssid: str, current: int 
 
 # --- Speicherung -----------------------------------------------------------------------------
 def read_state(conn: sqlite3.Connection, keys) -> dict[str, str]:
-    keys = tuple(keys)
-    q = ",".join("?" * len(keys))
-    return {r[0]: r[1] for r in conn.execute(f"SELECT key, value FROM app_state WHERE key IN ({q})", keys)}
+    return read_keys(conn, keys)
 
 
 def write_state(conn: sqlite3.Connection, values: dict[str, str]) -> None:
-    conn.executemany(
-        "INSERT INTO app_state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        list(values.items()),
-    )
+    write_values(conn, values)
 
 
 def load(conn: sqlite3.Connection) -> NetworkSettings:

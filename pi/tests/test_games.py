@@ -50,7 +50,7 @@ def test_mode_resets_after_reboot(monkeypatch):
 
 def test_mode_api_and_guards(client, monkeypatch):
     from backend import api_mode
-    monkeypatch.setattr(api_mode, "_games_service_ok", lambda: True)
+    monkeypatch.setattr(api_mode, "games_service_ok", lambda: True)
     m = client.get("/api/v1/mode").json()
     assert m["mode"] == "scale" and m["games_wifi"]["ssid"] == "Wage-Spiele"
     pw = m["games_wifi"]["password"]
@@ -525,9 +525,9 @@ def test_scale_duel_order_points_and_skip():
 
 
 def test_wheel_through_service_with_real_runs(games, client, monkeypatch):
-    from games import scale_games
-    monkeypatch.setattr(scale_games, "SPIN_SECONDS", 0.05)
-    monkeypatch.setattr(scale_games, "POLL_SECONDS", 0.0)
+    from games import scale_base, scale_wheel
+    monkeypatch.setattr(scale_wheel, "SPIN_SECONDS", 0.05)
+    monkeypatch.setattr(scale_base, "POLL_SECONDS", 0.0)
     gc, service = games
     code = service.hub.room.code
     client.post("/api/v1/persons", json={"name": "Anna"})
@@ -1422,10 +1422,10 @@ def test_host_state_without_catalog_during_game(games):
 
 
 def test_web_perf_gzip_and_cache(client):
-    r = client.get("/static/app.js?v=1", headers={"accept-encoding": "gzip"})
+    r = client.get("/static/page-config.js?v=1", headers={"accept-encoding": "gzip"})
     assert r.status_code == 200 and r.headers["content-encoding"] == "gzip"
     assert "immutable" in r.headers["cache-control"]
-    r = client.get("/static/app.js", headers={"accept-encoding": "gzip"})
+    r = client.get("/static/page-config.js", headers={"accept-encoding": "gzip"})
     assert r.headers["cache-control"] == "no-cache"
     assert client.get("/", headers={"accept-encoding": "gzip"}).headers.get("content-encoding") == "gzip"
     assert client.get("/api/v1/status", headers={"accept-encoding": "gzip"}).headers.get("content-encoding") is None
@@ -1452,11 +1452,11 @@ def test_led_strip_sizes_default():
     _sys.path.insert(0, leds_dir)
     try:
         led = importlib.import_module("led_service")
-        led._hw_config_cache, led._hw_config_cache_at = {"pi_led_strip_sizes": "10, 20,5"}, time.time() + 999
+        led._config.prime({"pi_led_strip_sizes": "10, 20,5"}, hold=999)
         assert led._get_strip_config() == [10, 20, 5] and led._get_led_count() == 35
-        led._hw_config_cache = {"pi_led_strip_sizes": "kaputt"}
+        led._config.prime({"pi_led_strip_sizes": "kaputt"}, hold=999)
         assert led._get_strip_config() == [80, 80, 82, 82]
-        led._hw_config_cache = {}
+        led._config.prime({}, hold=999)
         assert led._get_strip_config() == [80, 80, 82, 82]
     finally:
         _sys.path.remove(leds_dir)

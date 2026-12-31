@@ -1,0 +1,295 @@
+"""Gemeinsame Helfer der Dienste (Zustand, Watchdog, Unterspannung, Takt) und die neuen System-Seiten
+(Gesundheit, Protokolle, Sicherung)."""
+import importlib
+import socket
+import sqlite3
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+PI_DIR = Path(__file__).resolve().parents[1]
+LEDS_DIR = str(PI_DIR / "leds")
+
+
+# --- common/state.py ---------------------------------------------------------------------------
+def _db(path):
+    with sqlite3.connect(path) as c:
+        c.execute("CREATE TABLE app_state(key TEXT PRIMARY KEY, value TEXT)")
+    return path
+
+
+def test_store_never_creates_database(tmp_path):
+    from common.state import Store
+    store = Store(tmp_path / "fehlt.sqlite3")
+    assert store.read(("a",)) is None and store.get("a", "x") == "x" and store.write({"a": "1"}) is False
+    assert not (tmp_path / "fehlt.sqlite3").exists()
+    store = Store(_db(tmp_path / "db.sqlite3"))
+    assert store.write({"a": "1", "b": None}) and store.read(("a", "b", "c")) == {"a": "1", "b": ""}
+    assert store.get("a") == "1" and store.get("c") is None
+
+
+def test_cached_reader_keeps_last_values(tmp_path):
+    from common.state import CachedReader, Store
+    db = _db(tmp_path / "db.sqlite3")
+    store = Store(db)
+    store.put("a", "1")
+    now = [0.0]
+    reader = CachedReader(store, ("a",), ttl=1.0, clock=lambda: now[0])
+    assert reader.get() == {"a": "1"} and reader.ok
+    store.put("a", "2")
+    assert reader.get() == {"a": "1"}                 # noch im Cache
+    now[0] = 1.5
+    assert reader.get() == {"a": "2"}
+    store.path = tmp_path / "weg.sqlite3"             # Datenbank kurz nicht lesbar: letzter Stand bleibt
+    now[0] = 3.0
+    assert reader.get() == {"a": "2"} and not reader.ok
+
+
+def test_change_writer_writes_only_changes(tmp_path):
+    from common.state import ChangeWriter, Store
+    store = Store(_db(tmp_path / "db.sqlite3"))
+    writes = []
+    real_put = store.put
+    store.put = lambda k, v: writes.append((k, v)) or real_put(k, v)
+    w = ChangeWriter(store)
+    for value in ("a", "a", "a", "b", "b"):
+        w.put("led_status", value)
+    assert writes == [("led_status", "a"), ("led_status", "b")]
+    store.path = tmp_path / "weg.sqlite3"
+    assert w.put("led_status", "c") is False and w.put("led_status", "c") is False   # wird wiederholt
+
+
+# --- Watchdog -----------------------------------------------------------------------------------
+def test_watchdog_notifies_systemd(tmp_path, monkeypatch):
+    from common.runtime import Watchdog
+    sock_path = str(tmp_path / "notify")
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    server.bind(sock_path)
+    server.settimeout(1)
+    monkeypatch.setenv("NOTIFY_SOCKET", sock_path)
+    now = [100.0]
+    wd = Watchdog({"WATCHDOG_USEC": "90000000"}, clock=lambda: now[0])
+    assert wd.enabled and wd.interval == 30.0
+    wd.ping()
+    assert server.recv(64) == b"WATCHDOG=1"
+    wd.ping()                                          # zu frueh: nichts
+    now[0] += 31
+    wd.ping()
+    assert server.recv(64) == b"WATCHDOG=1"
+    server.settimeout(0.05)
+    with pytest.raises(socket.timeout):
+        server.recv(64)
+    server.close()
+    assert not Watchdog({}).enabled and not Watchdog({"WATCHDOG_USEC": "1000", "WATCHDOG_PID": "1"}).enabled
+
+
+# --- Unterspannung ------------------------------------------------------------------------------
+def test_undervoltage_guard_cuts_and_recovers():
+    sys.path.insert(0, LEDS_DIR)
+    try:
+        from undervoltage import UndervoltageGuard
+    finally:
+        sys.path.remove(LEDS_DIR)
+    now = [0.0]
+    value = [0x50005]                                  # Unterspannung jetzt + seit dem Start
+    guard = UndervoltageGuard(read=lambda: value[0], clock=lambda: now[0])
+    assert guard.update() == 0.75 and guard.limit(1200) == 900 and guard.events == 1
+    now[0] = 6                                          # naechste Pruefung, aber Senkung erst nach 15 s
+    assert guard.update() == 0.75
+    for t in range(20, 200, 16):
+        now[0] = t
+        guard.update()
+    assert guard.factor == 0.3 and guard.limit(1200) == 360 and guard.limit(0) == 360   # Untergrenze
+    value[0] = 0x50000                                  # vorbei (nur noch "seit dem Start")
+    now[0] = 400
+    assert guard.update() == 0.3                       # erst 5 min Ruhe
+    now[0] = 500
+    assert guard.update() == 0.4
+    now[0] = 530
+    assert guard.update() == 0.4                       # +10 % je Minute
+    now[0] = 1200
+    for t in range(1200, 1800, 61):
+        now[0] = t
+        guard.update()
+    assert guard.factor == 1.0 and guard.limit(1200) == 1200 and guard.limit(0) == 0
+    info = guard.info(1200)
+    assert info["available"] and not info["undervoltage"] and info["events"] >= 3
+
+
+def test_undervoltage_guard_without_pi():
+    sys.path.insert(0, LEDS_DIR)
+    try:
+        from undervoltage import UndervoltageGuard
+    finally:
+        sys.path.remove(LEDS_DIR)
+    guard = UndervoltageGuard(read=lambda: None, clock=lambda: 0.0)
+    assert guard.update() == 1.0 and guard.info(800)["available"] is False
+
+
+def test_health_decode_and_warnings():
+    from common import health
+    t = health.decode_throttled(0x50005)
+    assert t["undervoltage_now"] and t["throttled_now"] and t["undervoltage_since_boot"]
+    w = health.warnings(t, 82.0, {"total_mb": 4000, "available_mb": 200}, {"used_pct": 95, "free_gb": 1.2})
+    assert len(w) == 4 and "Unterspannung" in w[0]
+    assert health.warnings(health.decode_throttled(0), 50.0, None, None) == []
+    assert "Seit dem Start" in health.warnings(health.decode_throttled(0x10000), None, None, None)[0]
+    assert health.decode_throttled(None) is None
+
+
+# --- LED-Takt -----------------------------------------------------------------------------------
+def test_led_frame_clock_adapts():
+    sys.path.insert(0, LEDS_DIR)
+    try:
+        led = importlib.import_module("led_service")
+    finally:
+        sys.path.remove(LEDS_DIR)
+    now = [0.0]
+    sleeps = []
+    clock = led.FrameClock(clock=lambda: now[0])
+    for _ in range(50):                                # 5 ms Rechenzeit je Bild: 25 Bilder/s
+        clock.begin()
+        now[0] += 0.005
+        clock.wait(False, sleep=lambda s: (sleeps.append(s), now.__setitem__(0, now[0] + s)))
+    assert clock.period(False) == pytest.approx(0.04)
+    for _ in range(80):                                # 30 ms je Bild: langsamer, hoechstens 80 ms
+        clock.begin()
+        now[0] += 0.030
+        clock.wait(False, sleep=lambda s: now.__setitem__(0, now[0] + s))
+    assert 0.07 <= clock.period(False) <= 0.08
+    assert clock.period(True) == led.ANIM_SECONDS_POWERSAVE
+
+
+def test_led_power_save_follows_screen(runtime, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from common import power
+    sys.path.insert(0, LEDS_DIR)
+    try:
+        led = importlib.import_module("led_service")
+    finally:
+        sys.path.remove(LEDS_DIR)
+    old = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
+    led._config.prime({"last_activity_at": old, "power_save_after_minutes": "1"}, hold=999)
+    monkeypatch.setattr(led, "_service_start", 0.0)
+    monkeypatch.setattr(led, "_shared_power", (-1e9, None))
+    assert led._is_power_save() is True                # Bildschirm-Dienst laeuft nicht: selbst gerechnet
+    power.publish(False)
+    monkeypatch.setattr(led, "_shared_power", (-1e9, None))
+    assert led._is_power_save() is False               # Bildschirm-Dienst sagt: an (z.B. Debug-Modus)
+    power.publish(True, (datetime.now(UTC) - timedelta(seconds=5)).isoformat())
+    monkeypatch.setattr(led, "_shared_power", (-1e9, None))
+    assert led._is_power_save() is True
+
+
+# --- Gesundheit und Protokolle (API) -------------------------------------------------------------
+def test_health_endpoint(client, runtime, monkeypatch):
+    from backend import api_health
+    from common import health, ramfile
+    shown = "Id=wage-pi-leds.service\nActiveState=active\nSubState=running\nNRestarts=2\nWatchdogUSec=1min 30s\n\n" \
+            "Id=wage-pi-oled.service\nActiveState=failed\nSubState=failed\nNRestarts=5\nWatchdogUSec=0\n"
+    monkeypatch.setattr(api_health.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=shown, stderr="", returncode=0))
+    monkeypatch.setattr(health, "throttled", lambda: 0x50005)
+    monkeypatch.setattr(api_health, "_cache", {"at": -1e9, "data": None})
+    ramfile.write_json(ramfile.LED_POWER_FILE, {"factor": 0.75, "effective_ma": 900})
+    h = client.get("/api/v1/system/health").json()
+    leds = next(s for s in h["services"] if s["key"] == "leds")
+    assert leds["active"] == "active" and leds["restarts"] == 2 and leds["watchdog"] is True
+    assert any("Unterspannung" in w for w in h["warnings"]) and any("OLED" in w for w in h["warnings"])
+    assert h["throttle"]["undervoltage_now"] and h["led_power"]["factor"] == 0.75
+    # Status-Stream bekommt die Hinweise (fuer das Banner auf allen Seiten)
+    monkeypatch.setattr(api_health, "_warn_cache", {"at": -1e9, "data": []})
+    from backend import api_status
+    monkeypatch.setattr(api_status, "_status_cache", {})
+    s = client.get("/api/v1/status").json()
+    assert any("Unterspannung" in w for w in s["warnings"])
+    assert s["kiosk"]["mode"] == "scale" and s["kiosk"]["screen_blank"] is False and s["kiosk"]["sound"]["volume"] >= 0
+
+
+def test_logs_endpoint(client, monkeypatch, tmp_path):
+    from backend import api_health
+    calls = []
+
+    def fake_run(cmd, **k):
+        calls.append(cmd)
+        return SimpleNamespace(stdout="2026-12-31 a\n2026-12-31 Traceback x\n2026-12-31 ok\n", stderr="", returncode=0)
+
+    monkeypatch.setattr(api_health.subprocess, "run", fake_run)
+    d = client.get("/api/v1/system/logs", params={"service": "leds", "lines": 50}).json()
+    assert calls[-1][:3] == ["journalctl", "-u", "wage-pi-leds"] and "50" in calls[-1] and len(d["lines"]) == 3
+    d = client.get("/api/v1/system/logs", params={"service": "leds", "errors_only": True}).json()
+    assert d["lines"] == ["2026-12-31 Traceback x"]
+    assert client.get("/api/v1/system/logs", params={"service": "/etc/passwd"}).status_code == 400
+    monkeypatch.setattr(api_health, "LOG_DIR", tmp_path)
+    (tmp_path / "update.log").write_text("\n".join(f"Zeile {i}" for i in range(500)))
+    d = client.get("/api/v1/system/logs", params={"service": "update", "lines": 10}).json()
+    assert d["lines"][-1] == "Zeile 499" and len(d["lines"]) == 10
+    monkeypatch.setattr(api_health.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="", stderr="", returncode=0))
+    assert "systemd-journal" in client.get("/api/v1/system/logs", params={"service": "oled"}).json()["hint"]
+
+
+# --- Sicherung ------------------------------------------------------------------------------------
+def _runs(client):
+    return client.get("/api/v1/runs").json()["count"]
+
+
+def _post_run(client, n):
+    payload = {"protocol_version": 1, "device_id": "waage-01", "boot_id": 7, "run_number": n,
+               "event_id": f"waage-01-7-{n}", "time_ms": 1000 + n, "start_weight_g": 300.0, "status": "ok",
+               "firmware_version": "t", "queue_depth": 0}
+    assert client.post("/api/v1/runs", json=payload).status_code in (200, 201)
+
+
+def test_backup_download_and_restore(client, tmp_path, monkeypatch):
+    from backend import api_backup
+    monkeypatch.setattr(api_backup, "BACKUP_DIR", tmp_path / "backups")
+    _post_run(client, 1)
+    r = client.get("/api/v1/system/backup/download")
+    assert r.status_code == 200 and r.content.startswith(b"SQLite format 3\x00")
+    assert "attachment" in r.headers["content-disposition"] and ".sqlite3" in r.headers["content-disposition"]
+    saved = r.content
+    _post_run(client, 2)
+    assert _runs(client) == 2
+    bad = client.post("/api/v1/system/backup/restore", content=b"kein sqlite")
+    assert bad.status_code == 400 and "keine SQLite" in bad.json()["detail"]
+    other = tmp_path / "fremd.sqlite3"
+    sqlite3.connect(other).execute("CREATE TABLE x(a)").connection.commit()
+    assert "wage-Sicherung" in client.post("/api/v1/system/backup/restore", content=other.read_bytes()).json()["detail"]
+    ok = client.post("/api/v1/system/backup/restore", content=saved).json()
+    assert ok["ok"] and "vor_wiederherstellung" in ok["message"] and _runs(client) == 1
+    overview = client.get("/api/v1/system/backup").json()
+    assert any("vor_wiederherstellung" in b["name"] for b in overview["local"])
+    name = overview["local"][0]["name"]
+    assert client.get(f"/api/v1/system/backup/file/{name}").content.startswith(b"SQLite format 3")
+    assert client.get("/api/v1/system/backup/file/..%2Fwage_pi.sqlite3").status_code == 404
+
+
+def test_backup_auto_and_usb(client, tmp_path, monkeypatch):
+    from backend import api_backup
+    monkeypatch.setattr(api_backup, "BACKUP_DIR", tmp_path / "backups")
+    usb = tmp_path / "media" / "STICK"
+    usb.mkdir(parents=True)
+    monkeypatch.setattr(api_backup, "usb_targets", lambda: [{"path": str(usb), "label": "STICK", "free_gb": 3.0}])
+    assert "USB-Stick" in api_backup.auto_backup()
+    assert api_backup.auto_backup() is None                    # heute schon gesichert
+    assert len(list((usb / "wage-backups").glob("wage_pi_auto_*.sqlite3"))) == 1
+    assert len(list((tmp_path / "backups").glob("wage_pi_auto_*.sqlite3"))) == 1
+    d = client.post("/api/v1/system/backup/usb").json()
+    assert d["ok"] and len(list((usb / "wage-backups").glob("*.sqlite3"))) == 2
+    ov = client.get("/api/v1/system/backup").json()
+    assert ov["auto_result"].startswith("gesichert") and ov["usb"][0]["label"] == "STICK"
+    monkeypatch.setattr(api_backup, "usb_targets", lambda: [])
+    assert client.post("/api/v1/system/backup/usb").status_code == 400
+
+
+def test_usb_targets_only_usb_block_devices(monkeypatch, tmp_path):
+    from backend import api_backup
+    mounts = ("/dev/mmcblk0p2 / ext4 rw 0 0\n/dev/sda1 /media/wage/MEIN\\040STICK vfat rw 0 0\n"
+              "//nas/share /mnt/nas cifs rw 0 0\n/dev/sdb1 /boot vfat rw 0 0\n")
+    real_read = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: mounts if str(self) == "/proc/mounts" else real_read(self, *a, **k))
+    monkeypatch.setattr(api_backup.os, "access", lambda p, m: True)
+    monkeypatch.setattr(api_backup.os, "statvfs", lambda p: SimpleNamespace(f_bavail=1000, f_frsize=1000000))
+    found = api_backup.usb_targets()
+    assert [t["label"] for t in found] == ["MEIN STICK"]

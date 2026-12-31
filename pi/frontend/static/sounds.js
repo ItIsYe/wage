@@ -1,5 +1,5 @@
 // Ton über die Lautsprecher des Pi-Bildschirms: kurze Töne, im Browser erzeugt (Web Audio, keine Dateien).
-// Genutzt von der Weboberfläche (app.js, nur am Pi-Bildschirm) und vom Spielbildschirm (games/static/host.js).
+// Genutzt von der Weboberfläche (core.js, nur am Pi-Bildschirm) und vom Spielbildschirm (games/static/host.js).
 // Einstellungen (an/aus, Lautstärke, Bereiche) kommen vom Pi: Sound.configure({enabled, volume, games, scale, system}).
 (() => {
   'use strict';

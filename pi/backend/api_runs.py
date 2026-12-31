@@ -7,6 +7,8 @@ from datetime import datetime, timedelta, UTC
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
+from common.state import write_values
+
 from .database import db_cursor, utc_now_iso
 from .schemas import HeartbeatIn, ManualRunIn, RunBatchIn, RunIn, RunUpdate
 
@@ -49,7 +51,7 @@ def _measured_at(received: datetime, age_ms: int | None) -> datetime:
 
 
 def _set_state(cur, key: str, value: str) -> None:
-    cur.execute("INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+    write_values(cur, {key: value})
 
 
 def _insert_run(cur, run: RunIn):
@@ -135,11 +137,9 @@ def receive_heartbeat(payload: HeartbeatIn, request: Request):
         )
         if payload.wifi_switch is not None:
             # Fuer den Netzwerkdienst: kann die Waage in ein geaendertes Waage-WLAN mitziehen, und hat sie es getan?
-            for key, value in (("esp_wifi_switch", str(payload.wifi_switch)),
-                               ("esp_wifi_switch_state", str(payload.wifi_switch_state or 0)),
-                               ("esp_wifi_switch_at", utc_now_iso())):
-                cur.execute("INSERT INTO app_state(key, value) VALUES(?, ?) "
-                            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+            write_values(cur, {"esp_wifi_switch": str(payload.wifi_switch),
+                               "esp_wifi_switch_state": str(payload.wifi_switch_state or 0),
+                               "esp_wifi_switch_at": utc_now_iso()})
     return {"ok": True}
 
 
@@ -206,8 +206,8 @@ def list_runs(limit: int = 50, search: str | None = None, person_id: int | None 
         "time_asc": "time_ms ASC",
         "received_desc": "received_at DESC",
         "received_asc": "received_at ASC",
-        "measured_desc": "COALESCE(measured_at, received_at) DESC",
-        "measured_asc": "COALESCE(measured_at, received_at) ASC",
+        "measured_desc": "measured_at DESC",    # immer gesetzt (init_db), so nutzt SQLite den Index
+        "measured_asc": "measured_at ASC",
     }
     query += f" ORDER BY {order_map.get(sort, 'id DESC')} LIMIT ?"
     params.append(max(1, min(limit, 500)))

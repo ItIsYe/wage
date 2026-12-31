@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from common import ledlive
+from common.state import read_keys, write_values
 from leds import effects as led_effects
 from leds import game_lights
 from leds.layout import (MAX_PIXELS, MODEL_DIR, Layout, available_models, check_segments, initial_segments,
@@ -112,21 +113,19 @@ def _as_int(text, default: str) -> int:
 
 def _state_values() -> dict:
     keys = LED_KEYS + STATE_KEYS + ["pi_led_layout", "pi_led_total", "pi_led_segments"]
-    with db_cursor() as (_, cur):
-        rows = cur.execute(f"SELECT key, value FROM app_state WHERE key IN ({','.join('?' * len(keys))})", keys).fetchall()
-    return {r["key"]: r["value"] for r in rows}
+    with db_cursor() as (conn, _):
+        return read_keys(conn, keys)
 
 
 def _set(cur, key: str, value: str) -> None:
-    cur.execute("INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (key, value))
+    write_values(cur, {key: value})
 
 
 def _states(values: dict) -> dict:
     out = {}
     for state in led_effects.STATES:
         effect, color = led_effects.state_choice(values, state)
-        out[state] = {"effect": effect, "color": "#%02x%02x%02x" % color}
+        out[state] = {"effect": effect, "color": "#{:02x}{:02x}{:02x}".format(*color)}
     return out
 
 

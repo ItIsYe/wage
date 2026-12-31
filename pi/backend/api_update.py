@@ -9,6 +9,8 @@ import subprocess
 
 from fastapi import APIRouter, HTTPException
 
+from common.state import read_keys
+
 from .database import db_cursor
 from .update_state import write_state
 
@@ -43,13 +45,8 @@ def _git_cmd(*args: str) -> list[str]:
 
 
 def _read_state(keys: list[str]) -> dict[str, str]:
-    with db_cursor() as (_, cur):
-        q = ",".join(["?"] * len(keys))
-        rows = cur.execute(f"SELECT key, value FROM app_state WHERE key IN ({q})", tuple(keys)).fetchall()
-    out = {k: "" for k in keys}
-    for row in rows:
-        out[row["key"]] = row["value"]
-    return out
+    with db_cursor() as (conn, _):
+        return {k: "" for k in keys} | read_keys(conn, keys)
 
 
 def _network_mode() -> str:

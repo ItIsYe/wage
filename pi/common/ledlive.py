@@ -6,22 +6,19 @@ die Bild-Datei. Beides liegt im Arbeitsspeicher (/dev/shm), nicht auf der SD-Kar
 """
 from __future__ import annotations
 
-import json
 import os
-import tempfile
 import time
 from pathlib import Path
 
+from common import ramfile
+
 REQUEST_TTL_SECONDS = 6.0
 WRITE_EVERY_SECONDS = 0.2
+FRAME_NAME = "wage-led-live.json"
 
 
 def runtime_dir() -> Path:
-    env = os.getenv("WAGE_PI_RUNTIME_DIR")
-    if env:
-        return Path(env)
-    shm = Path("/dev/shm")
-    return shm if shm.is_dir() else Path(tempfile.gettempdir())
+    return ramfile.runtime_dir()
 
 
 def request_file() -> Path:
@@ -29,7 +26,7 @@ def request_file() -> Path:
 
 
 def frame_file() -> Path:
-    return runtime_dir() / "wage-led-live.json"
+    return ramfile.path(FRAME_NAME)
 
 
 def request_live() -> None:
@@ -63,22 +60,8 @@ def write_frame(colors: list, brightness: int, status: str, limit: dict | None =
     }
     if limit:
         data["limit"] = limit
-    path = frame_file()
-    try:
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".wage-led-live.")
-        with os.fdopen(fd, "w") as f:
-            json.dump(data, f)
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
-    except OSError:
-        pass
+    ramfile.write_json(FRAME_NAME, data)
 
 
 def read_frame(max_age: float = 3.0) -> dict | None:
-    try:
-        data = json.loads(frame_file().read_text())
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict) or time.time() - float(data.get("at", 0)) > max_age:
-        return None
-    return data
+    return ramfile.read_json(FRAME_NAME, max_age)

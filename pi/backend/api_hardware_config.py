@@ -1,4 +1,3 @@
-import json
 import re
 from pathlib import Path
 from typing import Literal
@@ -6,7 +5,9 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from common import inputdev
+from common import inputdev, ramfile
+from common.runtime import seconds_since
+from common.state import read_keys, write_values
 
 from .database import db_cursor, utc_now_iso
 
@@ -15,7 +16,7 @@ screen_router = APIRouter(prefix="/api/v1/screen", tags=["screen"])
 
 _KEYS = ("pi_oled_rotation", "pi_oled_driver", "power_save_after_minutes", "auto_shutdown_after_minutes",
          "screen_off_mode", "screen_ddc_dim")
-_SCREEN_INPUT_KEY = "screen_input"   # vom Bildschirm-Dienst: erkannte Eingabegeraete, letzte Bedienung
+ACTIVITY_MIN_SECONDS = 15.0   # Meldungen des Kiosks: Bedienung hoechstens so oft speichern (SD-Karte)
 
 
 class HardwareConfig(BaseModel):
@@ -39,15 +40,18 @@ def _int(state: dict, key: str, default: int) -> int:
         return default
 
 
+def screen_input() -> dict | None:
+    """Vom Bildschirm-Dienst (Arbeitsspeicher): erkannte Eingabegeraete, letzte Bedienung, DDC-Zustand."""
+    info = ramfile.read_json(ramfile.SCREEN_INPUT_FILE)
+    if info is None:
+        return None
+    info.pop("at", None)
+    return info
+
+
 def _read_hardware_config() -> dict:
-    with db_cursor() as (_, cur):
-        keys = _KEYS + (_SCREEN_INPUT_KEY,)
-        rows = cur.execute(f"SELECT key, value FROM app_state WHERE key IN ({','.join('?' * len(keys))})", keys).fetchall()
-    state = {r["key"]: r["value"] for r in rows}
-    try:
-        screen_input = json.loads(state.get(_SCREEN_INPUT_KEY) or "null")
-    except ValueError:
-        screen_input = None
+    with db_cursor() as (conn, _):
+        state = read_keys(conn, _KEYS)
     return {
         "pi_oled_rotation": _int(state, "pi_oled_rotation", 0),
         "pi_oled_driver": state.get("pi_oled_driver") if state.get("pi_oled_driver") in ("ssd1306", "sh1106") else "ssd1306",
@@ -55,7 +59,7 @@ def _read_hardware_config() -> dict:
         "auto_shutdown_after_minutes": _int(state, "auto_shutdown_after_minutes", 10),
         "screen_off_mode": state.get("screen_off_mode") if state.get("screen_off_mode") in ("black", "off") else "black",
         "screen_ddc_dim": state.get("screen_ddc_dim", "1") != "0",
-        "screen_input": screen_input if isinstance(screen_input, dict) else None,
+        "screen_input": screen_input(),
     }
 
 
@@ -66,21 +70,21 @@ def get_hardware_config():
 
 @router.post("")
 def save_hardware_config(cfg: HardwareConfig):
-    with db_cursor() as (_, cur):
-        for key, value in cfg.model_dump().items():
-            if isinstance(value, bool):
-                value = "1" if value else "0"
-            cur.execute(
-                "INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (key, str(value)),
-            )
+    values = {k: ("1" if v else "0") if isinstance(v, bool) else str(v) for k, v in cfg.model_dump().items()}
+    with db_cursor() as (conn, _):
+        write_values(conn, values)
     return {"ok": True, "message": "Hardware-Konfiguration gespeichert. OLED-Drehung und -Typ wirken nach dem Neustart des OLED-Dienstes (erfolgt automatisch)."}
 
 
-def _mark_activity() -> None:
-    with db_cursor() as (_, cur):
-        cur.execute("INSERT INTO app_state(key,value) VALUES('last_activity_at',?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (utc_now_iso(),))
+def _mark_activity(min_seconds: float = 0.0) -> None:
+    """Bedienung speichern; mit min_seconds nur, wenn die letzte gespeicherte aelter ist (Lesen kostet die SD-Karte
+    nichts, Schreiben schon)."""
+    with db_cursor() as (conn, _):
+        if min_seconds > 0:
+            age = seconds_since(read_keys(conn, ("last_activity_at",)).get("last_activity_at"))
+            if age is not None and 0 <= age < min_seconds:
+                return
+        write_values(conn, {"last_activity_at": utc_now_iso()})
 
 
 @screen_router.post("/wake")
@@ -95,7 +99,7 @@ def wake_screen():
 def screen_activity():
     """Bedienung am Pi-Bildschirm (der Kiosk meldet Beruehrungen hoechstens alle 20 s). Haelt den Bildschirm an,
     auch wenn der Bildschirm-Dienst das Touch-Geraet selbst nicht erkennt."""
-    _mark_activity()
+    _mark_activity(ACTIVITY_MIN_SECONDS)
     return {"ok": True}
 
 
@@ -120,11 +124,5 @@ def screen_diagnostics():
             continue
         boot = [line.strip() for line in lines if _DISPLAY_LINE.search(line) and not line.strip().startswith("#")]
         break
-    with db_cursor() as (_, cur):
-        row = cur.execute("SELECT value FROM app_state WHERE key=?", (_SCREEN_INPUT_KEY,)).fetchone()
-    try:
-        screen_input = json.loads(row["value"]) if row else None
-    except ValueError:
-        screen_input = None
     return {"devices": inputdev.parse_proc_devices(raw) if raw else [], "raw": raw, "boot_config": boot,
-            "screen_input": screen_input if isinstance(screen_input, dict) else None}
+            "screen_input": screen_input()}

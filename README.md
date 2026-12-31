@@ -17,10 +17,10 @@ wage/
 | Komponente | Aufgabe |
 |---|---|
 | Waage (ESP32) | Gewicht messen (2× HX711), Lauf erkennen, Zeit messen, per HTTP an den Pi senden (mit Puffer, falls der Pi offline ist); eigene LED-Ringe und OLED; Webinterface, OTA-Update vom Pi |
-| Pi – Backend & Weboberfläche | Läufe, Personen, Bestenliste, Statistik, CSV-Export; Konfiguration von Netzwerk, LEDs, Bildschirm und Ton; Updates für Pi und Waage |
+| Pi – Backend & Weboberfläche | Läufe, Personen, Bestenliste, Statistik, CSV-Export; Konfiguration von Netzwerk, LEDs, Bildschirm und Ton; Updates für Pi und Waage; Gesundheit des Pi, Protokolle und Datensicherung (USB-Stick, Herunterladen) ohne SSH |
 | Pi – Netzwerk | eigenes WLAN `wage-net` für die Waage; USB-WLAN-Stick fürs Haus-WLAN oder im Spiele-Modus fürs Spiele-WLAN (mit Anmeldefenster für die Handys) |
 | Pi – Bildschirm | Kiosk-Browser auf dem Touch-Monitor, kurze Töne über dessen Lautsprecher, Energiesparmodus (Schwarzbild, Dimmen per DDC/CI, Wecken per Touch), Auto-Shutdown |
-| Pi – LED-Rahmen | WS2812B-Ringe nach 3D-Modell: Muster je Zustand, Spiel-Lichter, Testlicht, Strombegrenzung |
+| Pi – LED-Rahmen | WS2812B-Ringe nach 3D-Modell: Muster je Zustand (25 Bilder/s), Spiel-Lichter, Testlicht, Strombegrenzung (bei Unterspannung automatisch gesenkt) |
 | Pi – Spiele | Minispiele (Quiz, Stadt-Land-Fluss, Montagsmaler, Werwolf, Kombi-Spiele mit der Waage …): Pi-Bildschirm ist Spielleiter, Handys sind Controller |
 
 ## Branch
@@ -47,4 +47,4 @@ Updates des Pi: **Konfiguration → 5) System-Update** im Webinterface. Firmware
 ## Dokumentation
 
 - Waage / ESP32: [`wage-esp32/README.md`](wage-esp32/README.md) – Hardware, Konfiguration, Schnittstelle, LED-Muster, Diagnose
-- Raspberry Pi: [`pi/README.md`](pi/README.md) – Dienste, Netzwerk, Spiele, LED-Rahmen, Ton, Energiesparen, API, Fehlerbehebung
+- Raspberry Pi: [`pi/README.md`](pi/README.md) – Dienste, Netzwerk, Spiele, LED-Rahmen, Ton, Energiesparen, Gesundheit, Sicherung, API, Fehlerbehebung
