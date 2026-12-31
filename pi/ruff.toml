@@ -1,0 +1,16 @@
+# Code-Pruefung (CI: .github/workflows/pi-tests.yml). Lokal: ruff check pi
+target-version = "py311"
+line-length = 130
+
+[lint]
+# F: echte Fehler (unbekannte/unbenutzte Namen), E9: Syntax, B: typische Fehlerquellen, UP: veraltete Schreibweisen,
+# PLE: Fehler laut pylint, RET505: unnoetiges else nach return
+select = ["F", "E9", "B", "UP", "PLE", "RET505"]
+# B904 (raise ... from) und B905 (zip strict=) sind Stilfragen ohne Fehlerrisiko in diesem Code
+ignore = ["B904", "B905"]
+
+[lint.per-file-ignores]
+# Dienste ergaenzen sys.path vor ihren Importen
+"leds/led_service.py" = ["E402"]
+"oled/oled_service.py" = ["E402"]
+"screen/screen_save.py" = ["E402"]

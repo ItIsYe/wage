@@ -175,7 +175,7 @@ def default_segments(sizes: list[int], model_name: str = DEFAULT_MODEL) -> dict:
             rings.append((spec["ring"], []))
         rings[-1][1].append(spec)
     out, nxt = [], 1
-    for (ring_id, segs), size in zip(rings, sizes):
+    for (_ring_id, segs), size in zip(rings, sizes):
         total_len = sum(s["length"] for s in segs) or 1.0
         done, acc = 0, 0.0
         for k, spec in enumerate(segs):

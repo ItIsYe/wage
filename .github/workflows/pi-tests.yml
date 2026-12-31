@@ -28,6 +28,14 @@ jobs:
         working-directory: pi
         run: pip install -r requirements-dev.txt
 
+      - name: Code-Pruefung (ruff, Regeln in pi/ruff.toml)
+        working-directory: pi
+        run: ruff check .
+
+      - name: Weboberflaeche (Skript-Syntax, Knopf-Handler je Seite)
+        working-directory: pi
+        run: python scripts/check_frontend.py
+
       - name: Syntax aller Dienste und Skripte
         working-directory: pi
         run: |

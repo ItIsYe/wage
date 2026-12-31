@@ -268,7 +268,7 @@ def build(path: str, name: str) -> dict:
     rings = []
     for ring_no in sorted(cobs):
         segs = []
-        for seg_no, n, shape, lo, hi in sorted(cobs[ring_no]):
+        for _seg_no, n, shape, lo, hi in sorted(cobs[ring_no]):
             mids, closed = midline(shape, (lo[1] + hi[1]) / 2)
             segs.append({"name": n, "pts": mids, "closed": closed, "z": depth((lo[1] + hi[1]) / 2)})
         xs = [p[0] for s in segs for p in s["pts"]]

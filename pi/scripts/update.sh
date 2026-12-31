@@ -90,25 +90,50 @@ fi
 OLD_COMMIT="$WAGE_UPDATE_OLD_COMMIT"
 cd "$ROOT"
 
+# Was hat sich seit dem letzten Stand geaendert? (Fuer Pakete und Neustarts: nur das Noetige tun.)
+# WAGE_UPDATE_RESTART_ALL=1: alles neu installieren/starten (z.B. zur Reparatur von Hand).
+changed() {
+    [ "${WAGE_UPDATE_RESTART_ALL:-0}" = "1" ] && return 0
+    git cat-file -e "${OLD_COMMIT}^{commit}" 2>/dev/null || return 0   # alter Stand unbekannt: alles
+    ! git diff --quiet "$OLD_COMMIT" HEAD -- "$@"
+}
+
 # === 3. Python-Pakete ===
 log "3/7 Python-Pakete aktualisieren..."
 progress "Python-Pakete werden aktualisiert..." 35
-# Ohne --upgrade: installiert nur Fehlendes und gepinnte Versionen. --upgrade zog bei jedem Update
-# ungepinnte Pakete (z.B. numpy) hoch - langsam auf dem Pi und ein unnötiges Risiko.
-"$PI/.venv/bin/pip" install -q -r "$PI/requirements.txt" 2>&1 | tail -5 | while read l; do log "  pip: $l"; done
-log "  Pakete aktuell"
+# Nur wenn sich requirements.txt seit der letzten ERFOLGREICHEN Installation geaendert hat (Pruefsumme in
+# pi/data): pip braucht auf dem Pi auch ohne Aenderung 10-20 s. Scheiterte ein Update vorher, wird nachgeholt.
+REQ_SUM_FILE="$PI/data/.requirements.sha256"
+REQ_SUM="$(sha256sum "$PI/requirements.txt" | cut -d' ' -f1)"
+if [ "${WAGE_UPDATE_RESTART_ALL:-0}" != "1" ] && [ -f "$REQ_SUM_FILE" ] && [ "$(cat "$REQ_SUM_FILE")" = "$REQ_SUM" ]; then
+    log "  requirements.txt unverändert – übersprungen"
+    PIP_CHANGED=0
+else
+    # Ohne --upgrade: installiert nur Fehlendes und gepinnte Versionen. --upgrade zog bei jedem Update
+    # ungepinnte Pakete (z.B. numpy) hoch - langsam auf dem Pi und ein unnötiges Risiko.
+    "$PI/.venv/bin/pip" install -q -r "$PI/requirements.txt" 2>&1 | tail -5 | while read l; do log "  pip: $l"; done
+    echo "$REQ_SUM" > "$REQ_SUM_FILE"
+    log "  Pakete aktuell"
+    PIP_CHANGED=1
+fi
 
 # === 4. Systemd Services installieren ===
 log "4/7 Systemd Services aktualisieren..."
 progress "Dienste werden installiert..." 60
 SERVICES=(wage-pi-backend wage-pi-network wage-pi-games wage-pi-leds wage-pi-oled wage-pi-kiosk wage-pi-screen-save wage-pi-hw-mgmt)
+UNITS_CHANGED=""
 for svc in "${SERVICES[@]}"; do
     SVC_FILE="$PI/systemd/${svc}.service"
     if [ -f "$SVC_FILE" ]; then
-        sudo install -m 0644 "$SVC_FILE" /etc/systemd/system/
-        log "  Installiert: ${svc}.service"
+        # Nur geaenderte Units installieren (spart daemon-reload und zeigt, welcher Dienst neu muss)
+        if ! cmp -s "$SVC_FILE" "/etc/systemd/system/${svc}.service"; then
+            sudo install -m 0644 "$SVC_FILE" /etc/systemd/system/
+            UNITS_CHANGED="$UNITS_CHANGED $svc"
+            log "  Installiert: ${svc}.service"
+        fi
     fi
 done
+[ -n "$UNITS_CHANGED" ] || log "  Units unverändert"
 sudo systemctl daemon-reload
 
 # Nicht mehr vorhandene Services deaktivieren
@@ -164,30 +189,60 @@ progress "Dienste werden neu gestartet..." 90
 for svc in "${SERVICES[@]}"; do
     sudo systemctl enable "$svc" 2>/dev/null || true
 done
-# Das Backend zuletzt: Wird das Update über die Weboberfläche gestartet, läuft
-# dieses Skript als Kindprozess des Backends (gleiche systemd-Control-Group)
-# und wird beim Neustart des Backends mit beendet. Deshalb erst alle anderen
-# Dienste neu starten und den Erfolg festhalten, dann das Backend ohne Warten
-# (--no-block) neu starten.
-# Der Kiosk-Browser zeigt gerade den Update-Fortschritt an: ihn neu zu starten würde die Seite
-# schließen, bevor "Update abgeschlossen" erscheint. Daher nur, wenn sich am Kiosk etwas geändert hat.
-KIOSK_CHANGED=0
-if git diff --name-only "$OLD_COMMIT" HEAD -- pi/scripts/kiosk_start.sh pi/systemd/wage-pi-kiosk.service | grep -q .; then
-    KIOSK_CHANGED=1
-fi
+# Nur Dienste neu starten, deren Code (oder Unit, oder die Python-Pakete) sich geaendert hat - vorher startete jedes
+# Update alle neu: LEDs ~20 s dunkel, OLED leer, Bildschirm-Dienst mit neuer Schonzeit, laufende Spiele beendet.
+# Ein Dienst, der nicht laeuft, wird immer gestartet.
+paths_for() {
+    case "$1" in
+        wage-pi-backend)     echo "pi/backend pi/common pi/frontend/templates" ;;
+        wage-pi-leds)        echo "pi/leds pi/common pi/backend/config.py" ;;
+        wage-pi-oled)        echo "pi/oled pi/common pi/backend/config.py" ;;
+        wage-pi-screen-save) echo "pi/screen pi/common" ;;
+        wage-pi-network)     echo "pi/network pi/common" ;;
+        wage-pi-games)       echo "pi/games pi/common pi/backend" ;;
+        wage-pi-kiosk)       echo "pi/scripts/kiosk_start.sh" ;;
+        wage-pi-hw-mgmt)     echo "pi/scripts/hw_power_mgmt.sh" ;;
+    esac
+}
+needs_restart() {
+    local svc="$1"
+    case " $UNITS_CHANGED " in *" $svc "*) return 0 ;; esac
+    # Pakete geaendert: alle Python-Dienste (der Kiosk braucht dann keinen Neustart)
+    if [ "$PIP_CHANGED" = "1" ] && [ "$svc" != "wage-pi-kiosk" ] && [ "$svc" != "wage-pi-hw-mgmt" ]; then
+        return 0
+    fi
+    # shellcheck disable=SC2046
+    changed $(paths_for "$svc")
+}
+# Das Backend zuletzt: Wird das Update über die Weboberfläche gestartet, läuft dieses Skript als Kindprozess des
+# Backends (gleiche systemd-Control-Group) und wird beim Neustart des Backends mit beendet. Deshalb erst alle anderen
+# Dienste neu starten und den Erfolg festhalten, dann das Backend ohne Warten (--no-block).
+# Der Kiosk-Browser zeigt gerade den Update-Fortschritt an: ihn neu zu starten würde die Seite schließen, bevor
+# "Update abgeschlossen" erscheint. Daher nur, wenn sich am Kiosk etwas geändert hat.
+RESTART_BACKEND=0
 for svc in "${SERVICES[@]}"; do
-    [ "$svc" = "wage-pi-backend" ] && continue
-    if [ "$svc" = "wage-pi-kiosk" ] && [ "$KIOSK_CHANGED" = "0" ]; then
-        log "  Kiosk unverändert, kein Neustart"
+    if [ "$svc" = "wage-pi-backend" ]; then
+        needs_restart "$svc" && RESTART_BACKEND=1
         continue
     fi
-    sudo systemctl restart "$svc" 2>/dev/null && log "  Restarted: $svc" || log "  Warnung: $svc konnte nicht gestartet werden"
+    # (Kiosk und hw-mgmt ausgenommen: den Kiosk beendet man absichtlich, um den Pi-Desktop zu sehen)
+    if [ "$svc" != "wage-pi-kiosk" ] && [ "$svc" != "wage-pi-hw-mgmt" ] && ! systemctl is-active --quiet "$svc"; then
+        sudo systemctl restart "$svc" 2>/dev/null && log "  Gestartet (lief nicht): $svc" || log "  Warnung: $svc konnte nicht gestartet werden"
+    elif needs_restart "$svc"; then
+        sudo systemctl restart "$svc" 2>/dev/null && log "  Restarted: $svc" || log "  Warnung: $svc konnte nicht gestartet werden"
+    else
+        log "  Unverändert, kein Neustart: $svc"
+    fi
 done
 
 log "=== Update abgeschlossen ==="
 log "Commit: $(git log --oneline -1)"
 set_update_state success "update erfolgreich" "Update abgeschlossen" "Update abgeschlossen" 100
 
-log "  Restart (ohne Warten): wage-pi-backend"
 trap - ERR
-sudo systemctl restart --no-block wage-pi-backend 2>/dev/null || log "  Warnung: wage-pi-backend konnte nicht neu gestartet werden"
+if [ "$RESTART_BACKEND" = "1" ] || ! systemctl is-active --quiet wage-pi-backend; then
+    log "  Restart (ohne Warten): wage-pi-backend"
+    sudo systemctl restart --no-block wage-pi-backend 2>/dev/null || log "  Warnung: wage-pi-backend konnte nicht neu gestartet werden"
+else
+    log "  Backend unverändert, kein Neustart"
+fi
