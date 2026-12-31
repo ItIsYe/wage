@@ -89,11 +89,6 @@ def _snapshot() -> dict:
     }
 
 
-def games_mode_active() -> bool:
-    with db_cursor() as (conn, _):
-        return mode_mod.get_mode(conn) == mode_mod.MODE_GAMES
-
-
 @router.get("")
 def get_mode():
     return _snapshot()

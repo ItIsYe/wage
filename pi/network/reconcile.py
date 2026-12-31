@@ -14,9 +14,9 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 from . import adapters as adapters_mod
 from .nm import Nmcli, explain
@@ -141,7 +141,7 @@ class Reconciler:
                 self.nm.disable_autoconnect(c.uuid)
 
         return {
-            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(UTC).isoformat(),
             "mode": s.mode,
             "mode_label": MODE_LABELS.get(s.mode, s.mode),
             "nm_version": ".".join(str(x) for x in self.version),

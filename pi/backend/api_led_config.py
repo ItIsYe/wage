@@ -2,7 +2,6 @@ import json
 import re
 import time
 from functools import lru_cache
-from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -70,23 +69,23 @@ class StateChoice(BaseModel):
 
 class LedConfig(BaseModel):
     # Aelterer Stand (Pixel pro Streifen); nur noch Vorgabe fuer "Pixel gesamt" und die Umrechnung
-    pi_led_strip_sizes: Optional[str] = None
+    pi_led_strip_sizes: str | None = None
     # Optional: fehlt der Wert, bleibt der gespeicherte Stand unverändert.
-    pi_led_brightness: Optional[int] = Field(default=None, ge=0, le=255)
+    pi_led_brightness: int | None = Field(default=None, ge=0, le=255)
     led_brightness_rainbow: int = Field(ge=0, le=255)
     led_brightness_pulse_offline: int = Field(ge=0, le=255)
     led_brightness_wave: int = Field(ge=0, le=255)
     led_brightness_power_save: int = Field(ge=0, le=255)
     led_brightness_boot: int = Field(ge=0, le=255)
     led_brightness_error: int = Field(ge=0, le=255)
-    led_brightness_games: Optional[int] = Field(default=None, ge=0, le=255)   # Spiele-Modus
+    led_brightness_games: int | None = Field(default=None, ge=0, le=255)   # Spiele-Modus
     # Optional, damit ältere Seiten ohne dieses Feld weiter speichern können
-    pi_led_max_current_ma: Optional[int] = Field(default=None, ge=0, le=10000)
+    pi_led_max_current_ma: int | None = Field(default=None, ge=0, le=10000)
     # Pixel gesamt in der Kette und Bereiche je Ring-Abschnitt (siehe leds/layout.py)
-    pi_led_total: Optional[int] = Field(default=None, ge=1, le=MAX_PIXELS)
-    pi_led_segments: Optional[dict] = None
+    pi_led_total: int | None = Field(default=None, ge=1, le=MAX_PIXELS)
+    pi_led_segments: dict | None = None
     # Muster und Farbe je Zustand (online, offline, run, power_save)
-    led_states: Optional[dict[str, StateChoice]] = None
+    led_states: dict[str, StateChoice] | None = None
 
     @field_validator("pi_led_strip_sizes")
     @classmethod
@@ -213,8 +212,8 @@ def get_model(name: str = "v42"):
 
 class LayoutRequest(BaseModel):
     # fehlt ein Wert, gilt der gespeicherte Stand
-    pi_led_total: Optional[int] = Field(default=None, ge=1, le=MAX_PIXELS)
-    pi_led_segments: Optional[dict] = None
+    pi_led_total: int | None = Field(default=None, ge=1, le=MAX_PIXELS)
+    pi_led_segments: dict | None = None
 
 
 @lru_cache(maxsize=16)
@@ -242,10 +241,10 @@ GAME_PREVIEWS = game_lights.PREVIEWS
 
 
 class PreviewRequest(LayoutRequest):
-    effect: Optional[str] = None
+    effect: str | None = None
     color: str = "#ffffff"
-    test: Optional[dict] = None            # Testlicht-Muster statt Effekt ({"segment": i} oder {"pixel": n})
-    game: Optional[str] = None             # Spiele-Licht statt Effekt
+    test: dict | None = None            # Testlicht-Muster statt Effekt ({"segment": i} oder {"pixel": n})
+    game: str | None = None             # Spiele-Licht statt Effekt
     t0: float = 0.0
     frames: int = Field(default=10, ge=1, le=30)
     fps: float = Field(default=10.0, gt=0, le=20)
@@ -303,9 +302,9 @@ def _test_spec(segment=-1, pixel=None, ranges=None, preview=None) -> dict:
 
 class TestRequest(BaseModel):
     segment: int = Field(default=-1, ge=-1, le=63)                 # -1 = alle Abschnitte
-    pixel: Optional[int] = Field(default=None, ge=1, le=MAX_PIXELS)  # Pixel suchen (1 = erstes Pixel)
-    ranges: Optional[list] = None                                  # genau diese Bereiche: [[von, bis, Farbe], ...]
-    preview: Optional[dict] = None                                 # Muster-Vorschau an den echten LEDs
+    pixel: int | None = Field(default=None, ge=1, le=MAX_PIXELS)  # Pixel suchen (1 = erstes Pixel)
+    ranges: list | None = None                                  # genau diese Bereiche: [[von, bis, Farbe], ...]
+    preview: dict | None = None                                 # Muster-Vorschau an den echten LEDs
     seconds: int = Field(default=30, ge=1, le=led_effects.TEST_MAX_SECONDS)
 
 

@@ -19,7 +19,7 @@ import signal
 import sqlite3
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from common import mode as mode_mod
@@ -58,7 +58,7 @@ def _action_id(raw: str | None) -> str:
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @contextlib.contextmanager
@@ -159,7 +159,7 @@ class Store:
     def ota_active(self) -> bool:
         until = self.get(K_OTA_UNTIL).get(K_OTA_UNTIL, "")
         try:
-            return datetime.fromisoformat(until) > datetime.now(timezone.utc)
+            return datetime.fromisoformat(until) > datetime.now(UTC)
         except ValueError:
             return False
 

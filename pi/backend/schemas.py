@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -12,14 +12,14 @@ class RunIn(BaseModel):
     event_id: str = Field(min_length=1, max_length=128)
     time_ms: int = Field(ge=0)
     start_weight_g: float
-    min_weight_g: Optional[float] = None
-    start_drop_threshold_g: Optional[float] = None
-    stop_rise_threshold_g: Optional[float] = None
+    min_weight_g: float | None = None
+    start_drop_threshold_g: float | None = None
+    stop_rise_threshold_g: float | None = None
     status: str = Field(default="ok", max_length=32)
     firmware_version: str = Field(max_length=64)
-    queue_depth: Optional[int] = Field(default=None, ge=0)
+    queue_depth: int | None = Field(default=None, ge=0)
     # So lange liegt die Messung beim Absenden zurueck (die Waage puffert Laeufe, wenn der Pi offline ist).
-    age_ms: Optional[int] = Field(default=None, ge=0)
+    age_ms: int | None = Field(default=None, ge=0)
 
 
 class RunBatchIn(BaseModel):
@@ -27,25 +27,25 @@ class RunBatchIn(BaseModel):
 
 
 class RunUpdate(BaseModel):
-    person_id: Optional[int] = None
-    note: Optional[str] = Field(default=None, max_length=200)
+    person_id: int | None = None
+    note: str | None = Field(default=None, max_length=200)
 
 
 class HeartbeatIn(BaseModel):
     device_id: str = Field(min_length=1, max_length=64)
     firmware_version: str = Field(default="", max_length=64)
-    boot_id: Optional[int] = None
-    queue_depth: Optional[int] = Field(default=None, ge=0)
+    boot_id: int | None = None
+    queue_depth: int | None = Field(default=None, ge=0)
     # Firmware kennt den Umzug in ein geaendertes Waage-WLAN (Version) und dessen Zustand (0/1/2)
-    wifi_switch: Optional[int] = None
-    wifi_switch_state: Optional[int] = None
+    wifi_switch: int | None = None
+    wifi_switch_state: int | None = None
 
 
 class ManualRunIn(BaseModel):
     start_weight_g: float = Field(gt=0)
     time_ms: int = Field(default=0, ge=0)
-    person_id: Optional[int] = None
-    received_at: Optional[datetime] = None
+    person_id: int | None = None
+    received_at: datetime | None = None
     note: str = Field(default="", max_length=200)
     status: Literal["ok", "manual", "error"] = "manual"
 
@@ -82,28 +82,28 @@ class PersonUpdate(BaseModel):
 
 
 class NetworkConfigIn(BaseModel):
-    network_mode: Optional[str] = None
-    ap_ssid: Optional[str] = None
-    ap_password: Optional[str] = None
-    ap_ip: Optional[str] = None
-    ap_channel: Optional[str] = None
+    network_mode: str | None = None
+    ap_ssid: str | None = None
+    ap_password: str | None = None
+    ap_ip: str | None = None
+    ap_channel: str | None = None
     # aeltere Oberflaechen: bearbeitet das ausgewaehlte WLAN
-    client_ssid: Optional[str] = None
-    client_password: Optional[str] = None
+    client_ssid: str | None = None
+    client_password: str | None = None
 
 class WifiNetworkIn(BaseModel):
-    ssid: Optional[str] = None
-    password: Optional[str] = None      # leer = beim Bearbeiten behalten
-    security: Optional[str] = None      # auto | wpa-psk | sae | open
-    hidden: Optional[bool] = None
+    ssid: str | None = None
+    password: str | None = None      # leer = beim Bearbeiten behalten
+    security: str | None = None      # auto | wpa-psk | sae | open
+    hidden: bool | None = None
 
 
 class WifiTestIn(BaseModel):
     ssid: str
-    password: Optional[str] = None      # leer + id: gespeichertes Passwort dieses Eintrags
-    security: Optional[str] = None
-    hidden: Optional[bool] = None
-    id: Optional[str] = None
+    password: str | None = None      # leer + id: gespeichertes Passwort dieses Eintrags
+    security: str | None = None
+    hidden: bool | None = None
+    id: str | None = None
 
 
 class NetworkApplyIn(BaseModel):

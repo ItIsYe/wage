@@ -473,12 +473,14 @@ eine Regel fehlt, werden übersprungen und im `update.log` vermerkt.
 | Bildschirm wird schwarz / lässt sich nicht wecken | `journalctl -u wage-pi-screen-save --since today \| grep -E "Bildschirm\|DDC"`; Konfiguration → 4) zeigt erkannte Touch-Geräte und den DDC-Stand |
 | Handy öffnet das Spiel nicht (`ERR_LOCAL_NETWORK_PERMISSION_MISSING`) | Spiele-WLAN neu verbinden, das Anmeldefenster „Im WLAN anmelden“ nutzen; sonst in Android bei Chrome „Geräte in der Nähe“ erlauben. Prüfen: `journalctl -u wage-pi-games \| grep Anmeldefenster` |
 
-## Tests
+## Tests und Entwicklung
 
 ```bash
 cd pi
 pip install -r requirements-dev.txt
 python -m pytest -q tests
 ```
+
+Backend lokal starten (ohne Dienste, mit Neuladen von Hand): `bash scripts/start_dev.sh` (nutzt `pi/.venv`).
 
 Die Tests laufen mit eigenem Datenordner (`WAGE_PI_DATA_DIR`) und berühren die echte Datenbank nicht; die GitHub-CI führt sie bei Änderungen unter `pi/` aus. `scripts/test_api.sh` prüft dagegen einen laufenden Pi und räumt seine Testdaten am Ende wieder weg.

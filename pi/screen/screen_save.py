@@ -30,7 +30,7 @@ import sqlite3
 import subprocess
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 # Der Dienst wird als "python <ordner>/<dienst>.py" gestartet; sys.path[0] ist dann der Unterordner,
@@ -210,7 +210,7 @@ def _mark_activity() -> None:
             c.execute(
                 "INSERT INTO app_state(key,value) VALUES('last_activity_at',?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (datetime.now(timezone.utc).isoformat(),)
+                (datetime.now(UTC).isoformat(),)
             )
             c.commit()
     except Exception:
@@ -264,7 +264,7 @@ def _set_blank(on: bool) -> None:
         with sqlite3.connect(f"file:{DB}?mode=rw", uri=True) as c:
             c.execute(
                 "INSERT INTO app_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (BLANK_KEY, datetime.now(timezone.utc).isoformat() if on else ""),
+                (BLANK_KEY, datetime.now(UTC).isoformat() if on else ""),
             )
             c.commit()
     except Exception:
@@ -523,7 +523,7 @@ def _note_input() -> None:
     now = time.monotonic()
     if now - _last_input_write >= LAST_INPUT_WRITE_SECONDS:
         _last_input_write = now
-        _input_info["last_input_at"] = datetime.now(timezone.utc).isoformat()
+        _input_info["last_input_at"] = datetime.now(UTC).isoformat()
         _store_input_info()
 
 

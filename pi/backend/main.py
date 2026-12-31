@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import sqlite3
 
 try:
@@ -76,7 +76,7 @@ def health():
         "ok": True,
         "service": "wage-pi",
         "version": APP_VERSION,
-        "time": datetime.now(timezone.utc).isoformat(),
+        "time": datetime.now(UTC).isoformat(),
         "database_ok": db_ok,
     }
 

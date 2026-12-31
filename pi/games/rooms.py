@@ -45,7 +45,6 @@ class Room:
         self.code = code or new_code()
         self.players: dict[str, Player] = {}
         self.phase = "lobby"
-        self.created_at = time.time()
 
     def join(self, code: str, name: str) -> Player:
         if (code or "").strip().upper() != self.code:

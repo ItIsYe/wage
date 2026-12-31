@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import subprocess
 import time
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 _IP_CACHE_TTL = 30.0  # Sekunden
 
@@ -24,7 +24,7 @@ def parse_ts(value: str | None) -> datetime | None:
         parsed = datetime.fromisoformat(text)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def seconds_since(value: str | None) -> float | None:
@@ -32,7 +32,7 @@ def seconds_since(value: str | None) -> float | None:
     parsed = parse_ts(value)
     if parsed is None:
         return None
-    return (datetime.now(timezone.utc) - parsed).total_seconds()
+    return (datetime.now(UTC) - parsed).total_seconds()
 
 
 def seconds_since_latest(*values: str | None) -> float | None:

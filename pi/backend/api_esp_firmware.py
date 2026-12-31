@@ -6,7 +6,7 @@ import json
 import os
 import time
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import httpx
@@ -127,7 +127,7 @@ def _write_meta(manifest: dict, sha256: str) -> None:
 
 
 def _record_check(manifest: dict) -> None:
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     with db_cursor() as (_, cur):
         cur.execute(
             "INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)",
@@ -259,7 +259,7 @@ OTA_FLASH_GUARD_SECONDS = 180      # Flashen, Neustart und Wiederverbinden der W
 
 
 def _mark_ota_active(seconds: int) -> None:
-    until = datetime.fromtimestamp(time.time() + seconds, timezone.utc).isoformat()
+    until = datetime.fromtimestamp(time.time() + seconds, UTC).isoformat()
     try:
         with db_cursor() as (_, cur):
             cur.execute("INSERT INTO app_state(key, value) VALUES('esp_ota_active_until', ?) "
