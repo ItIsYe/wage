@@ -14,6 +14,9 @@ Pi fragt keine Messwerte ab – gemessen und ausgewertet wird auf der Waage
 
 Auf dem Pi laufen getrennte Dienste (unten), die sich über `app_state` in der Datenbank abstimmen: Backend und
 Weboberfläche, Netzwerk, Spieldienst, LED-Rahmen, OLED, Bildschirm/Energiesparen und der Kiosk-Browser.
+Werte, die sich oft ändern und nach einem Neustart ohnehin neu entstehen (Energiesparzustand, erkannte
+Eingabegeräte, Strombegrenzung der LEDs, Live-Bild der LEDs), liegen als kleine Dateien im Arbeitsspeicher
+(`/dev/shm/wage-*.json`, `common/ramfile.py`) statt in der Datenbank – das schont die SD-Karte.
 
 ## Services
 
@@ -22,11 +25,15 @@ Weboberfläche, Netzwerk, Spieldienst, LED-Rahmen, OLED, Bildschirm/Energiespare
 | `wage-pi-backend` | FastAPI Backend (gunicorn, 2 Worker) |
 | `wage-pi-network` | Netzwerk: AP für die Waage, WLAN des USB-Sticks (läuft als root) |
 | `wage-pi-games` | Spielleiter für die Minispiele (Port 8001, ein Prozess; im Spiele-WLAN auch Port 80 fürs Anmeldefenster) |
-| `wage-pi-leds` | WS2812B LED-Rahmen (läuft als root): Muster je Zustand, Spiel-Lichter, Testlicht, Strombegrenzung |
+| `wage-pi-leds` | WS2812B LED-Rahmen (läuft als root): Muster je Zustand (25 Bilder/s), Spiel-Lichter, Testlicht, Strombegrenzung (bei Unterspannung automatisch gesenkt) |
 | `wage-pi-oled` | OLED Info-Display (I2C) |
 | `wage-pi-kiosk` | Chromium Kiosk-Browser auf dem Pi-Bildschirm (mit Ton) |
-| `wage-pi-screen-save` | Energiesparmodus des Bildschirms (Schwarzbild oder aus, Dimmen per DDC/CI, Wecken per Touch) + Auto-Shutdown |
+| `wage-pi-screen-save` | Energiesparmodus (entscheidet auch für LEDs und OLED; Schwarzbild oder aus, Dimmen per DDC/CI, Wecken per Touch) + Auto-Shutdown |
 | `wage-pi-hw-mgmt` | Hardware Power-Management (Boot und nach jedem Update): CPU-Takt, Bluetooth aus, USB-Stromsparen aus (kein USB-Gerät geht in den Ruhezustand; wieder einschaltbar mit `WAGE_USB_AUTOSUSPEND=1`) |
+
+LEDs, OLED und Bildschirm-Dienst werden von systemd überwacht (`WatchdogSec=90`): meldet sich ihre Hauptschleife
+90 s nicht (z. B. hängender I2C-Bus oder LED-Treiber), startet systemd den Dienst neu. Wie oft das passiert ist, steht
+unter **Status → Gesundheit des Pi** (Spalte „Neustarts“).
 
 ## Installation
 
@@ -51,8 +58,15 @@ sudo reboot
 Über das Webinterface: **Konfiguration → 5) System-Update → Nach Updates prüfen**.
 
 Das Update läuft als `pi/scripts/update.sh`: DB-Backup, Code-Sync, Pakete, Dienste, Migration,
-Neustart der Dienste (Backend zuletzt, Kiosk nur wenn er sich geändert hat). Am Ende zeigt die
-Oberfläche **Update abgeschlossen**, unter „Letztes Update" steht **update erfolgreich**.
+Neustart der Dienste (Backend zuletzt). Es tut nur das Nötige:
+- Python-Pakete nur, wenn sich `requirements.txt` seit der letzten erfolgreichen Installation geändert hat,
+- systemd-Units nur, wenn sie sich geändert haben,
+- neu gestartet werden nur Dienste, deren Code, Unit oder Pakete sich geändert haben (z. B. bleiben die LEDs an und
+  ein laufendes Spiel bestehen, wenn nur die Weboberfläche neu ist); ein Dienst, der nicht läuft, wird gestartet.
+  Der Kiosk startet nur neu, wenn sich am Kiosk etwas geändert hat.
+
+Alles neu installieren und starten (Reparatur von Hand): `WAGE_UPDATE_RESTART_ALL=1 bash pi/scripts/update.sh`.
+Am Ende zeigt die Oberfläche **Update abgeschlossen**, unter „Letztes Update" steht **update erfolgreich**.
 Die Datenbank in `pi/data/` ist nicht im Repo und wird nie überschrieben.
 
 Oder manuell (gleicher Ablauf wie im Webinterface):
@@ -85,15 +99,20 @@ Der LED-Service läuft als `root` (Zugriff auf `/dev/mem` für rpi_ws281x).
 
 ```
 pi/
-├── backend/        FastAPI, API-Endpoints, DB
-├── common/         gemeinsam für Backend und Dienste: Zeitstempel/IP (runtime), Betriebsart (mode),
-│                   Ton-Einstellungen (sound), Live-Bild der LEDs (ledlive)
-├── frontend/       Jinja2-Templates + CSS/JS (sounds.js: Töne für den Pi-Bildschirm)
-├── games/          Spieldienst (Minispiele): Räume, Beitritt, Spielbildschirm, Handy-Seite, Anmeldefenster (portal.py)
+├── backend/        FastAPI, API-Endpoints, DB, Gesundheit/Protokolle (api_health), Sicherung (api_backup)
+├── common/         gemeinsam für Backend und Dienste: app_state lesen/schreiben (state), Zustandsdateien im
+│                   Arbeitsspeicher (ramfile), gemeinsamer Energiesparzustand (power), Gesundheitswerte (health),
+│                   Zeitstempel/IP/Watchdog (runtime), Betriebsart (mode), Ton (sound), Live-Bild der LEDs (ledlive)
+├── frontend/       Jinja2-Templates + CSS/JS: core.js (alle Seiten: API, Status-Stream, Kiosk) und je Seite
+│                   page-*.js; sounds.js: Töne für den Pi-Bildschirm
+├── games/          Spieldienst (Minispiele): Räume, Beitritt, Spielbildschirm, Handy-Seite, Anmeldefenster (portal.py),
+│                   Spiele mit der Waage (scale_base, scale_wheel, scale_duel, scale_bet, scale_relay)
 ├── network/        Netzwerkdienst (Waage-WLAN, WLAN des Sticks, Spiele-WLAN, DNS fürs Anmeldefenster)
-├── leds/           LED-Service, Muster (effects.py), Pixelpositionen (layout.py), Rahmen-Modelle (models/)
+├── leds/           LED-Service, Muster (effects.py), Pixelpositionen (layout.py), Rahmen-Modelle (models/),
+│                   Strombegrenzung (power_limit.py), Unterspannung (undervoltage.py)
 ├── oled/           OLED-Service
-├── screen/         Screen-Save + Auto-Shutdown
+├── screen/         Bildschirm-Dienst: Energiesparen + Auto-Shutdown (screen_save), Ein/Aus (display),
+│                   Helligkeit per DDC/CI (ddc), Touch/Maus/Tastatur (inputwatch)
 ├── scripts/        Install, Update, Kiosk, Netzwerk
 ├── systemd/        Service-Dateien
 ├── tools/          Entwickler-Werkzeuge (z.B. STEP-Modell → LED-Daten), laufen nicht auf dem Pi
@@ -115,8 +134,8 @@ pi/
 | GET | `/api/v1/runs/export/csv` | CSV-Export (UTF-8 mit BOM, Formeln entschärft, mit `boot_id` und `measured_at`) |
 | GET/POST | `/api/v1/persons` | Personen; `PUT`/`DELETE /api/v1/persons/{id}`, `POST …/{id}/activate` = aktive Person |
 | GET | `/api/v1/stats` | Statistik |
-| GET | `/api/v1/status` | System-Status |
-| GET | `/api/v1/status/stream` | SSE Live-Stream |
+| GET | `/api/v1/status` | System-Status, dazu `kiosk` (Betriebsart, Schwarzbild, Ton) und `warnings` (Gesundheit) |
+| GET | `/api/v1/status/stream` | SSE Live-Stream (alle Seiten; gesendet wird bei Änderung, verglichen alle 2 s) |
 | GET/POST | `/api/v1/config/network` | Netzwerk-Konfiguration |
 | GET | `/api/v1/config/network/scan` | WLAN-Scan |
 | POST | `/api/v1/config/network/apply` | Netzwerk anwenden; `GET …/status`, `GET …/action` = Stand |
@@ -133,7 +152,7 @@ pi/
 | GET | `/api/v1/screen/diagnostics` | Eingabegeräte laut Kernel mit Einordnung, Bildschirm-Zeilen der Boot-Konfiguration |
 | GET/POST | `/api/v1/config/sound` | Ton am Pi-Bildschirm (an/aus, Lautstärke, Bereiche) |
 | POST | `/api/v1/config/sound/test` | Testton am Pi-Bildschirm |
-| GET/POST | `/api/v1/mode` | Betriebsart `scale`/`games` (Spiele-Modus); liefert dem Kiosk auch Schwarzbild und Ton |
+| GET/POST | `/api/v1/mode` | Betriebsart `scale`/`games` (Spiele-Modus) mit Spiele-WLAN und Raumcode (Seite „Spiele“) |
 | GET | `/api/v1/mode/qr.svg` | QR-Codes (Spiele-WLAN, Spielseite) |
 | POST | `/api/v1/mode/games-wifi` | Name/Passwort/Band des Spiele-WLANs |
 | POST | `/api/v1/scale/restart` | Waage neu starten (nicht mitten in einer Messung, nicht während Firmware-Update/WLAN-Umzug) |
@@ -143,6 +162,12 @@ pi/
 | POST | `/api/v1/system/reboot` | Pi neu starten |
 | POST | `/api/v1/system/restart-services` | wage-Dienste neu starten (`restart-all`: alle inkl. Kiosk) |
 | GET | `/api/v1/system/kiosk` | Kiosk-Zustand; `POST …/kiosk/stop` = zum Pi-Desktop, `…/kiosk/start` = zurück |
+| GET | `/api/v1/system/health` | Gesundheit: Temperatur, Unterspannung/Drosselung, Speicher, SD-Karte, Datenbank, LED-Strom, Zustand und Neustarts der Dienste, Hinweise |
+| GET | `/api/v1/system/logs` | Protokoll eines Dienstes (`service=leds…`, `lines`, `errors_only`) aus dem Journal bzw. `update.log`/`network.log` |
+| GET | `/api/v1/system/backup` | Sicherungen (SD-Karte, USB-Stick), letzte automatische Sicherung |
+| GET | `/api/v1/system/backup/download` | aktuellen Stand als Datei herunterladen; `GET …/backup/file/{name}` = gespeicherte Sicherung |
+| POST | `/api/v1/system/backup/usb` | auf den USB-Stick sichern; `POST …/backup/local` = auf die SD-Karte |
+| POST | `/api/v1/system/backup/restore` | Sicherung einspielen (Datei als Body; vorher wird der jetzige Stand gesichert) |
 | GET | `/api/v1/system/update/status` | Stand des Pi-Updates; `POST …/update/check` = prüfen |
 | POST | `/api/v1/system/update/apply` | Pi-Code aktualisieren |
 | GET | `/api/v1/esp-firmware/manifest` | Neueste Waagen-Firmware laut GitHub-Release |
@@ -382,6 +407,15 @@ python pi/tools/step_to_led_model.py V43_LED_intern.step pi/leds/models/v43.json
   (LEDs, OLED, Bildschirmschoner, Backend; der Pi bleibt an). Gleiches Skript: `pi/scripts/restart_services.sh`.
 - **Erreichbar unter:** Status → *Oberfläche erreichbar unter* listet die Adresse je Netz (LAN, WLAN über den
   USB-Stick, Waage-WLAN). Der QR-Code auf dem OLED zeigt die erste (LAN vor Haus-WLAN vor Waage-WLAN).
+- **Gesundheit des Pi:** Status → *Gesundheit des Pi*: Spannung (Unterspannung jetzt / seit dem Start), Temperatur,
+  Drosselung, Arbeitsspeicher, SD-Karte, Datenbankgröße, Laufzeit, Strombegrenzung der LEDs und je Dienst Zustand,
+  Startzeit und Neustarts. Hinweise (z. B. Unterspannung) erscheinen zusätzlich als Banner auf allen Seiten.
+- **Protokolle ohne SSH:** Status → *Protokolle*: letzte Zeilen je Dienst aus dem Journal (das Backend liest es über
+  die Gruppe `systemd-journal`, steht in seiner Unit) sowie `update.log` und `network.log`; „nur Fehler/Warnungen“
+  filtert.
+- **Unterspannung:** Meldet die Firmware Unterspannung (Netzteil zu schwach), senkt der LED-Dienst seine
+  Strombegrenzung schrittweise (je Meldung auf 75 %, bis 30 %) und hebt sie nach 5 Minuten ohne Unterspannung
+  wieder an (+10 % je Minute).
 - **Waage neu starten:** Status → *Waage neu starten*. Die Waage nullt beim Start neu (vorher nichts auflegen);
   die Seite wartet, bis sie sich mit neuer Boot-ID zurückmeldet. Ist die Waage nicht erreichbar, hilft nur Strom aus/an.
 - Die Symbole legt `pi/scripts/install_desktop_shortcuts.sh` an (läuft bei Installation und jedem Update).
@@ -410,6 +444,9 @@ nichts: am Pi den Audio-Ausgang auf HDMI stellen (Lautsprecher-Symbol auf dem De
 Umschalten der Betriebsart). Läufe stehen in `last_run_received_at`, Bedienung in `last_activity_at`.
 
 - Nach X Minuten Inaktivität → Power-Save: Bildschirm schwarz (bzw. aus), LEDs Sternenhimmel, OLED aus (konfigurierbar, Standard: 1 Minute; 0 = Power-Save aus).
+  Entschieden wird an einer Stelle (Bildschirm-Dienst, `common/power.py`); LEDs und OLED folgen ihm, damit alles
+  gleichzeitig dunkel und wieder hell wird. Ein Lauf oder eine Bedienung weckt LEDs und OLED sofort. Läuft der
+  Bildschirm-Dienst nicht, rechnen LEDs und OLED wie früher selbst.
   Innerhalb von X Minuten nach einer selbst erkannten Berührung bleibt der Bildschirm immer an (auch wenn die
   Datenbank anderes meldet). Zusätzlich meldet der Kiosk Berührungen selbst an den Pi (höchstens alle 20 s) – so
   bleibt der Bildschirm in der Bedienung an, auch wenn der Dienst das Touch-Gerät nicht findet. Jeder Wechsel steht
@@ -421,7 +458,7 @@ Umschalten der Betriebsart). Läufe stehen in `last_run_received_at`, Bedienung 
 - Ein Touch auf den Bildschirm (oder Maus/Tastatur) startet die Zeit neu und weckt ihn sofort (ein HDMI-Monitor braucht danach meist 1–3 s, bis er das Signal wieder anzeigt). Unter Konfiguration → 4) Pi Hardware steht, welche Geräte erkannt wurden, wann zuletzt bedient wurde und ob der Touch verschwindet, während der Bildschirm aus ist (manche Monitore schalten ihn im Standby mit ab).
 - HDMI-Bildschirm im Energiesparmodus (Konfiguration → 4): **Schwarzbild** (Vorgabe) legt im Kiosk eine schwarze Fläche über die Seite, der Monitor bleibt an und sein Touch aktiv – eine Berührung nimmt sie sofort weg, ohne auf der Seite etwas auszulösen. **Monitor ausschalten** schaltet das HDMI-Signal ab (spart mehr Strom); Monitore, die dabei ihren Touch mit abschalten, lassen sich dann nicht per Touch wecken. Beim Auto-Shutdown geht der Monitor immer ganz aus.
 - Beim Schwarzbild dreht der Pi zusätzlich die Helligkeit des Monitors per DDC/CI auf 0 (abschaltbar, braucht einmalig `sudo apt install ddcutil` und einen Monitor mit DDC/CI). Der alte Wert kommt beim Aufwachen zurück – auch nach einem Neustart, beim Beenden des Dienstes und vor dem Auto-Shutdown, weil sich der Monitor die Helligkeit selbst merkt. Ob es klappt, steht unter Konfiguration → 4) Pi Hardware („Helligkeit per DDC/CI“).
-- **Debug-Modus** (Schalter unter **Status**): Bildschirm bleibt an und kein Auto-Shutdown – zum Arbeiten am Pi.
+- **Debug-Modus** (Schalter unter **Status**): Bildschirm, LEDs und OLED bleiben an, kein Auto-Shutdown – zum Arbeiten am Pi.
 - **Spiele-Modus**: Bildschirm bleibt an; verbundene Spieler zählen als Bedienung, der Auto-Shutdown greift erst, wenn so lange niemand spielt.
 - Unter **Status** gibt es außerdem Buttons für **Neu starten** und **Herunterfahren**
 - Nach dem Neustart setzt `hw_power_mgmt.sh` alle Flags zurück
@@ -445,7 +482,16 @@ Tabellen:
 - `app_state` — Konfiguration und Status (Key/Value)
 - `person_activations` — wann welche Person aktiv gesetzt wurde
 
-Backups werden vor jedem Update automatisch erstellt (max. 10, in `pi/data/backups/`).
+Sicherungen (**Status → Sicherung der Daten**):
+- automatisch einmal am Tag (kurz nach dem Start des Pi, danach alle 6 h geprüft) auf die SD-Karte
+  (`pi/data/backups/`, max. 10) und – falls ein USB-Stick steckt – zusätzlich dorthin (Ordner `wage-backups`, max. 30),
+- vor jedem Update und vor jedem Wiederherstellen,
+- von Hand: **Herunterladen** (Handy/Laptop), **Auf USB-Stick sichern**, **Jetzt auf SD-Karte sichern**,
+- **Wiederherstellen** aus einer heruntergeladenen Datei ersetzt alle Läufe, Personen und Einstellungen
+  (die Datei wird vorher geprüft, der jetzige Stand gesichert).
+
+Kopiert wird immer über die SQLite-Backup-Schnittstelle (im WAL-Modus fehlten in einer einfachen Dateikopie evtl. die
+neuesten Läufe). Als USB-Stick zählt ein unter `/media` oder `/mnt` eingehängtes `/dev/sd*`-Gerät.
 
 ## sudo-Rechte
 
@@ -465,9 +511,11 @@ eine Regel fehlt, werden übersprungen und im `update.log` vermerkt.
 | Backend startet nicht | `journalctl -u wage-pi-backend -f` |
 | LEDs gehen nicht an | `sqlite3 ~/wage/pi/data/wage_pi.sqlite3 "UPDATE app_state SET value='0' WHERE key='led_shutdown';"` dann `sudo systemctl restart wage-pi-leds` |
 | OLED nicht erkannt | `i2cdetect -y 1` — Adresse 0x3C prüfen |
-| Kiosk zeigt alte Version | `rm -rf /tmp/wage-kiosk && sudo systemctl restart wage-pi-kiosk` |
+| Kiosk zeigt alte Version | `sudo systemctl restart wage-pi-kiosk` (das Browser-Profil liegt im Arbeitsspeicher und wird dabei geleert) |
 | Netzwerk anwenden schlägt fehl | `journalctl -u wage-pi-network -n 50` bzw. `cat ~/wage/pi/logs/network.log`, dazu `sudo journalctl -u NetworkManager -f` |
-| Update schlägt fehl | `cat ~/wage/pi/logs/update.log` |
+| Update schlägt fehl | Status → Protokolle → „Update“, oder `cat ~/wage/pi/logs/update.log` |
+| Dienst läuft nicht / startet oft neu | Status → Gesundheit des Pi (Zustand, Neustarts) und Status → Protokolle für den Dienst |
+| Banner „Unterspannung“ | Netzteil mit mehr Leistung bzw. kürzeres/dickeres Kabel; bis dahin senkt der LED-Dienst den Strom selbst |
 | Kästchen statt Symbolen am Pi-Bildschirm | `sudo apt install fonts-noto-color-emoji fonts-symbola`, dann `sudo systemctl restart wage-pi-kiosk` |
 | Kein Ton | Testton unter Konfiguration → 4); Audio-Ausgang auf HDMI stellen (`sudo raspi-config` → System Options → Audio) |
 | Bildschirm wird schwarz / lässt sich nicht wecken | `journalctl -u wage-pi-screen-save --since today \| grep -E "Bildschirm\|DDC"`; Konfiguration → 4) zeigt erkannte Touch-Geräte und den DDC-Stand |
@@ -479,8 +527,10 @@ eine Regel fehlt, werden übersprungen und im `update.log` vermerkt.
 cd pi
 pip install -r requirements-dev.txt
 python -m pytest -q tests
+ruff check .                         # Code-Prüfung (Regeln in ruff.toml)
+python scripts/check_frontend.py     # Weboberfläche: Skript-Syntax, Knopf-Handler je Seite
 ```
 
 Backend lokal starten (ohne Dienste, mit Neuladen von Hand): `bash scripts/start_dev.sh` (nutzt `pi/.venv`).
 
-Die Tests laufen mit eigenem Datenordner (`WAGE_PI_DATA_DIR`) und berühren die echte Datenbank nicht; die GitHub-CI führt sie bei Änderungen unter `pi/` aus. `scripts/test_api.sh` prüft dagegen einen laufenden Pi und räumt seine Testdaten am Ende wieder weg.
+Die Tests laufen mit eigenem Datenordner (`WAGE_PI_DATA_DIR`, Zustandsdateien in `WAGE_PI_RUNTIME_DIR`) und berühren die echte Datenbank nicht; die GitHub-CI führt Tests, `ruff` und die Prüfung der Weboberfläche bei Änderungen unter `pi/` aus. `scripts/test_api.sh` prüft dagegen einen laufenden Pi und räumt seine Testdaten am Ende wieder weg.
