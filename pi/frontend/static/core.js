@@ -22,7 +22,7 @@ const byId = (id) => document.getElementById(id);
 // Aktuelle Seite in der Navigation markieren
 (function markActiveNav() {
   const path = window.location.pathname;
-  document.querySelectorAll('header nav a').forEach((a) => {
+  document.querySelectorAll('.nav a, .tabbar a').forEach((a) => {
     const href = a.getAttribute('href');
     const hit = href === '/' ? path === '/' : (path === href || path.startsWith(href.endsWith('/') ? href : href + '/'));
     if (hit) a.classList.add('active');
@@ -34,6 +34,26 @@ function fmtTs(value) {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'medium' });
+}
+// Zeit eines Laufs: Millisekunden -> "4,276" (Sekunden, deutsch); Gewicht -> "333" bzw. "412,5"
+function fmtSeconds(ms, digits = 3) {
+  const n = Number(ms);
+  return Number.isFinite(n) ? (n / 1000).toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '—';
+}
+function fmtGrams(g) {
+  const n = Number(g);
+  return Number.isFinite(n) ? n.toLocaleString('de-DE', { maximumFractionDigits: 1 }) : '—';
+}
+// "gerade eben", "vor 5 Min.", "vor 2 Std.", sonst Datum
+function fmtAgo(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  const s = Math.round((Date.now() - d.getTime()) / 1000);
+  if (s < 45) return 'gerade eben';
+  if (s < 3600) return `vor ${Math.round(s / 60)} Min.`;
+  if (s < 6 * 3600) return `vor ${Math.round(s / 3600)} Std.`;
+  return d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 }
 const esc = (v) => String(v ?? "").replace(/[&<>'"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;","\"":"&quot;"}[c]));
 function flash(msg, ok = false) {
@@ -71,6 +91,28 @@ function onStatus(fn) {
     };
   }
   connect();
+}
+
+// Menue auf dem Handy (Seitenleiste als Schublade)
+function toggleMenu(open) {
+  const on = open === undefined ? !document.body.classList.contains('menu-open') : !!open;
+  document.body.classList.toggle('menu-open', on);
+}
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') toggleMenu(false); });
+
+// Zustand der Waage in Seitenleiste und Kopfzeile (Handy)
+function renderShellState(s) {
+  const online = !!s.scale_online;
+  const games = (s.kiosk || {}).mode === 'games';
+  const side = byId('side-scale');
+  if (side) side.innerHTML = `<span class="dot ${online ? 'ok live' : 'err'}"></span><span>Waage <b>${online ? 'online' : 'offline'}</b></span>`;
+  const top = byId('top-scale');
+  if (top) {
+    top.className = `topbar-state pill ${games ? 'games' : online ? 'ok' : 'err'}`;
+    top.innerHTML = `<span class="dot"></span>${games ? 'Spiele-Modus' : online ? 'Waage online' : 'Waage offline'}`;
+  }
+  const mode = byId('side-mode');
+  if (mode) mode.hidden = !games;
 }
 
 function updateWaageNavLinks(online) {
@@ -191,6 +233,7 @@ function applyKiosk(s) {
 
 onStatus((s) => {
   updateWaageNavLinks(s.scale_online);
+  renderShellState(s);
   renderBanners(s);
   applyKiosk(s);
 });
