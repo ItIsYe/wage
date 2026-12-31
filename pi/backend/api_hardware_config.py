@@ -1,8 +1,12 @@
 import json
+import re
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
+
+from common import inputdev
 
 from .database import db_cursor, utc_now_iso
 
@@ -73,11 +77,54 @@ def save_hardware_config(cfg: HardwareConfig):
     return {"ok": True, "message": "Hardware-Konfiguration gespeichert. OLED-Drehung und -Typ wirken nach dem Neustart des OLED-Dienstes (erfolgt automatisch)."}
 
 
+def _mark_activity() -> None:
+    with db_cursor() as (_, cur):
+        cur.execute("INSERT INTO app_state(key,value) VALUES('last_activity_at',?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (utc_now_iso(),))
+
+
 @screen_router.post("/wake")
 def wake_screen():
     """Beruehrung auf dem Schwarzbild im Kiosk: als Bedienung vermerken. Damit gilt das Schwarzbild sofort als
     beendet (siehe api_mode.screen_blank), der Bildschirm-Dienst schaltet beim naechsten Durchlauf mit."""
-    with db_cursor() as (_, cur):
-        cur.execute("INSERT INTO app_state(key,value) VALUES('last_activity_at',?) "
-                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (utc_now_iso(),))
+    _mark_activity()
     return {"ok": True}
+
+
+@screen_router.post("/activity")
+def screen_activity():
+    """Bedienung am Pi-Bildschirm (der Kiosk meldet Beruehrungen hoechstens alle 20 s). Haelt den Bildschirm an,
+    auch wenn der Bildschirm-Dienst das Touch-Geraet selbst nicht erkennt."""
+    _mark_activity()
+    return {"ok": True}
+
+
+PROC_INPUT = Path("/proc/bus/input/devices")
+BOOT_CONFIGS = (Path("/boot/firmware/config.txt"), Path("/boot/config.txt"))
+_DISPLAY_LINE = re.compile(r"dsi|touch|ft5|lcd|backlight|display|vc4|hdmi", re.I)
+
+
+@screen_router.get("/diagnostics")
+def screen_diagnostics():
+    """Eingabegeraete laut Kernel (/proc/bus/input/devices, ohne Sonderrechte lesbar) mit Einordnung, was der
+    Bildschirm-Dienst davon beobachtet, und Bildschirm-Zeilen der Boot-Konfiguration - zur Fehlersuche ohne SSH."""
+    try:
+        raw = PROC_INPUT.read_text()
+    except OSError:
+        raw = ""
+    boot: list[str] = []
+    for path in BOOT_CONFIGS:
+        try:
+            lines = path.read_text().splitlines()
+        except OSError:
+            continue
+        boot = [line.strip() for line in lines if _DISPLAY_LINE.search(line) and not line.strip().startswith("#")]
+        break
+    with db_cursor() as (_, cur):
+        row = cur.execute("SELECT value FROM app_state WHERE key=?", (_SCREEN_INPUT_KEY,)).fetchone()
+    try:
+        screen_input = json.loads(row["value"]) if row else None
+    except ValueError:
+        screen_input = None
+    return {"devices": inputdev.parse_proc_devices(raw) if raw else [], "raw": raw, "boot_config": boot,
+            "screen_input": screen_input if isinstance(screen_input, dict) else None}

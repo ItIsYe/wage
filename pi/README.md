@@ -129,6 +129,8 @@ pi/
 | POST/DELETE | `/api/v1/config/leds/test` | Testlicht bzw. Muster-Vorschau an den echten LEDs (Bereiche, Abschnitt, Pixel suchen, `preview`) an/aus |
 | GET/POST | `/api/v1/config/hardware` | OLED-Drehung und -Typ, Energiesparmodus, Auto-Shutdown, Bildschirm (`screen_off_mode` Schwarzbild/aus, `screen_ddc_dim`), erkannte Eingabegeräte |
 | POST | `/api/v1/screen/wake` | Berührung auf dem Schwarzbild (Kiosk) |
+| POST | `/api/v1/screen/activity` | Bedienung am Pi-Bildschirm (Kiosk meldet Berührungen höchstens alle 20 s) |
+| GET | `/api/v1/screen/diagnostics` | Eingabegeräte laut Kernel mit Einordnung, Bildschirm-Zeilen der Boot-Konfiguration |
 | GET/POST | `/api/v1/config/sound` | Ton am Pi-Bildschirm (an/aus, Lautstärke, Bereiche) |
 | POST | `/api/v1/config/sound/test` | Testton am Pi-Bildschirm |
 | GET/POST | `/api/v1/mode` | Betriebsart `scale`/`games` (Spiele-Modus); liefert dem Kiosk auch Schwarzbild und Ton |
@@ -409,7 +411,11 @@ Umschalten der Betriebsart). Läufe stehen in `last_run_received_at`, Bedienung 
 
 - Nach X Minuten Inaktivität → Power-Save: Bildschirm schwarz (bzw. aus), LEDs Sternenhimmel, OLED aus (konfigurierbar, Standard: 1 Minute; 0 = Power-Save aus).
   Innerhalb von X Minuten nach einer selbst erkannten Berührung bleibt der Bildschirm immer an (auch wenn die
-  Datenbank anderes meldet). Jeder Wechsel steht mit Grund im Journal: `journalctl -u wage-pi-screen-save | grep Bildschirm`
+  Datenbank anderes meldet). Zusätzlich meldet der Kiosk Berührungen selbst an den Pi (höchstens alle 20 s) – so
+  bleibt der Bildschirm in der Bedienung an, auch wenn der Dienst das Touch-Gerät nicht findet. Jeder Wechsel steht
+  mit Grund im Journal: `journalctl -u wage-pi-screen-save | grep Bildschirm`. Ohne SSH: **Konfiguration → 4) →
+  Eingabegeräte prüfen** zeigt, welche Geräte der Kernel meldet, welche der Dienst beobachtet und die
+  Bildschirm-Zeilen der Boot-Konfiguration.
 - Nach Y Minuten Inaktivität (insgesamt, nicht zusätzlich zu X; Standard **10**, 0 = aus) → Pi fährt herunter (OLED zeigt Meldung). Einstellbar unter **Konfiguration → 4) Pi Hardware**
 - In den ersten Minuten nach dem Start greifen weder Power-Save noch Auto-Shutdown (Schonfrist)
 - Ein Touch auf den Bildschirm (oder Maus/Tastatur) startet die Zeit neu und weckt ihn sofort (ein HDMI-Monitor braucht danach meist 1–3 s, bis er das Signal wieder anzeigt). Unter Konfiguration → 4) Pi Hardware steht, welche Geräte erkannt wurden, wann zuletzt bedient wurde und ob der Touch verschwindet, während der Bildschirm aus ist (manche Monitore schalten ihn im Standby mit ab).

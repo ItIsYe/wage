@@ -677,7 +677,7 @@ def test_screen_decide_debug_mode_keeps_screen_on_and_pi_running():
 class _Ecodes:
     # echte Linux-Werte (linux/input-event-codes.h)
     EV_SYN, EV_KEY, EV_REL, EV_ABS, EV_MSC = 0, 1, 2, 3, 4
-    ABS_X, ABS_VOLUME, ABS_MT_POSITION_X = 0x00, 0x20, 0x35
+    ABS_X, ABS_Y, ABS_VOLUME, ABS_MT_POSITION_X = 0x00, 0x01, 0x20, 0x35
     REL_X = 0x00
     KEY_A, KEY_SPACE, KEY_POWER, KEY_VOLUMEUP = 30, 57, 116, 115
     BTN_LEFT, BTN_TOUCH, BTN_STYLUS = 0x110, 0x14A, 0x14B
@@ -693,7 +693,7 @@ def test_screen_classify_input_devices():
     e = _Ecodes
     assert ss.classify_device({e.EV_ABS: [e.ABS_X, e.ABS_MT_POSITION_X], e.EV_KEY: [e.BTN_TOUCH]}, e) == "touch"
     assert ss.classify_device({e.EV_ABS: [e.ABS_X], e.EV_KEY: [e.BTN_TOUCH]}, e) == "touch"
-    assert ss.classify_device({e.EV_ABS: [e.ABS_X], e.EV_KEY: [e.BTN_LEFT]}, e) == "touch"     # Touch als absolute Maus
+    assert ss.classify_device({e.EV_ABS: [e.ABS_X, 0x01], e.EV_KEY: [e.BTN_LEFT]}, e) == "touch"   # absolute Maus
     assert ss.classify_device({e.EV_REL: [e.REL_X], e.EV_KEY: [e.BTN_LEFT]}, e) == "mouse"
     assert ss.classify_device({e.EV_KEY: list(range(1, 120))}, e) == "keyboard"
     # Funkempfaenger "Consumer Control" mit Lautstaerke-Achse: frueher als Touch genommen (erstes EV_ABS-Geraet)
@@ -1015,3 +1015,76 @@ def test_screen_ddc_does_not_dim_after_wake(tmp_path, monkeypatch):
     responses["getvcp"] = (0, lambda: "VCP 10 C 80 100")
     dim.apply(True)
     assert calls[-1][-2:] == ["10", "0"] and dim.pending_restore() is True
+
+
+PROC_DEVICES = """I: Bus=0019 Vendor=0001 Product=0001 Version=0100
+N: Name="pwr_button"
+H: Handlers=kbd event0
+B: PROP=0
+B: EV=3
+B: KEY=10000000000000 0
+
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="vc4-hdmi-0"
+H: Handlers=kbd event1
+B: PROP=20
+B: EV=100017
+B: KEY=1000 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+B: REL=0
+
+I: Bus=0003 Vendor=222a Product=0001 Version=0110
+N: Name="ILITEK ILITEK-TP"
+H: Handlers=mouse0 event4
+B: PROP=2
+B: EV=1b
+B: KEY=400 0 0 0 0 0
+B: ABS=260800000000003
+B: MSC=10
+
+I: Bus=0003 Vendor=1a86 Product=e5e3 Version=0110
+N: Name="wch.cn USB2IIC_CTP_CONTROL"
+H: Handlers=mouse1 event5
+B: PROP=0
+B: EV=1b
+B: KEY=1f0000 0 0 0 0
+B: ABS=3
+B: MSC=10
+
+I: Bus=0003 Vendor=046d Product=c52b Version=0111
+N: Name="Logitech USB Receiver Consumer Control"
+H: Handlers=kbd event6
+B: PROP=0
+B: EV=1f
+B: KEY=3f000303ff 0 0 483ffff17aff32d bfd4444600000000 1 130f938b17c000 677bfad941dfed 9ed68000004400 10000002
+B: REL=1040
+B: ABS=100000000
+B: MSC=10
+"""
+
+
+def test_inputdev_parses_proc_devices():
+    from common import inputdev
+    devs = {d["name"]: d for d in inputdev.parse_proc_devices(PROC_DEVICES, bits=64)}
+    assert devs["ILITEK ILITEK-TP"]["kind"] == "touch" and devs["ILITEK ILITEK-TP"]["events"] == ["event4"]
+    assert devs["wch.cn USB2IIC_CTP_CONTROL"]["kind"] == "touch"       # meldet sich als absolute Maus (x/y + Tasten)
+    assert devs["pwr_button"]["kind"] is None and devs["vc4-hdmi-0"]["kind"] is None
+    assert devs["Logitech USB Receiver Consumer Control"]["kind"] is None   # nur Lautstaerke-Achse
+    assert inputdev.classify({inputdev.Codes.EV_KEY: [inputdev.Codes.BTN_TOUCH]}) == "touch"
+
+
+def test_screen_diagnostics_and_activity(client, tmp_path, monkeypatch):
+    from backend import api_hardware_config as hw
+    from backend.database import db_cursor
+    proc = tmp_path / "devices"
+    proc.write_text(PROC_DEVICES)
+    boot = tmp_path / "config.txt"
+    boot.write_text("dtparam=i2c_arm=on\n#dtoverlay=vc4-kms-dsi-7inch\ndtoverlay=vc4-kms-v3d\ndisplay_auto_detect=1\n")
+    monkeypatch.setattr(hw, "PROC_INPUT", proc)
+    monkeypatch.setattr(hw, "BOOT_CONFIGS", (tmp_path / "fehlt.txt", boot))
+    d = client.get("/api/v1/screen/diagnostics").json()
+    kinds = {x["name"]: x["kind"] for x in d["devices"]}
+    assert kinds["ILITEK ILITEK-TP"] == "touch" and "ILITEK" in d["raw"]
+    assert d["boot_config"] == ["dtoverlay=vc4-kms-v3d", "display_auto_detect=1"]   # auskommentierte Zeilen nicht
+    assert client.post("/api/v1/screen/activity").json()["ok"] is True
+    with db_cursor() as (_, cur):
+        assert cur.execute("SELECT value FROM app_state WHERE key='last_activity_at'").fetchone()[0]
