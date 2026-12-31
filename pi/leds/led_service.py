@@ -285,29 +285,25 @@ def show_frame(strip, Color, colors: list, color_scale: float = 1.0, collect: bo
     """Farben (Kettenreihenfolge) an den Streifen geben; color_scale dimmt die Farben selbst (0..1).
     Liefert die gesetzten Farben (fuer das Live-Bild der Oberflaeche; collect=False: leere Liste, spart Arbeit)."""
     n = strip.numPixels()
-    sent = []
-    set_px = strip.setPixelColor
-    black = Color(0, 0, 0)
     m = min(n, len(colors))
     if color_scale < 1.0:
-        for i in range(m):
-            r, g, b = colors[i]
-            r, g, b = int(r * color_scale), int(g * color_scale), int(b * color_scale)
-            set_px(i, Color(r, g, b))
-            if collect:
-                sent.append((r, g, b))
+        rgb = [(int(c[0] * color_scale), int(c[1] * color_scale), int(c[2] * color_scale)) for c in colors[:m]]
     else:
-        for i in range(m):
-            c = colors[i]
+        rgb = colors[:m]
+    if hasattr(strip, "set_all"):
+        # LimitedStrip: alle Pixel in einem Aufruf (Farbwert wie rpi_ws281x.Color: rot<<16 | gruen<<8 | blau)
+        strip.set_all([(int(c[0]) << 16) | (int(c[1]) << 8) | int(c[2]) for c in rgb])
+    else:
+        set_px = strip.setPixelColor
+        for i, c in enumerate(rgb):
             set_px(i, Color(c[0], c[1], c[2]))
-        if collect:
-            sent = [tuple(c) for c in colors[:m]]
-    for i in range(m, n):
-        set_px(i, black)
-        if collect:
-            sent.append((0, 0, 0))
+        black = Color(0, 0, 0)
+        for i in range(m, n):
+            set_px(i, black)
     strip.show()
-    return sent
+    if not collect:
+        return []
+    return [tuple(c) for c in rgb] + [(0, 0, 0)] * (n - m)
 
 
 _preview_layout: tuple | None = None   # (Schluessel, Layout) fuer die Vorschau mit eingetragener Zuordnung

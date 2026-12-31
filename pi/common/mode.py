@@ -34,12 +34,20 @@ KEYS = (K_MODE, K_MODE_BOOT, K_MODE_SINCE, K_GAMES_SSID, K_GAMES_PASSWORD, K_GAM
 _BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
 
 
+_boot_id: str | None = None
+
+
 def current_boot_id() -> str:
-    try:
-        with open(_BOOT_ID_PATH, encoding="ascii") as f:
-            return f.read().strip()
-    except OSError:
-        return ""
+    """Kennung dieses Systemstarts (aendert sich erst mit dem naechsten Start; einmal gelesen - der LED-Dienst fragt
+    im Spiele-Modus mehrmals je Bild danach)."""
+    global _boot_id
+    if _boot_id is None:
+        try:
+            with open(_BOOT_ID_PATH, encoding="ascii") as f:
+                _boot_id = f.read().strip()
+        except OSError:
+            return ""
+    return _boot_id
 
 
 def effective_mode(values: dict) -> str:

@@ -206,8 +206,8 @@ def list_runs(limit: int = 50, search: str | None = None, person_id: int | None 
         "time_asc": "time_ms ASC",
         "received_desc": "received_at DESC",
         "received_asc": "received_at ASC",
-        "measured_desc": "COALESCE(measured_at, received_at) DESC",
-        "measured_asc": "COALESCE(measured_at, received_at) ASC",
+        "measured_desc": "measured_at DESC",    # immer gesetzt (init_db), so nutzt SQLite den Index
+        "measured_asc": "measured_at ASC",
     }
     query += f" ORDER BY {order_map.get(sort, 'id DESC')} LIMIT ?"
     params.append(max(1, min(limit, 500)))

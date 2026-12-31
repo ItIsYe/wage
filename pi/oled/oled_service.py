@@ -111,7 +111,7 @@ def get_runtime_status() -> dict:
         last_id = (c.execute("SELECT MAX(id) FROM runs").fetchone() or (None,))[0]
         midnight = _local_midnight_utc_iso()
         if _runs_today is None or _runs_today[:2] != (midnight, last_id):
-            count = c.execute("SELECT COUNT(*) FROM runs WHERE COALESCE(measured_at, received_at) >= ?",
+            count = c.execute("SELECT COUNT(*) FROM runs WHERE measured_at >= ?",
                               (midnight,)).fetchone()[0]
             _runs_today = (midnight, last_id, count)
     finally:
