@@ -1,18 +1,24 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Spiele</h1>
+<div class="page-head">
+  <div>
+    <h1>Spiele</h1>
+    <p class="page-sub">Minispiele mit dem Pi als Spielleiter und Handys als Controller</p>
+  </div>
+</div>
 <div id="msg" class="msg"></div>
 
-<div class="card">
-  <div class="card-row" style="padding:0;border:0;background:none">
+<div class="card games-hero">
+  <div class="card-row">
+    <span class="games-mark"><svg class="i"><use href="#i-games"/></svg></span>
     <div class="card-row-info">
-      <b>🎮 Spiele-Modus <span id="games-mode-badge" class="badge offline">aus</span></b>
+      <b>Spiele-Modus <span id="games-mode-badge" class="badge offline">aus</span></b>
       <small id="games-mode-hint">Der Pi wird zum Spielleiter: Der Bildschirm zeigt das Spiel, Spieler machen mit dem Handy mit.
         Der USB-Stick macht dafür ein eigenes Spiele-WLAN auf, das Haus-WLAN ist so lange getrennt.
         Die Waage misst weiter, Läufe werden gespeichert.</small>
     </div>
-    <div style="display:flex;gap:8px;flex-shrink:0">
-      <button id="btn-games-start" onclick="setPiMode('games')">Spiele-Modus starten</button>
+    <div class="action-btns">
+      <button id="btn-games-start" class="btn-games" onclick="setPiMode('games')">Spiele-Modus starten</button>
       <button id="btn-games-stop" onclick="setPiMode('scale')" class="btn-danger" style="display:none">Spiele-Modus beenden</button>
     </div>
   </div>
@@ -31,9 +37,9 @@
 </div>
 
 <div class="card">
-  <b>📶 Spiele-WLAN</b>
-  <div class="hint">Eigenes WLAN für die Spieler (USB-Stick). QR-Codes zum Beitreten stehen auf dem Spielbildschirm und im Spiele-Modus oben auf dieser Seite.</div>
-  <div class="grid two" style="margin-top:10px;margin-bottom:0">
+  <div class="card-title"><h2><svg class="i"><use href="#i-wifi"/></svg>Spiele-WLAN</h2></div>
+  <p class="hint" style="margin-top:0">Eigenes WLAN für die Spieler (USB-Stick). QR-Codes zum Beitreten stehen auf dem Spielbildschirm und im Spiele-Modus oben auf dieser Seite.</p>
+  <div class="grid two-fixed" style="margin-top:10px;margin-bottom:0">
     <div>
       <label for="games-ssid">Name (SSID)</label>
       <input id="games-ssid" maxlength="32" autocomplete="off">
@@ -43,15 +49,15 @@
       <input id="games-password" maxlength="63" autocomplete="off">
     </div>
   </div>
-  <div style="margin-top:12px">
+  <div style="margin-top:16px">
     <label>Band</label>
     <div class="mode-group">
       <label class="mode-label"><input type="radio" name="games-band" value="5" onchange="saveGamesBand(this.value)"> 5 GHz (empfohlen – stört die Waage nicht)</label>
       <label class="mode-label"><input type="radio" name="games-band" value="2.4" onchange="saveGamesBand(this.value)"> 2,4 GHz (für ältere Handys)</label>
     </div>
   </div>
-  <button onclick="saveGamesWifi()" class="btn-secondary" style="margin-top:10px">Speichern</button>
+  <div class="toolbar" style="margin-top:16px"><button onclick="saveGamesWifi()">Speichern</button></div>
   <div id="games-wifi-msg" class="msg"></div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/page-games.js?v=2"></script>{% endblock %}
+{% block scripts %}<script src="/static/page-games.js?v=3"></script>{% endblock %}

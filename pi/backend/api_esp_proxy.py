@@ -19,20 +19,22 @@ _ERROR_PAGE = """<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Waage nicht erreichbar</title>
 <style>
-body{{font-family:Arial,sans-serif;display:flex;flex-direction:column;align-items:center;
-justify-content:center;min-height:60vh;margin:0;background:#f4f6f8;color:#1f2937}}
-.card{{background:#fff;border-radius:12px;padding:2em 2.5em;box-shadow:0 2px 8px rgba(0,0,0,.08);
-text-align:center;max-width:400px}}
-h2{{color:#dc2626;margin-top:0}}
-p{{color:#6b7280}}
-a{{display:inline-block;margin-top:1em;padding:.6em 1.4em;background:#2563eb;color:#fff;
+body{{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;
+justify-content:center;min-height:80vh;margin:0;padding:16px;background:#0a0d13;color:#e7ebf3}}
+.card{{background:#11151d;border:1px solid #222937;border-radius:14px;padding:2em 2.5em;box-shadow:0 10px 30px rgba(0,0,0,.35);
+text-align:center;max-width:420px}}
+h2{{color:#ff9aa0;margin-top:0}}
+p{{color:#a7b0c0;line-height:1.45}}
+strong{{color:#e7ebf3}}
+a{{display:inline-block;margin:1em .3em 0;padding:.7em 1.3em;background:#3b82f6;color:#fff;
 text-decoration:none;border-radius:8px;font-weight:700}}
+a.sec{{background:#171c26;border:1px solid #2f3747}}
 </style></head><body>
 <div class="card">
 <h2>⚠️ Waage nicht erreichbar</h2>
 <p>{detail}</p>
 <p>Bitte sicherstellen dass die Waage eingeschaltet und mit <strong>wage-net</strong> verbunden ist.</p>
-<a href="/runs">← Zurück zu den Läufen</a>
+<a href="/">← Zur Übersicht</a><a class="sec" href="/runs">Zu den Läufen</a>
 </div></body></html>"""
 
 
@@ -127,17 +129,23 @@ async def _proxy(path: str, request: Request):
         # /ota Link auf Pi-OTA-Seite umleiten
         content = content.replace(b"href='/esp-proxy/ota'", b"href='/ota'")
         content = content.replace(b'href="/esp-proxy/ota"', b'href="/ota"')
-        # Pi-Navigation einfügen
-        # Pi-Navigation: eine Zeile, seitlich wischbar, fingergrosse Links (wie base.html)
-        link_style = (b"color:#fff;text-decoration:none;font-weight:700;padding:0 14px;border-radius:10px;"
-                      b"display:inline-flex;align-items:center;min-height:42px;flex:0 0 auto;font-family:system-ui,Arial,sans-serif;")
-        links = [(b"/", b"Dashboard"), (b"/runs", b"L\xc3\xa4ufe"), (b"/stats", b"Statistiken"), (b"/persons", b"Personen"),
-                 (b"/status", b"Status"), (b"/config", b"Konfiguration"), (b"/esp-proxy/", b"Waage-Config"), (b"/ota", b"OTA-Update")]
+        # Pi-Navigation: eine Zeile, seitlich wischbar, fingergrosse Links, im Stil der Pi-Oberflaeche (base.html)
+        link_style = (b"color:#a7b0c0;text-decoration:none;font-weight:650;font-size:14px;padding:0 13px;border-radius:9px;"
+                      b"display:inline-flex;align-items:center;min-height:42px;flex:0 0 auto;")
+        active_style = b"background:rgba(59,130,246,.16);color:#fff;box-shadow:inset 0 0 0 1px rgba(59,130,246,.35);"
+        brand = (b"<a href='/' style='display:inline-flex;align-items:center;gap:8px;color:#e7ebf3;text-decoration:none;"
+                 b"font-weight:750;font-size:16px;padding:0 12px 0 4px;flex:0 0 auto'><span style='width:30px;height:30px;"
+                 b"border-radius:9px;display:inline-grid;place-items:center;background:linear-gradient(145deg,#3b82f6,#1d4ed8)'>"
+                 b"\xe2\x9a\x96</span>wage</a>")
+        links = [(b"/", b"\xc3\x9cbersicht"), (b"/runs", b"L\xc3\xa4ufe"), (b"/stats", b"Statistik"), (b"/persons", b"Personen"),
+                 (b"/games", b"Spiele"), (b"/status", b"Status"), (b"/config", b"Einstellungen"), (b"/esp-proxy/", b"Waage"),
+                 (b"/ota", b"Firmware")]
         nav = (
-            b"<header><nav style='background:#111827;padding:4px 8px;position:sticky;top:0;z-index:999;display:flex;"
-            b"gap:2px;overflow-x:auto;white-space:nowrap;'>"
+            b"<header><nav style='background:#11151d;border-bottom:1px solid #222937;padding:6px 10px;position:sticky;top:0;"
+            b"z-index:999;display:flex;align-items:center;gap:2px;overflow-x:auto;white-space:nowrap;scrollbar-width:none;"
+            b"font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;'>" + brand
             + b"".join(
-                b"<a href='" + href + b"' style='" + link_style + (b"background:#2563eb;" if href == b"/esp-proxy/" else b"") + b"'>" + text + b"</a>"
+                b"<a href='" + href + b"' style='" + link_style + (active_style if href == b"/esp-proxy/" else b"") + b"'>" + text + b"</a>"
                 for href, text in links
             )
             + b"</nav></header>"
@@ -155,7 +163,7 @@ async def _proxy(path: str, request: Request):
             else:
                 content += b"</div>"
         # Bildschirmtastatur des Pi auch auf den ESP-Seiten (im Kiosk gibt es sonst keine Tastatur)
-        keyboard = b"<link rel='stylesheet' href='/static/keyboard.css?v=13'><script src='/static/keyboard.js?v=13'></script>"
+        keyboard = b"<link rel='stylesheet' href='/static/keyboard.css?v=14'><script src='/static/keyboard.js?v=13'></script>"
         if re.search(rb"</body>", content, flags=re.IGNORECASE):
             content = re.sub(rb"(</body>)", lambda m: keyboard + m.group(1), content, count=1, flags=re.IGNORECASE)
         else:

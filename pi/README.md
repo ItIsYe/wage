@@ -77,7 +77,7 @@ sudo reboot
 
 ## Update
 
-Über das Webinterface: **Konfiguration → 5) System-Update → Nach Updates prüfen**.
+Über das Webinterface: **Einstellungen → Update → Nach Updates prüfen**.
 
 Das Update läuft als `pi/scripts/update.sh`: DB-Backup, Code-Sync, Pakete, Dienste, Migration,
 Neustart der Dienste (Backend zuletzt). Es tut nur das Nötige:
@@ -108,8 +108,8 @@ Der LED-Service läuft als `root` (Zugriff auf `/dev/mem` für rpi_ws281x).
 
 | Komponente | Anschluss |
 |---|---|
-| WS2812B LED-Rahmen | GPIO 18, eine Kette über 4 Ringe (Ring 2 und 3 in je 3 Abschnitte geteilt); Pixelbereiche je Abschnitt unter **Konfiguration → 3)**, Vorgabe 80+80+82+82 = 324 Pixel |
-| OLED | I2C Bus 1, Adresse 0x3C (SSD1306 oder SH1106 – Typ unter **Konfiguration → 4) Pi Hardware** wählen) |
+| WS2812B LED-Rahmen | GPIO 18, eine Kette über 4 Ringe (Ring 2 und 3 in je 3 Abschnitte geteilt); Pixelbereiche je Abschnitt unter **Einstellungen → LEDs**, Vorgabe 80+80+82+82 = 324 Pixel |
+| OLED | I2C Bus 1, Adresse 0x3C (SSD1306 oder SH1106 – Typ unter **Einstellungen → Bildschirm & Energie** wählen) |
 | Touchscreen | DSI (Abschalten über `/sys/class/backlight/*`) oder HDMI: im Energiesparmodus Schwarzbild (Vorgabe, Monitor und Touch bleiben an) oder Monitor aus per `wlopm`/`wlr-randr` unter Wayland (Ausgang optional über `WAGE_PI_DISPLAY_OUTPUT`, z. B. `HDMI-A-1`) |
 | Touch-Input | evdev, alle Touch-, Maus- und Tastaturgeräte gleichzeitig (DSI-ft5x06 oder USB-Touch des HDMI-Monitors); Dienst läuft mit Gruppe `input` |
 | Monitor-Helligkeit | DDC/CI über HDMI (`ddcutil`, Dienst mit Gruppe `i2c`) – im Schwarzbild auf 0, beim Aufwachen zurück |
@@ -199,6 +199,22 @@ pi/
 
 Swagger UI: `http://<Pi-IP>:8000/docs`
 
+## Weboberfläche
+
+Eine Oberfläche für Pi-Bildschirm (1024 × 600, Kiosk), Laptop und Handy (`frontend/`):
+- **Seitenleiste** mit *Betrieb* (Übersicht, Läufe, Statistik, Personen, Spiele) und *System* (Status, Einstellungen,
+  Waage = Weboberfläche der Waage, Firmware = OTA-Update der Waage). Auf schmalen Bildschirmen (Pi-Bildschirm) eine
+  schmale Leiste mit Symbol und kurzem Text; auf dem Handy unten eine Leiste (Übersicht, Läufe, Personen, Statistik,
+  *Mehr* öffnet das ganze Menü). Der Zustand der Waage steht immer unten in der Seitenleiste bzw. oben.
+- **Übersicht:** letzter Lauf groß mit Verlauf der letzten Läufe, Waage und aktive Person, Kennzahlen von heute,
+  letzte Läufe. Zeiten in Sekunden (3,624 s).
+- **Läufe:** Filter wirken sofort; Person und Notiz direkt in der Zeile ändern – „Speichern“ erscheint nur in
+  geänderten Zeilen. **Status** und **Einstellungen** sind in Reiter geteilt (der gewählte Reiter steht in der
+  Adresse, z.B. `/status#backup`, `/config#update`).
+- Rückmeldungen erscheinen unten als kurze Einblendung. Gestaltung: `static/style.css` (Farben/Abstände als
+  CSS-Variablen), Symbole als SVG in `templates/base.html`, Schrift Inter liegt bei (`static/fonts`, OFL – auch
+  ohne Internet; der Spieldienst liefert sie unter derselben Adresse aus).
+
 ## Netzwerk
 
 Das Netzwerk verwaltet der Dienst `wage-pi-network` (`pi/network/`). Die Oberfläche speichert nur
@@ -228,7 +244,7 @@ Einen Modus ohne AP gibt es nicht mehr: die Waage erreicht den Pi (und ihre Upda
   danach über ihren Fallback-AP umgestellt werden
 
 ### WLAN für den USB-Stick
-- Unter **Konfiguration → WLAN für den USB-Stick**: gespeicherte WLANs im Dropdown, **Verbinden** / **Trennen**,
+- Unter **Einstellungen → Netzwerk → WLAN für den USB-Stick**: gespeicherte WLANs im Dropdown, **Verbinden** / **Trennen**,
   **Bearbeiten**, **Löschen**; neue WLANs über das Formular darunter (mit Scan) speichern
 - Der Stick ist immer nur mit dem ausgewählten WLAN verbunden (nur dieses bekommt ein NetworkManager-Profil).
   Ist es weg, versucht er es weiter – er wechselt nicht von selbst zu einem anderen
@@ -355,7 +371,7 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   anderen tippen „Weiter“. **Morgen**: Tote werden mit Rolle verkündet; stirbt der Jäger, nimmt er jemanden mit.
   **Tag**: Diskussion am Tisch, dann „Abstimmen“ am Handy (Mehrheit scheidet aus, Gleichstand niemand). Das Dorf
   gewinnt ohne Werwölfe, die Werwölfe, sobald sie nicht mehr in der Unterzahl sind; je 500 Punkte. LEDs nachts blau.
-- **LEDs im Spiele-Modus** (Helligkeit „Spiele“ unter **Konfiguration → 3) LED-Konfiguration**): Lobby lila-türkiser
+- **LEDs im Spiele-Modus** (Helligkeit „Spiele“ unter **Einstellungen → LEDs**): Lobby lila-türkiser
   Verlauf rund um den Rahmen; läuft die Zeit (Frage, Zug, Malen, Schreiben), zeigt jeder Ring einen Bogen, der von
   unten zur Mitte oben hin kürzer wird (grün → blau → pink, die letzten 5 s blinkend); weißer Blitz, der bei
   Auflösung/Rundenende von vorne nach hinten durch die Ringe läuft; Glücksrad = bremsendes Lauflicht rund um den
@@ -368,7 +384,7 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
 
 ## LED-Status
 
-| Zustand | Muster (Vorgabe, unter **Konfiguration → 3) LED-Konfiguration** wählbar) |
+| Zustand | Muster (Vorgabe, unter **Einstellungen → LEDs** wählbar) |
 |---|---|
 | Pi startet | Weiß hochdimmen (fest) |
 | Waage online | Regenbogen rund um den Rahmen |
@@ -407,7 +423,7 @@ Beim Sternenhimmel entspricht der Regler „Power-Save“ ≈ 23 der Waage (dort
 ## LED-Rahmen (3D-Modell)
 
 Die Effekte wissen, wo jedes Pixel sitzt: `pi/leds/models/v42.json` beschreibt den Rahmen (Front, Heck, vier
-LED-Ringe hintereinander, Ringe 2 und 3 mit Lücken). Unter **Konfiguration → 3) LED-Konfiguration**:
+LED-Ringe hintereinander, Ringe 2 und 3 mit Lücken). Unter **Einstellungen → LEDs**:
 
 - **3D-Ansicht** (ziehen = drehen, Mausrad/zwei Finger = zoomen): *Live* zeigt, was die LEDs gerade zeigen,
   *Vorschau* ein gewähltes Muster oder Spiele-Licht, *Zuordnung* das Testlicht-Muster. Mit „Vorschau auch an den
@@ -441,23 +457,23 @@ python pi/tools/step_to_led_model.py V43_LED_intern.step pi/leds/models/v43.json
 
 ## Pi-Desktop und Dienste
 
-- **Zum Pi-Desktop:** Status → „Pi-Bildschirm“ → *Zum Pi-Desktop* beendet die Waage-Oberfläche (Kiosk);
+- **Zum Pi-Desktop:** Status → Steuerung → „Pi-Bildschirm“ → *Zum Pi-Desktop* beendet die Waage-Oberfläche (Kiosk);
   darunter erscheint der normale Pi-Desktop. Von Handy/Laptop aus lässt sich der Kiosk dort auch wieder starten.
 - **Zurück zur Oberfläche:** Symbol **Waage-Oberfläche** auf dem Desktop (oder im Startmenü).
-- **Dienste neu starten:** Symbol **wage-Dienste neu starten** auf dem Desktop oder Status → *Dienste neu starten*
+- **Dienste neu starten:** Symbol **wage-Dienste neu starten** auf dem Desktop oder Status → Steuerung → *Dienste neu starten*
   (LEDs, OLED, Bildschirmschoner, Backend; der Pi bleibt an). Gleiches Skript: `pi/scripts/restart_services.sh`.
-- **Erreichbar unter:** Status → *Oberfläche erreichbar unter* listet die Adresse je Netz (LAN, WLAN über den
+- **Erreichbar unter:** Status → Adressen & Geräte → *Oberfläche erreichbar unter* listet die Adresse je Netz (LAN, WLAN über den
   USB-Stick, Waage-WLAN). Der QR-Code auf dem OLED zeigt die erste (LAN vor Haus-WLAN vor Waage-WLAN).
 - **Gesundheit des Pi:** Status → *Gesundheit des Pi*: Spannung (Unterspannung jetzt / seit dem Start), Temperatur,
   Drosselung, Arbeitsspeicher, SD-Karte, Datenbankgröße, Laufzeit, Strombegrenzung der LEDs und je Dienst Zustand,
   Startzeit und Neustarts. Hinweise (z. B. Unterspannung) erscheinen zusätzlich als Banner auf allen Seiten.
-- **Protokolle ohne SSH:** Status → *Protokolle*: letzte Zeilen je Dienst aus dem Journal (das Backend liest es über
+- **Protokolle ohne SSH:** Status → Reiter *Protokolle*: letzte Zeilen je Dienst aus dem Journal (das Backend liest es über
   die Gruppe `systemd-journal`, steht in seiner Unit) sowie `update.log` und `network.log`; „nur Fehler/Warnungen“
   filtert.
 - **Unterspannung:** Meldet die Firmware Unterspannung (Netzteil zu schwach), senkt der LED-Dienst seine
   Strombegrenzung schrittweise (je Meldung auf 75 %, bis 30 %) und hebt sie nach 5 Minuten ohne Unterspannung
   wieder an (+10 % je Minute).
-- **Waage neu starten:** Status → *Waage neu starten*. Die Waage nullt beim Start neu (vorher nichts auflegen);
+- **Waage neu starten:** Status → Steuerung → *Waage neu starten*. Die Waage nullt beim Start neu (vorher nichts auflegen);
   die Seite wartet, bis sie sich mit neuer Boot-ID zurückmeldet. Ist die Waage nicht erreichbar, hilft nur Strom aus/an.
 - Die Symbole legt `pi/scripts/install_desktop_shortcuts.sh` an (läuft bei Installation und jedem Update).
 - Nach einem Neustart des Pi startet die Waage-Oberfläche wieder automatisch.
@@ -465,7 +481,7 @@ python pi/tools/step_to_led_model.py V43_LED_intern.step pi/leds/models/v43.json
 ## Ton am Pi-Bildschirm
 
 Kurze Töne über die Lautsprecher des Bildschirms, im Kiosk-Browser erzeugt (`frontend/static/sounds.js`, keine
-Dateien). Nur der Pi-Bildschirm spielt, nicht Handy oder Laptop. Einstellungen unter **Konfiguration → 4)**:
+Dateien). Nur der Pi-Bildschirm spielt, nicht Handy oder Laptop. Einstellungen unter **Einstellungen → Ton**:
 Ton an/aus, Lautstärke, Bereiche einzeln, **Testton am Pi** (auch von Handy/Laptop aus).
 
 | Bereich | Töne |
@@ -491,17 +507,17 @@ Umschalten der Betriebsart). Läufe stehen in `last_run_received_at`, Bedienung 
   Innerhalb von X Minuten nach einer selbst erkannten Berührung bleibt der Bildschirm immer an (auch wenn die
   Datenbank anderes meldet). Zusätzlich meldet der Kiosk Berührungen selbst an den Pi (höchstens alle 20 s) – so
   bleibt der Bildschirm in der Bedienung an, auch wenn der Dienst das Touch-Gerät nicht findet. Jeder Wechsel steht
-  mit Grund im Journal: `journalctl -u wage-pi-screen-save | grep Bildschirm`. Ohne SSH: **Konfiguration → 4) →
+  mit Grund im Journal: `journalctl -u wage-pi-screen-save | grep Bildschirm`. Ohne SSH: **Einstellungen → Bildschirm & Energie →
   Eingabegeräte prüfen** zeigt, welche Geräte der Kernel meldet, welche der Dienst beobachtet und die
   Bildschirm-Zeilen der Boot-Konfiguration.
-- Nach Y Minuten Inaktivität (insgesamt, nicht zusätzlich zu X; Standard **10**, 0 = aus) → Pi fährt herunter (OLED zeigt Meldung). Einstellbar unter **Konfiguration → 4) Pi Hardware**
+- Nach Y Minuten Inaktivität (insgesamt, nicht zusätzlich zu X; Standard **10**, 0 = aus) → Pi fährt herunter (OLED zeigt Meldung). Einstellbar unter **Einstellungen → Bildschirm & Energie**
 - In den ersten Minuten nach dem Start greifen weder Power-Save noch Auto-Shutdown (Schonfrist)
-- Ein Touch auf den Bildschirm (oder Maus/Tastatur) startet die Zeit neu und weckt ihn sofort (ein HDMI-Monitor braucht danach meist 1–3 s, bis er das Signal wieder anzeigt). Unter Konfiguration → 4) Pi Hardware steht, welche Geräte erkannt wurden, wann zuletzt bedient wurde und ob der Touch verschwindet, während der Bildschirm aus ist (manche Monitore schalten ihn im Standby mit ab).
-- HDMI-Bildschirm im Energiesparmodus (Konfiguration → 4): **Schwarzbild** (Vorgabe) legt im Kiosk eine schwarze Fläche über die Seite, der Monitor bleibt an und sein Touch aktiv – eine Berührung nimmt sie sofort weg, ohne auf der Seite etwas auszulösen. **Monitor ausschalten** schaltet das HDMI-Signal ab (spart mehr Strom); Monitore, die dabei ihren Touch mit abschalten, lassen sich dann nicht per Touch wecken. Beim Auto-Shutdown geht der Monitor immer ganz aus.
-- Beim Schwarzbild dreht der Pi zusätzlich die Helligkeit des Monitors per DDC/CI auf 0 (abschaltbar, braucht einmalig `sudo apt install ddcutil` und einen Monitor mit DDC/CI). Der alte Wert kommt beim Aufwachen zurück – auch nach einem Neustart, beim Beenden des Dienstes und vor dem Auto-Shutdown, weil sich der Monitor die Helligkeit selbst merkt. Ob es klappt, steht unter Konfiguration → 4) Pi Hardware („Helligkeit per DDC/CI“).
-- **Debug-Modus** (Schalter unter **Status**): Bildschirm, LEDs und OLED bleiben an, kein Auto-Shutdown – zum Arbeiten am Pi.
+- Ein Touch auf den Bildschirm (oder Maus/Tastatur) startet die Zeit neu und weckt ihn sofort (ein HDMI-Monitor braucht danach meist 1–3 s, bis er das Signal wieder anzeigt). Unter Einstellungen → Bildschirm & Energie steht, welche Geräte erkannt wurden, wann zuletzt bedient wurde und ob der Touch verschwindet, während der Bildschirm aus ist (manche Monitore schalten ihn im Standby mit ab).
+- HDMI-Bildschirm im Energiesparmodus (Einstellungen → Bildschirm & Energie): **Schwarzbild** (Vorgabe) legt im Kiosk eine schwarze Fläche über die Seite, der Monitor bleibt an und sein Touch aktiv – eine Berührung nimmt sie sofort weg, ohne auf der Seite etwas auszulösen. **Monitor ausschalten** schaltet das HDMI-Signal ab (spart mehr Strom); Monitore, die dabei ihren Touch mit abschalten, lassen sich dann nicht per Touch wecken. Beim Auto-Shutdown geht der Monitor immer ganz aus.
+- Beim Schwarzbild dreht der Pi zusätzlich die Helligkeit des Monitors per DDC/CI auf 0 (abschaltbar, braucht einmalig `sudo apt install ddcutil` und einen Monitor mit DDC/CI). Der alte Wert kommt beim Aufwachen zurück – auch nach einem Neustart, beim Beenden des Dienstes und vor dem Auto-Shutdown, weil sich der Monitor die Helligkeit selbst merkt. Ob es klappt, steht unter Einstellungen → Bildschirm & Energie („Helligkeit per DDC/CI“).
+- **Debug-Modus** (Schalter unter **Status → Steuerung**): Bildschirm, LEDs und OLED bleiben an, kein Auto-Shutdown – zum Arbeiten am Pi.
 - **Spiele-Modus**: Bildschirm bleibt an; verbundene Spieler zählen als Bedienung, der Auto-Shutdown greift erst, wenn so lange niemand spielt.
-- Unter **Status** gibt es außerdem Buttons für **Neu starten** und **Herunterfahren**
+- Unter **Status → Steuerung** gibt es außerdem Buttons für **Neu starten** und **Herunterfahren**
 - Nach dem Neustart setzt `hw_power_mgmt.sh` alle Flags zurück
 
 ## Zuordnung der Person
@@ -523,7 +539,7 @@ Tabellen:
 - `app_state` — Konfiguration und Status (Key/Value)
 - `person_activations` — wann welche Person aktiv gesetzt wurde
 
-Sicherungen (**Status → Sicherung der Daten**):
+Sicherungen (**Status → Sicherung**):
 - automatisch einmal am Tag (kurz nach dem Start des Pi, danach alle 6 h geprüft) auf die SD-Karte
   (`pi/data/backups/`, max. 10) und – falls ein USB-Stick steckt – zusätzlich dorthin (Ordner `wage-backups`, max. 30),
 - vor jedem Update und vor jedem Wiederherstellen,
@@ -562,8 +578,8 @@ eine Regel fehlt, werden übersprungen und im `update.log` vermerkt.
 | Dienst läuft nicht / startet oft neu | Status → Gesundheit des Pi (Zustand, Neustarts) und Status → Protokolle für den Dienst |
 | Banner „Unterspannung“ | Netzteil mit mehr Leistung bzw. kürzeres/dickeres Kabel; bis dahin senkt der LED-Dienst den Strom selbst |
 | Kästchen statt Symbolen am Pi-Bildschirm | `sudo apt install fonts-noto-color-emoji fonts-symbola`, dann `sudo systemctl restart wage-pi-kiosk` |
-| Kein Ton | Testton unter Konfiguration → 4); Audio-Ausgang auf HDMI stellen (`sudo raspi-config` → System Options → Audio) |
-| Bildschirm wird schwarz / lässt sich nicht wecken | `journalctl -u wage-pi-screen-save --since today \| grep -E "Bildschirm\|DDC"`; Konfiguration → 4) zeigt erkannte Touch-Geräte und den DDC-Stand |
+| Kein Ton | Testton unter Einstellungen → Ton; Audio-Ausgang auf HDMI stellen (`sudo raspi-config` → System Options → Audio) |
+| Bildschirm wird schwarz / lässt sich nicht wecken | `journalctl -u wage-pi-screen-save --since today \| grep -E "Bildschirm\|DDC"`; Einstellungen → Bildschirm & Energie zeigt erkannte Touch-Geräte und den DDC-Stand |
 | „Im Spiele-WLAN gibt es nur die Spiele“ beim Öffnen der Weboberfläche | Gewollt: aus dem Spiele-WLAN ist sie gesperrt. Zum Einstellen das Gerät ins Haus-WLAN/LAN bringen oder den Pi-Bildschirm nutzen |
 | Handy öffnet das Spiel nicht (`ERR_LOCAL_NETWORK_PERMISSION_MISSING`) | Spiele-WLAN neu verbinden, das Anmeldefenster „Im WLAN anmelden“ nutzen; sonst in Android bei Chrome „Geräte in der Nähe“ erlauben. Prüfen: `journalctl -u wage-pi-games \| grep Anmeldefenster` |
 

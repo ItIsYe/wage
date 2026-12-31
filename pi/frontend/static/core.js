@@ -44,6 +44,15 @@ function fmtGrams(g) {
   const n = Number(g);
   return Number.isFinite(n) ? n.toLocaleString('de-DE', { maximumFractionDigits: 1 }) : '—';
 }
+// Kurz fuer Tabellen: "31.12., 15:04" (Jahr nur, wenn nicht das aktuelle)
+function fmtShort(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  const opts = { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = '2-digit';
+  return d.toLocaleString('de-DE', opts);
+}
 // "gerade eben", "vor 5 Min.", "vor 2 Std.", sonst Datum
 function fmtAgo(value) {
   if (!value) return '—';
@@ -56,12 +65,22 @@ function fmtAgo(value) {
   return d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 }
 const esc = (v) => String(v ?? "").replace(/[&<>'"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;","\"":"&quot;"}[c]));
+// Rueckmeldung als Einblendung unten (sichtbar, egal wo auf der Seite man ist). Erfolg verschwindet nach 5 s,
+// Fehler nach 15 s oder beim Antippen. Seiten, die #msg direkt beschreiben (Dauerhinweise), bleiben an ihrem Platz.
+let flashTimer = null;
 function flash(msg, ok = false) {
   const el = byId("msg");
   if (!el) return;
   el.textContent = msg || "";
-  el.className = ok ? "msg msg-ok" : "msg msg-err";
+  el.className = `msg toast ${ok ? "msg-ok" : "msg-err"}`;
+  el.setAttribute('role', ok ? 'status' : 'alert');
+  clearTimeout(flashTimer);
+  if (msg) flashTimer = setTimeout(() => { if (el.classList.contains('toast')) el.textContent = ''; }, ok ? 5000 : 15000);
 }
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest && ev.target.closest('#msg.toast');
+  if (el) el.textContent = '';
+});
 
 function statusTone(v) {
   const s = String(v ?? "").toLowerCase();
@@ -92,6 +111,34 @@ function onStatus(fn) {
   }
   connect();
 }
+
+// Reiter: <div class="tabs"><button data-tab="x"> ... </div> und <section data-panel="x">. Gewaehlter Reiter steht in
+// der Adresse (#x), damit Neu laden und Links wie /status#health dort landen. Ein Seiten-Skript kann auf den Wechsel
+// reagieren: document.addEventListener('tabchange', (e) => e.detail.tab ...)
+function selectTab(name, push = true) {
+  const tabs = document.querySelectorAll('.tabs [data-tab]');
+  if (!tabs.length) return;
+  const names = [...tabs].map((t) => t.dataset.tab);
+  if (!names.includes(name)) name = names[0];
+  tabs.forEach((t) => { const on = t.dataset.tab === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', on); });
+  document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+  if (push && location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
+  document.dispatchEvent(new CustomEvent('tabchange', { detail: { tab: name } }));
+}
+function tabFromHash() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (!h) return null;
+  if (document.querySelector(`.tabs [data-tab="${CSS.escape(h)}"]`)) return h;
+  const el = document.getElementById(h);                       // Anker in einem Bereich, z.B. #wifi-form-card
+  return el?.closest('[data-panel]')?.dataset.panel || null;
+}
+(function initTabs() {
+  const bar = document.querySelector('.tabs');
+  if (!bar) return;
+  bar.addEventListener('click', (ev) => { const b = ev.target.closest('[data-tab]'); if (b) selectTab(b.dataset.tab); });
+  selectTab(tabFromHash(), false);
+  window.addEventListener('hashchange', () => { const t = tabFromHash(); if (t) selectTab(t, false); });
+})();
 
 // Menue auf dem Handy (Seitenleiste als Schublade)
 function toggleMenu(open) {

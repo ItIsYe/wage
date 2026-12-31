@@ -1,41 +1,52 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Läufe</h1>
+<div class="page-head">
+  <div>
+    <h1>Läufe</h1>
+    <p class="page-sub" id="runs-sub">Wird geladen …</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="/api/v1/runs/export/csv" download>CSV-Export</a>
+    <a class="btn" href="/runs/new"><svg class="i"><use href="#i-plus"/></svg>Lauf erfassen</a>
+  </div>
+</div>
 <div id="msg" class="msg"></div>
 
-<div class="toolbar">
-  <button onclick="window.location.href='/runs/new'" class="btn-ok">+ Lauf erfassen</button>
-  <a href="/api/v1/runs/export/csv" download>
-    <button class="btn-secondary">↓ CSV</button>
-  </a>
-  <input id="search" placeholder="Suche..." style="flex:1;min-width:160px">
-  <select id="person-filter" style="width:auto"></select>
-  <select id="status-filter" style="width:auto">
+<div class="filters card">
+  <div class="search"><input id="search" type="search" placeholder="Suchen: Person, Notiz, Nr. …" autocomplete="off"></div>
+  <select id="person-filter" aria-label="Person"></select>
+  <select id="status-filter" aria-label="Status">
     <option value="">Alle Status</option>
     <option value="ok">OK</option>
     <option value="manual">Manuell</option>
     <option value="error">Fehler</option>
   </select>
-  <select id="sort" style="width:auto">
+  <select id="sort" aria-label="Sortierung">
     <option value="id_desc">Neueste zuerst</option>
     <option value="id_asc">Älteste zuerst</option>
-    <option value="time_desc">Zeit ↓</option>
-    <option value="time_asc">Zeit ↑</option>
+    <option value="time_asc">Kürzeste Zeit zuerst</option>
+    <option value="time_desc">Längste Zeit zuerst</option>
   </select>
-  <input id="limit" type="number" min="1" max="500" value="100" style="width:70px">
-  <button onclick="loadRuns()" class="btn-secondary">Laden</button>
+  <select id="limit" aria-label="Anzahl">
+    <option value="25">25</option>
+    <option value="50">50</option>
+    <option value="100" selected>100</option>
+    <option value="250">250</option>
+    <option value="500">500</option>
+  </select>
 </div>
 
-<div class="table-scroll">
-  <table class="runs-table">
-    <thead>
-      <tr>
-        <th>ID</th><th>Nr.</th><th>Zeit (ms)</th><th>Gewicht (g)</th>
-        <th>Person</th><th>Datum</th><th>Status</th><th>Notiz</th><th></th>
-      </tr>
-    </thead>
-    <tbody id="runs-body"></tbody>
-  </table>
+<div class="card flush">
+  <div class="table-scroll">
+    <table class="runs-table">
+      <thead>
+        <tr>
+          <th>Lauf</th><th class="r">Zeit</th><th class="r">Gewicht</th><th>Person</th><th>Gemessen</th><th>Status</th><th>Notiz</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="runs-body"></tbody>
+    </table>
+  </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/page-runs.js?v=1"></script>{% endblock %}
+{% block scripts %}<script src="/static/page-runs.js?v=3"></script>{% endblock %}

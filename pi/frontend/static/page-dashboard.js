@@ -11,6 +11,10 @@ function toneOf(v) {
   return '';
 }
 
+// Status eines Laufs: ok / manual (von Hand erfasst, neutral) / error
+const RUN_LABEL = { ok: 'OK', manual: 'Manuell', error: 'Fehler' };
+const runFailed = (st) => !!st && st !== 'ok' && st !== 'manual';
+
 function chip(label, value) {
   const tone = toneOf(value);
   const text = tone === 'ok' ? 'ok' : tone ? String(value).split(':')[0] : (value || '—');
@@ -26,11 +30,11 @@ function renderLastRun(s) {
       <div class="hero-meta"><span>Sobald die Waage misst, erscheint der Lauf hier.</span></div>`;
     return;
   }
-  const ok = r.status === 'ok';
+  const tone = r.status === 'ok' ? 'ok' : runFailed(r.status) ? 'err' : '';
   el.innerHTML = `
     <div class="hero-head">
       <span class="hero-label">Letzter Lauf · #${esc(r.id)}</span>
-      <span class="pill ${ok ? 'ok' : 'err'}"><span class="dot"></span>${ok ? 'OK' : esc(r.status || 'Fehler')}</span>
+      <span class="pill ${tone}"><span class="dot"></span>${esc(RUN_LABEL[r.status] || r.status || '—')}</span>
     </div>
     <div class="hero-body">
       <div class="hero-time">${fmtSeconds(r.time_ms)}<span class="unit">s</span></div>
@@ -73,7 +77,7 @@ function renderPerson(s) {
 function renderRuns(s) {
   const runs = s.recent_runs || [];
   byId('dash-runs').innerHTML = runs.map((r) => `
-    <a class="run-row ${r.status && r.status !== 'ok' ? 'err' : ''}" href="/runs/${encodeURIComponent(r.id)}">
+    <a class="run-row ${runFailed(r.status) ? 'err' : ''}" href="/runs/${encodeURIComponent(r.id)}">
       <span class="run-id">#${esc(r.id)}</span>
       <span class="run-person">${esc(r.person_name || '—')}</span>
       <span class="run-weight">${fmtGrams(r.start_weight_g)} g</span>
@@ -90,7 +94,7 @@ function sparkHtml() {
   const max = Math.max(...runs.map((r) => Number(r.time_ms) || 0)) || 1;
   const bars = runs.map((r, i) => {
     const h = Math.max(6, Math.round((Number(r.time_ms) || 0) / max * 100));
-    const cls = r.status && r.status !== 'ok' ? 'err' : i === runs.length - 1 ? 'cur' : '';
+    const cls = runFailed(r.status) ? 'err' : i === runs.length - 1 ? 'cur' : '';
     return `<i class="${cls}" style="height:${h}%" title="#${esc(r.id)} · ${fmtSeconds(r.time_ms)} s"></i>`;
   }).join('');
   return `<div class="spark-bars">${bars}</div><small><span>Letzte ${runs.length} Läufe</span><span>max ${fmtSeconds(max, 2)} s</span></small>`;
