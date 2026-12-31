@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
-from common.state import write_values
+from common.state import read_keys, write_values
 
 from .config import PI_ROOT
 from .database import db_cursor
@@ -273,17 +273,41 @@ def get_latest_bin():
     # AP-Aenderung - ein AP-Neustart mitten im Update liesse es scheitern
     _mark_ota_active(OTA_DOWNLOAD_GUARD_SECONDS)
 
+    size = FIRMWARE_CACHE_PATH.stat().st_size
+    meta = _read_json(FIRMWARE_META_PATH)
+
     def iterfile():
+        sent = 0
         try:
             with open(FIRMWARE_CACHE_PATH, "rb") as f:
                 while chunk := f.read(65536):
+                    sent += len(chunk)
                     yield chunk
         finally:
             _mark_ota_active(OTA_FLASH_GUARD_SECONDS)
+            if sent == size:
+                _record_install((meta or {}).get("version", ""))
 
-    size = FIRMWARE_CACHE_PATH.stat().st_size
     headers = {"Content-Length": str(size), "Content-Disposition": "attachment; filename=firmware.bin"}
-    meta = _read_json(FIRMWARE_META_PATH)
     if meta:
         headers["X-Firmware-SHA256"] = str(meta.get("sha256", ""))
     return StreamingResponse(iterfile(), media_type="application/octet-stream", headers=headers)
+
+
+def _record_install(version: str) -> None:
+    """Merkt, welche Version zuletzt vollständig an die Waage ging. Meldet die Waage danach dauerhaft eine
+    andere Version, wurde das Update zurückgenommen (Probezeit nicht bestanden oder Knopf an der Waage)."""
+    try:
+        with db_cursor() as (_, cur):
+            write_values(cur, {"esp_ota_installed_version": str(version),
+                               "esp_ota_installed_at": datetime.now(UTC).isoformat()})
+    except Exception:
+        pass
+
+
+@router.get("/last-install")
+def last_install():
+    """Zuletzt an die Waage ausgelieferte Firmware (für die Firmware-Seite)."""
+    with db_cursor() as (conn, _):
+        rows = read_keys(conn, ("esp_ota_installed_version", "esp_ota_installed_at"))
+    return {"version": rows.get("esp_ota_installed_version", ""), "at": rows.get("esp_ota_installed_at", "")}

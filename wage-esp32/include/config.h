@@ -41,6 +41,7 @@ static const char* EXTERNAL_API_PATH_DEFAULT = "/api/v1/runs";
 static const char* EXTERNAL_API_KEY_DEFAULT = "";
 static constexpr uint32_t EXTERNAL_SEND_TIMEOUT_MS = 2000;
 static constexpr uint32_t EXTERNAL_RETRY_INTERVAL_MS = 5000;
+static constexpr uint32_t EXTERNAL_REJECT_RETRY_MS = 30000;  // nach 404/401/... (Einstellungsfehler) seltener
 static constexpr size_t EXTERNAL_QUEUE_MAX = 50;  // Max. gepufferte Läufe wenn Pi offline
 
 // =========================================================

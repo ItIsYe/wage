@@ -287,6 +287,22 @@ def test_ota_download_marks_guard(client, tmp_path, monkeypatch):
     assert datetime.fromisoformat(until) > datetime.now(UTC)
 
 
+def test_ota_download_records_installed_version(client, tmp_path, monkeypatch):
+    # Grundlage fuer "Update wurde zurueckgenommen" auf der Firmware-Seite: welche Version ging zuletzt an die Waage
+    from backend import api_esp_firmware as fw
+    bin_path = tmp_path / "fw.bin"
+    bin_path.write_bytes(b"x" * 200000)
+    meta_path = tmp_path / "meta.json"
+    meta_path.write_text(json.dumps({"version": "beta-abc1234", "sha256": "0" * 64}))
+    monkeypatch.setattr(fw, "FIRMWARE_CACHE_PATH", bin_path)
+    monkeypatch.setattr(fw, "FIRMWARE_META_PATH", meta_path)
+    assert client.get("/api/v1/esp-firmware/last-install").json() == {"version": "", "at": ""}
+    assert len(client.get("/api/v1/esp-firmware/latest.bin").content) == 200000
+    info = client.get("/api/v1/esp-firmware/last-install").json()
+    assert info["version"] == "beta-abc1234"
+    assert datetime.now(UTC) - datetime.fromisoformat(info["at"]) < timedelta(minutes=1)
+
+
 def _fake_release(fw, monkeypatch, manifest_sha, fw_bytes, version):
     calls = {"firmware": 0}
     assets = [{"name": "manifest.json", "_data": json.dumps({"version": version, "sha256": manifest_sha}).encode()},
