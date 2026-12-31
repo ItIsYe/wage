@@ -1,6 +1,7 @@
 """Gemeinsame Helfer der Dienste (Zustand, Watchdog, Unterspannung, Takt) und die neuen System-Seiten
 (Gesundheit, Protokolle, Sicherung)."""
 import importlib
+import json
 import socket
 import sqlite3
 import sys
@@ -349,6 +350,11 @@ def _run_gate(tmp_path, args, uptimes, busy, timeout=15):
     stat.write_text("cpu  0 0 0 0 0 0 0 0 0 0\n")
     stop = threading.Event()
 
+    def put(path, text):                                 # atomar, sonst liest das Skript evtl. eine halbe Datei
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(text)
+        tmp.replace(path)
+
     def tick():
         t = uptimes[0]
         while not stop.is_set():
@@ -356,8 +362,8 @@ def _run_gate(tmp_path, args, uptimes, busy, timeout=15):
             t += 1
             total[0] += int(100 * busy)
             total[1] += int(100 * (1 - busy))
-            up.write_text(f"{t}.00 1.00\n")
-            stat.write_text(f"cpu  {total[0]} 0 0 {total[1]} 0 0 0 0 0 0\n")
+            put(up, f"{t}.00 1.00\n")
+            put(stat, f"cpu  {total[0]} 0 0 {total[1]} 0 0 0 0 0 0\n")
 
     th = threading.Thread(target=tick, daemon=True)
     th.start()
@@ -448,3 +454,106 @@ def test_update_restarts_cover_imports(tmp_path):
                                        f.read_text(), re.M))
         for pkg in imported | {folder}:
             assert any(p == f"pi/{pkg}" or p.startswith(f"pi/{pkg}/") for p in paths), (unit, pkg, paths)
+
+
+# --- Aufraeumen: Helfer, Testlicht-Cache, Spieldienst ----------------------------------------------
+def test_state_read_value_and_int(tmp_path):
+    from common.state import read_int, read_value
+    db = _db(tmp_path / "db.sqlite3")
+    conn = sqlite3.connect(db)
+    conn.executemany("INSERT INTO app_state VALUES(?,?)", [("a", "7"), ("b", "kaputt")])
+    assert read_value(conn, "a") == "7" and read_value(conn, "x", "d") == "d" and read_value(conn, "x") is None
+    assert read_int(conn, "a", 1) == 7 and read_int(conn, "b", 1) == 1 and read_int(conn, "x", 3) == 3
+
+
+def test_backend_connection_commits_and_rolls_back(client):
+    from backend.database import connection
+    with connection() as conn:
+        conn.execute("INSERT INTO app_state VALUES('t_ok','1') ON CONFLICT(key) DO UPDATE SET value='1'")
+    with pytest.raises(RuntimeError):
+        with connection() as conn:
+            conn.execute("INSERT INTO app_state VALUES('t_bad','1') ON CONFLICT(key) DO UPDATE SET value='1'")
+            raise RuntimeError("Abbruch")
+    with connection() as conn:
+        keys = {r[0] for r in conn.execute("SELECT key FROM app_state WHERE key IN ('t_ok','t_bad')")}
+    assert keys == {"t_ok"}
+
+
+def test_led_test_light_parsed_once(monkeypatch):
+    from leds import effects
+    calls = []
+    real = effects._parse_test
+    monkeypatch.setattr(effects, "_parse_test", lambda raw: calls.append(raw) or real(raw))
+    monkeypatch.setattr(effects, "_test_cache", (None, None, 0.0))
+    raw = json.dumps({"pixel": 5, "until": 1000.0})
+    for t in (990.0, 991.0, 992.0):
+        assert effects.active_test({"led_test": raw}, t) == {"pixel": 5}
+    assert effects.active_test({"led_test": raw}, 1001.0) is None          # abgelaufen
+    assert len(calls) == 1
+    raw2 = json.dumps({"segment": 2, "until": 1010.0})
+    assert effects.active_test({"led_test": raw2}, 1002.0) == {"segment": 2} and len(calls) == 2
+    assert effects.active_test({"led_test": "kaputt"}, 1002.0) is None
+
+
+def test_games_state_sent_only_when_changed():
+    import asyncio
+    from games.service import Hub
+
+    class WS:
+        def __init__(self):
+            self.sent = []
+        async def send_text(self, text):
+            self.sent.append(text)
+
+    async def run():
+        hub, a, b = Hub(), WS(), WS()
+        await hub._send_state(a, {"type": "state", "x": 1})
+        await hub._send_state(a, {"type": "state", "x": 1})      # gleich: nicht noch einmal
+        await hub._send_state(b, {"type": "state", "x": 1})      # andere Verbindung: ja
+        await hub._send_state(a, {"type": "state", "x": 2})
+        return a.sent, b.sent
+
+    a_sent, b_sent = asyncio.run(run())
+    assert len(a_sent) == 2 and len(b_sent) == 1
+
+
+def test_games_ticker_sleeps_without_game(monkeypatch):
+    import asyncio
+    from games import service
+
+    class FakeGame:
+        def __init__(self):
+            self.ticks = 0
+        def tick(self, now):
+            self.ticks += 1
+            return False
+        def pop_events(self):
+            return []
+        def wake_at(self):
+            return None
+
+    async def run():
+        hub = service.Hub()
+        task = asyncio.create_task(hub.ticker())
+        await asyncio.sleep(0.6)                      # Lobby: kein Takt (frueher 2-3 Durchlaeufe)
+        game = FakeGame()
+        hub.game = game
+        hub._tick_wake.set()                           # wie start_game
+        await asyncio.sleep(0.6)
+        task.cancel()
+        return game.ticks
+
+    ticks = asyncio.run(run())
+    assert 2 <= ticks <= 4                             # sofort geweckt, dann alle 0,25 s
+
+
+def test_games_watch_state_key(client, monkeypatch):
+    from games import service
+    monkeypatch.setattr(service, "get_pi_addresses", lambda: [{"kind": "lan", "ip": "10.0.0.5"}, {"kind": "ap", "ip": "192.168.50.1"}])
+    mode, key = service.watch_state()
+    assert mode == "scale" and key[3] == ("10.0.0.5",)
+    from backend.database import db_cursor
+    with db_cursor() as (_, cur):
+        cur.execute("INSERT INTO app_state VALUES('network_status', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (json.dumps({"games": {"active": True, "clients": 2}}),))
+    assert service.watch_state()[1] != key                 # WLAN-Zustand geaendert: Beitrittsdaten neu

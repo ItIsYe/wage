@@ -29,7 +29,7 @@ from common.runtime import seconds_since
 from common.state import read_keys, write_values
 
 from .config import DATA_DIR, DB_PATH
-from .database import get_connection, utc_now_iso
+from .database import connection, utc_now_iso
 
 router = APIRouter(prefix="/api/v1/system/backup", tags=["backup"])
 
@@ -126,20 +126,13 @@ def _list(folder: Path) -> list[dict]:
 
 
 def _state(keys) -> dict:
-    conn = get_connection()
-    try:
+    with connection() as conn:
         return read_keys(conn, keys)
-    finally:
-        conn.close()
 
 
 def _put_state(values: dict) -> None:
-    conn = get_connection()
-    try:
-        with conn:
-            write_values(conn, values)
-    finally:
-        conn.close()
+    with connection() as conn:
+        write_values(conn, values)
 
 
 def auto_backup(force: bool = False) -> str | None:

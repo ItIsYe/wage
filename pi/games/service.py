@@ -17,6 +17,7 @@ import ipaddress
 import json
 import os
 import time
+import weakref
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -27,8 +28,8 @@ from pydantic import BaseModel
 from common import mode as mode_mod
 from common import sound as sound_mod
 from common.runtime import get_pi_addresses
-from common.state import read_keys, write_values
-from backend.database import get_connection, utc_now_iso
+from common.state import read_keys, read_value, write_values
+from backend.database import connection, utc_now_iso
 from backend.web_perf import WebPerfMiddleware
 
 from . import catalog, portal
@@ -45,53 +46,53 @@ PORTAL_PORT = int(os.getenv("WAGE_GAMES_PORTAL_PORT", "80"))
 HOST_ANY = os.getenv("WAGE_GAMES_HOST_ANY", "") == "1"
 WATCH_SECONDS = 2.0
 TICK_SECONDS = 0.25        # Takt fuer Countdowns der Spiele
+IDLE_WAIT_SECONDS = 5.0    # ohne laufendes Spiel: so lange schlafen (der Start eines Spiels weckt sofort)
 ACTIVITY_SECONDS = 60.0
 LOCAL = ("127.0.0.1", "::1", "localhost")
 
 
 # --- Datenbank (gemeinsam mit der Waage) ---------------------------------------------------------
 def _db_values(keys: tuple[str, ...]) -> dict[str, str]:
-    conn = get_connection()
-    try:
+    with connection() as conn:
         return read_keys(conn, keys)
-    finally:
-        conn.close()
 
 
-def read_mode() -> str:
-    return mode_mod.effective_mode(_db_values(mode_mod.KEYS[:3]))
+WATCH_KEYS = mode_mod.KEYS[:3] + (mode_mod.K_GAMES_SSID, mode_mod.K_GAMES_PASSWORD, "network_status")
+
+
+def watch_state() -> tuple[str, tuple]:
+    """Fuer die Schleife alle 2 s, mit EINER Datenbankverbindung: Betriebsart und ein Schluessel fuer alles, wovon die
+    Beitrittsdaten abhaengen (Spiele-WLAN, WLAN-Zustand, Adressen des Pi). Nur wenn er sich aendert, werden sie neu
+    ermittelt - frueher jedes Mal mit zwei Verbindungen."""
+    values = _db_values(WATCH_KEYS)
+    try:
+        games_net = json.loads(values.get("network_status") or "{}").get("games") or {}
+    except ValueError:
+        games_net = {}
+    addresses = tuple(a["ip"] for a in get_pi_addresses() if a["kind"] != "ap")
+    key = (values.get(mode_mod.K_GAMES_SSID), values.get(mode_mod.K_GAMES_PASSWORD),
+           json.dumps(games_net, sort_keys=True), addresses)
+    return mode_mod.effective_mode(values), key
 
 
 def write_scale_mode() -> None:
-    conn = get_connection()
-    try:
-        with conn:
-            mode_mod.set_mode(conn, mode_mod.MODE_SCALE)
-    finally:
-        conn.close()
+    with connection() as conn:
+        mode_mod.set_mode(conn, mode_mod.MODE_SCALE)
 
 
 def mark_activity() -> None:
     """Verbundene Spieler zaehlen als Bedienung: der Pi faehrt waehrend eines Spiels nicht herunter."""
-    conn = get_connection()
-    try:
-        with conn:
-            write_values(conn, {"last_activity_at": utc_now_iso()})
-    finally:
-        conn.close()
+    with connection() as conn:
+        write_values(conn, {"last_activity_at": utc_now_iso()})
 
 
 def join_info(code: str) -> dict:
     """Wie kommen Spieler ins Spiel? Spiele-WLAN (wenn es laeuft), sonst die Adresse im Haus-WLAN/LAN."""
-    conn = get_connection()
+    with connection() as conn:
+        wifi = mode_mod.games_wifi(conn)          # legt beim ersten Mal ein Passwort an (wird mit committet)
+        network_status = read_value(conn, "network_status")
     try:
-        wifi = mode_mod.games_wifi(conn)
-        conn.commit()
-        row = conn.execute("SELECT value FROM app_state WHERE key='network_status'").fetchone()
-    finally:
-        conn.close()
-    try:
-        net = (json.loads(row["value"]) if row else {}).get("games") or {}
+        net = json.loads(network_status or "{}").get("games") or {}
     except ValueError:
         net = {}
     if net.get("active"):
@@ -111,12 +112,8 @@ def join_info(code: str) -> dict:
 
 
 def write_state(values: dict[str, str]) -> None:
-    conn = get_connection()
-    try:
-        with conn:
-            write_values(conn, values)
-    finally:
-        conn.close()
+    with connection() as conn:
+        write_values(conn, values)
 
 
 def scale_ap_network() -> ipaddress.IPv4Network | None:
@@ -165,11 +162,24 @@ class Hub:
         self.mode = mode_mod.MODE_SCALE
         self.join: dict = {}
         self.light: dict | None = None      # zuletzt fuer die LEDs veroeffentlicht
+        self._tick_wake: asyncio.Event | None = None   # weckt den Taktgeber beim Start eines Spiels
+        # zuletzt an eine Verbindung geschickter Zustand (JSON): gleicher Zustand wird nicht noch einmal geschickt
+        self._sent_state: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
     # Versand
     async def _send(self, ws: WebSocket, msg: dict) -> None:
         with contextlib.suppress(Exception):
             await ws.send_text(json.dumps(msg, ensure_ascii=False))
+
+    async def _send_state(self, ws: WebSocket, msg: dict | str) -> None:
+        """Zustand schicken, aber nur, wenn er sich fuer diese Verbindung geaendert hat. Frueher bekam bei jeder
+        Aenderung jedes Handy seinen vollen Zustand, auch wenn sich nur am Spielbildschirm etwas geaendert hatte."""
+        text = msg if isinstance(msg, str) else json.dumps(msg, ensure_ascii=False)
+        if self._sent_state.get(ws) == text:
+            return
+        self._sent_state[ws] = text
+        with contextlib.suppress(Exception):
+            await ws.send_text(text)
 
     def host_state(self, view: dict | None = None) -> dict:
         """Zustand fuer den Spielbildschirm. view: schon berechnete host_view (pro Broadcast nur einmal)."""
@@ -205,6 +215,8 @@ class Hub:
             self.game = catalog.FACTORIES[game_id](self.room, options or {}, now=time.monotonic())
             self.game_id = game_id
             self.room.phase = "game"
+        if self._tick_wake:
+            self._tick_wake.set()
         await self.broadcast()
         return None
 
@@ -248,7 +260,15 @@ class Hub:
                     await self._send(ws, msg)
 
     async def ticker(self) -> None:
+        # Das Ereignis gehoert zur Ereignisschleife dieses Taktgebers (in den Tests startet jede Runde eine neue)
+        self._tick_wake = asyncio.Event()
         while True:
+            if self.game is None:
+                # Lobby: nichts zu takten. Frueher lief der Takt auch hier alle 0,25 s.
+                self._tick_wake.clear()
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self._tick_wake.wait(), IDLE_WAIT_SECONDS)
+                continue
             try:
                 changed = False
                 events: list[dict] = []
@@ -274,11 +294,11 @@ class Hub:
     async def broadcast(self) -> None:
         view = self.game.host_view(time.monotonic()) if self.game else None
         if self.hosts:
-            state = self.host_state(view)
+            state = json.dumps(self.host_state(view), ensure_ascii=False)     # einmal fuer alle Spielbildschirme
             for ws in list(self.hosts):
-                await self._send(ws, state)
+                await self._send_state(ws, state)
         for pid, ws in list(self.sockets.items()):
-            await self._send(ws, self.player_state(pid))
+            await self._send_state(ws, self.player_state(pid))
         await self.publish_light(view)
 
     async def send_sync(self, ws: WebSocket, player_id: str | None) -> None:
@@ -368,9 +388,10 @@ class Hub:
     async def watch(self) -> None:
         """Spiele-Modus an/aus erkennen, Beitrittsdaten aktuell halten, Aktivitaet melden."""
         last_activity = 0.0
+        join_key = None
         while True:
             try:
-                mode = await asyncio.to_thread(read_mode)
+                mode, key = await asyncio.to_thread(watch_state)
                 if mode != self.mode:
                     self.mode = mode
                     if mode == mode_mod.MODE_GAMES:
@@ -379,12 +400,13 @@ class Hub:
                         await self.close_room("Der Spiele-Modus wurde beendet.")
                         for ws in list(self.hosts):
                             await self._send(ws, {"type": "mode", "mode": mode})
-                elif self.room:
+                elif self.room and key != join_key:
                     info = await asyncio.to_thread(join_info, self.room.code)
                     if info != self.join:
                         self.join = info
                         await self.publish_join()
                         await self.broadcast()
+                join_key = key if self.room else None
                 if self.room and self.room.connected_count() and time.monotonic() - last_activity >= ACTIVITY_SECONDS:
                     last_activity = time.monotonic()
                     await asyncio.to_thread(mark_activity)
@@ -545,7 +567,7 @@ async def ws_host(ws: WebSocket):
         await ws.close()
         return
     hub.hosts.add(ws)
-    await hub._send(ws, hub.host_state())
+    await hub._send_state(ws, hub.host_state())
     await hub.send_sync(ws, None)
     try:
         while True:

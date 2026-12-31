@@ -3,8 +3,9 @@ gemeinsamer Ablauf (Person an der Waage einstellen, auf ihren Lauf warten, am En
 from __future__ import annotations
 
 import random
-import sqlite3
 from datetime import datetime, timedelta, UTC
+
+from common.state import read_int
 
 from .engine import Game
 from .rooms import Room
@@ -16,63 +17,42 @@ OFFLINE_SECONDS = 90
 class ScaleStore:
     """Zugriff auf Personen und Laeufe der Waage (gemeinsame Datenbank mit dem Backend)."""
 
-    def _conn(self) -> sqlite3.Connection:
-        from backend.database import get_connection
-        return get_connection()
+    def _conn(self):
+        """Verbindung fuer einen Block (Commit am Ende, immer geschlossen)."""
+        from backend.database import connection
+        return connection()
 
     def persons(self) -> list[dict]:
-        conn = self._conn()
-        try:
+        with self._conn() as conn:
             return [{"id": r["id"], "name": r["name"]} for r in
                     conn.execute("SELECT id, name FROM persons WHERE id != 1 ORDER BY name COLLATE NOCASE")]
-        finally:
-            conn.close()
 
     def create_person(self, name: str) -> int:
         from backend.database import utc_now_iso
-        conn = self._conn()
-        try:
-            with conn:
-                row = conn.execute("SELECT id FROM persons WHERE name=? COLLATE NOCASE", (name,)).fetchone()
-                if row:
-                    return row["id"]
-                return conn.execute("INSERT INTO persons (name, created_at) VALUES (?, ?)",
-                                    (name, utc_now_iso())).lastrowid
-        finally:
-            conn.close()
+        with self._conn() as conn:
+            row = conn.execute("SELECT id FROM persons WHERE name=? COLLATE NOCASE", (name,)).fetchone()
+            if row:
+                return row["id"]
+            return conn.execute("INSERT INTO persons (name, created_at) VALUES (?, ?)",
+                                (name, utc_now_iso())).lastrowid
 
     def active_person(self) -> int:
-        conn = self._conn()
-        try:
-            row = conn.execute("SELECT value FROM app_state WHERE key='active_person_id'").fetchone()
-            try:
-                return int(row["value"]) if row else 1
-            except (TypeError, ValueError):
-                return 1
-        finally:
-            conn.close()
+        with self._conn() as conn:
+            return read_int(conn, "active_person_id", 1)
 
     def activate(self, person_id: int) -> None:
         """Wie "Person aktivieren" in der Oberflaeche (inkl. Historie fuer spaet eintreffende Laeufe)."""
         from backend.api_persons import _set_active_person
-        conn = self._conn()
-        try:
-            with conn:
-                _set_active_person(conn.cursor(), person_id)
-        finally:
-            conn.close()
+        with self._conn() as conn:
+            _set_active_person(conn.cursor(), person_id)
 
     def last_run_id(self) -> int:
-        conn = self._conn()
-        try:
+        with self._conn() as conn:
             row = conn.execute("SELECT MAX(id) AS m FROM runs").fetchone()
             return int(row["m"] or 0)
-        finally:
-            conn.close()
 
     def new_run(self, after_id: int, person_id: int) -> dict | None:
-        conn = self._conn()
-        try:
+        with self._conn() as conn:
             row = conn.execute("SELECT id, time_ms FROM runs WHERE id > ? AND person_id = ? AND status = 'ok' "
                                "ORDER BY id LIMIT 1", (after_id, person_id)).fetchone()
             if not row:
@@ -81,28 +61,20 @@ class ScaleStore:
                                 (person_id, row["id"])).fetchone()
             return {"id": row["id"], "time_ms": row["time_ms"],
                     "best_before": best["b"] if best and best["b"] is not None else None}
-        finally:
-            conn.close()
 
     def person_stats(self, person_id: int) -> dict:
         """Bestzeit, letzte Zeit und Anzahl gueltiger Laeufe einer Person (Hinweis fuer die Zeit-Wette)."""
-        conn = self._conn()
-        try:
+        with self._conn() as conn:
             row = conn.execute("SELECT MIN(time_ms) AS best, COUNT(*) AS n FROM runs WHERE person_id = ? AND status = 'ok'",
                                (person_id,)).fetchone()
             last = conn.execute("SELECT time_ms FROM runs WHERE person_id = ? AND status = 'ok' ORDER BY id DESC LIMIT 1",
                                 (person_id,)).fetchone()
-        finally:
-            conn.close()
         return {"best": row["best"] if row else None, "last": last["time_ms"] if last else None,
                 "count": int(row["n"] or 0) if row else 0}
 
     def scale_online(self) -> bool:
-        conn = self._conn()
-        try:
+        with self._conn() as conn:
             row = conn.execute("SELECT MAX(last_seen_at) AS s FROM devices").fetchone()
-        finally:
-            conn.close()
         try:
             seen = datetime.fromisoformat(row["s"]) if row and row["s"] else None
         except ValueError:

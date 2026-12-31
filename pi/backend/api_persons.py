@@ -2,7 +2,7 @@ import sqlite3
 
 from fastapi import APIRouter, HTTPException
 
-from common.state import write_values
+from common.state import read_int, write_values
 
 from .database import db_cursor, utc_now_iso
 from .schemas import PersonCreate, PersonUpdate
@@ -20,14 +20,14 @@ def _set_active_person(cur, person_id: int):
 def list_persons():
     with db_cursor() as (_, cur):
         persons = [dict(r) for r in cur.execute("SELECT * FROM persons ORDER BY id").fetchall()]
-        active = cur.execute("SELECT value FROM app_state WHERE key='active_person_id'").fetchone()
+        active = read_int(cur, "active_person_id", 1)
         # Laufanzahl pro Person
         counts = {r[0]: r[1] for r in cur.execute(
             "SELECT person_id, COUNT(*) FROM runs WHERE person_id IS NOT NULL GROUP BY person_id"
         ).fetchall()}
     for p in persons:
         p["run_count"] = counts.get(p["id"], 0)
-    return {"persons": persons, "active_person_id": int(active[0]) if active else 1}
+    return {"persons": persons, "active_person_id": active}
 
 
 @router.post("")
@@ -66,8 +66,7 @@ def delete_person(person_id: int):
     if person_id == 1:
         raise HTTPException(status_code=400, detail="Standardperson kann nicht gelöscht werden")
     with db_cursor() as (_, cur):
-        active_row = cur.execute("SELECT value FROM app_state WHERE key='active_person_id'").fetchone()
-        active = int(active_row[0]) if active_row else 1
+        active = read_int(cur, "active_person_id", 1)
         cur.execute("UPDATE runs SET person_id=1, person_name='Unbekannt' WHERE person_id=?", (person_id,))
         # Historie behalten (wie die Laeufe auf "Unbekannt"): sonst landeten spaeter eintreffende Laeufe
         # aus ihrer Zeit bei der Person, die davor aktiv war.

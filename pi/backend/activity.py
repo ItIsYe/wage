@@ -16,7 +16,7 @@ import time
 
 from common.state import write_values
 
-from .database import get_connection, utc_now_iso
+from .database import connection, utc_now_iso
 
 MIN_WRITE_INTERVAL_SECONDS = 30.0
 
@@ -49,12 +49,8 @@ def is_user_activity(method: str, path: str) -> bool:
 
 def _write_activity() -> None:
     try:
-        conn = get_connection()
-        try:
+        with connection() as conn:
             write_values(conn, {"last_activity_at": utc_now_iso()})
-            conn.commit()
-        finally:
-            conn.close()
     except sqlite3.Error:
         pass  # nur ein Hinweis für Power-Save; darf die Anfrage nie scheitern lassen
 

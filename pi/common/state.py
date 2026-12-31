@@ -42,6 +42,20 @@ def read_keys(conn: sqlite3.Connection, keys: Iterable[str]) -> dict[str, str]:
     return {r[0]: r[1] for r in rows}
 
 
+def read_value(conn: sqlite3.Connection, key: str, default: str | None = None) -> str | None:
+    """Ein Wert (oder default, wenn es den Schluessel nicht gibt)."""
+    row = conn.execute("SELECT value FROM app_state WHERE key=?", (key,)).fetchone()
+    return default if row is None else row[0]
+
+
+def read_int(conn: sqlite3.Connection, key: str, default: int) -> int:
+    """Ein Wert als Zahl; fehlend oder unlesbar -> default (z.B. active_person_id -> 1)."""
+    try:
+        return int(read_value(conn, key))
+    except (TypeError, ValueError):
+        return default
+
+
 def write_values(conn: sqlite3.Connection, values: dict[str, str]) -> None:
     """Werte schreiben (anlegen oder ersetzen). Commit macht der Aufrufer."""
     if values:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from common.state import read_keys, write_values
 from leds import effects as led_effects
 from network.settings import migrate as migrate_network_settings
 
@@ -13,17 +14,10 @@ def ensure_config_defaults() -> dict[str, str]:
         # Alte Netzwerk-Einstellungen (Modus "client", einzelnes Haus-WLAN, DHCP-Felder) uebernehmen
         migrate_network_settings(conn)
         migrate_led_colors(cur)
-        keys = tuple(DEFAULTS.keys())
-        qmarks = ",".join(["?"] * len(keys))
-        rows = cur.execute(f"SELECT key, value FROM app_state WHERE key IN ({qmarks})", keys).fetchall()
-        cfg = DEFAULTS.copy()
-        for row in rows:
-            cfg[row["key"]] = row["value"]
-        existing_keys = {row["key"] for row in rows}
-        for key, default in DEFAULTS.items():
-            if key not in existing_keys:
-                cur.execute("INSERT OR IGNORE INTO app_state (key, value) VALUES (?, ?)", (key, default))
-    return cfg
+        existing = read_keys(conn, DEFAULTS.keys())
+        missing = {key: default for key, default in DEFAULTS.items() if key not in existing}
+        write_values(conn, missing)          # fehlende Vorgaben ergaenzen, vorhandene Werte bleiben
+    return {**DEFAULTS, **existing}
 
 
 def migrate_led_colors(cur) -> None:

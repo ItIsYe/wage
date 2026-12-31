@@ -358,16 +358,18 @@ def parse_preview(raw, game_ids=()) -> dict:
     return out
 
 
-def active_test(values: dict, now: float):
-    """Laufendes Testlicht aus app_state "led_test" ({"ranges": ...}, {"segment": i} oder {"pixel": n}, dazu
-    "until") oder None."""
+_test_cache: tuple = (None, None, 0.0)    # (Rohwert led_test, gelesenes Testlicht oder None, bis wann)
+
+
+def _parse_test(raw) -> tuple:
+    """led_test einmal lesen: (Testlicht ohne "until" oder None, until)."""
     import json
     try:
-        test = json.loads(values.get("led_test") or "null")
+        test = json.loads(raw or "null")
     except ValueError:
-        return None
+        return None, 0.0
     if not isinstance(test, dict):
-        return None
+        return None, 0.0
     try:
         until = float(test.get("until", 0))
         if "pixel" in test:
@@ -379,7 +381,19 @@ def active_test(values: dict, now: float):
         else:
             out = {"segment": int(test.get("segment", -1))}
     except (TypeError, ValueError):
-        return None
-    if now >= until or until - now > TEST_MAX_SECONDS + 5:
+        return None, 0.0
+    return out, until
+
+
+def active_test(values: dict, now: float):
+    """Laufendes Testlicht aus app_state "led_test" ({"ranges": ...}, {"segment": i} oder {"pixel": n}, dazu
+    "until") oder None. Der Wert wird nur neu gelesen, wenn er sich geaendert hat (der LED-Dienst fragt 25-mal pro
+    Sekunde)."""
+    global _test_cache
+    raw = values.get("led_test")
+    if raw != _test_cache[0]:
+        _test_cache = (raw, *_parse_test(raw))
+    _, out, until = _test_cache
+    if out is None or now >= until or until - now > TEST_MAX_SECONDS + 5:
         return None
     return out

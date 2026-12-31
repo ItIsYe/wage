@@ -7,6 +7,7 @@ import httpx
 from fastapi import APIRouter
 
 from common.runtime import parse_ts
+from common.state import read_keys
 from .database import db_cursor, utc_now_iso
 
 router = APIRouter(prefix="/api/v1/scale", tags=["scale"])
@@ -17,12 +18,10 @@ RESTART_WAIT_SECONDS = 90
 
 
 def _scale_state() -> dict:
-    with db_cursor() as (_, cur):
+    with db_cursor() as (conn, cur):
         dev = cur.execute(
             "SELECT last_ip, last_seen_at, last_boot_id FROM devices ORDER BY last_seen_at DESC LIMIT 1").fetchone()
-        app = {r["key"]: r["value"] for r in cur.execute(
-            "SELECT key, value FROM app_state WHERE key IN "
-            "('network_apply_request', 'network_apply_done', 'esp_ota_active_until')")}
+        app = read_keys(conn, ("network_apply_request", "network_apply_done", "esp_ota_active_until"))
     req = app.get("network_apply_request")
     ota_until = parse_ts(app.get("esp_ota_active_until"))
     return {

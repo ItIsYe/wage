@@ -135,12 +135,9 @@ def health_warnings() -> list[str]:
 def _games_mode() -> bool:
     from common import mode as mode_mod
 
-    from .database import get_connection
-    conn = get_connection()
-    try:
+    from .database import connection
+    with connection() as conn:
         return mode_mod.get_mode(conn) == mode_mod.MODE_GAMES
-    finally:
-        conn.close()
 
 
 @router.get("/health")

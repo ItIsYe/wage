@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from common import mode as mode_mod
 from common import sound as sound_mod
 from common.runtime import seconds_since
-from common.state import read_keys
+from common.state import read_keys, read_value
 
 from .database import db_cursor
 
@@ -68,15 +68,15 @@ def screen_blank(values: dict) -> bool:
 
 
 def _snapshot() -> dict:
-    with db_cursor() as (conn, cur):
+    with db_cursor() as (conn, _):
         current = mode_mod.get_mode(conn)
         wifi = mode_mod.games_wifi(conn)
-        row = cur.execute("SELECT value FROM app_state WHERE key='network_status'").fetchone()
+        network_status = read_value(conn, "network_status")
         keys = ((mode_mod.K_MODE, mode_mod.K_MODE_BOOT, mode_mod.K_MODE_SINCE, mode_mod.K_GAMES_JOIN) + SCREEN_KEYS
                 + sound_mod.KEYS + (sound_mod.TEST_KEY,))
         values = read_keys(conn, keys)
     try:
-        games_net = (json.loads(row["value"]) if row else {}).get("games") or {}
+        games_net = json.loads(network_status or "{}").get("games") or {}
     except ValueError:
         games_net = {}
     return {
@@ -136,14 +136,13 @@ def set_games_wifi(payload: GamesWifiIn):
     Netzwerkdienst sofort um (die Handys muessen sich dann neu verbinden)."""
     if payload.band is not None and payload.band not in mode_mod.BANDS:
         raise HTTPException(status_code=400, detail="Band: 5 oder 2.4.")
-    with db_cursor() as (conn, cur):
+    with db_cursor() as (conn, _):
         current = mode_mod.games_wifi(conn)
         values: dict[str, str] = {}
         if payload.ssid is not None or payload.password is not None:
             ssid = (payload.ssid if payload.ssid is not None else current["ssid"]).strip()
             password = payload.password if payload.password is not None else current["password"]
-            row = cur.execute("SELECT value FROM app_state WHERE key='ap_ssid'").fetchone()
-            err = mode_mod.validate_games_wifi(ssid, password, row["value"] if row else "wage-net")
+            err = mode_mod.validate_games_wifi(ssid, password, read_value(conn, "ap_ssid", "wage-net"))
             if err:
                 raise HTTPException(status_code=400, detail=err)
             values.update({mode_mod.K_GAMES_SSID: ssid, mode_mod.K_GAMES_PASSWORD: password})

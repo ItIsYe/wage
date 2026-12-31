@@ -2,6 +2,8 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, UTC
 
+from common.state import read_int
+
 from .config import DB_PATH
 
 
@@ -131,14 +133,25 @@ def _init_schema(conn: sqlite3.Connection) -> None:
     # Historie beginnt mit der aktuell aktiven Person ("schon immer"), damit auch Laeufe aus der Zeit
     # vor dieser Migration eine Zuordnung finden.
     if conn.execute("SELECT COUNT(*) FROM person_activations").fetchone()[0] == 0:
-        row = conn.execute("SELECT value FROM app_state WHERE key='active_person_id'").fetchone()
-        try:
-            pid = int(row[0]) if row else 1
-        except (TypeError, ValueError):
-            pid = 1
+        pid = read_int(conn, "active_person_id", 1)
         if conn.execute("SELECT 1 FROM persons WHERE id=?", (pid,)).fetchone() is None:
             pid = 1
         conn.execute("INSERT INTO person_activations (person_id, activated_at) VALUES (?, '1970-01-01T00:00:00+00:00')", (pid,))
+
+
+@contextmanager
+def connection():
+    """Verbindung fuer einen Block: am Ende Commit (bei Fehler Rollback) und immer geschlossen.
+    Ersetzt das vielfach kopierte get_connection() / try / finally close()."""
+    conn = get_connection()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 @contextmanager

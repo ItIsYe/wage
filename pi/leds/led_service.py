@@ -9,7 +9,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common import power, ramfile  # noqa: E402
 from common.runtime import ServiceStop, Watchdog, install_stop_handler, seconds_since, system_stop_kind  # noqa: E402
-from common.state import CachedReader, ChangeWriter, Store  # noqa: E402
+from common.state import CachedReader, ChangeWriter, Store, read_value  # noqa: E402
 
 # WAGE_PI_DATA_DIR wie beim Backend (Tests, Entwicklung); Standard pi/data
 DB = Path(os.getenv("WAGE_PI_DATA_DIR", str(Path(__file__).resolve().parents[1] / "data"))) / "wage_pi.sqlite3"
@@ -190,13 +190,13 @@ def get_status() -> dict:
     try:
         last_run = c.execute("SELECT id FROM runs ORDER BY id DESC LIMIT 1").fetchone()
         last_dev = c.execute("SELECT last_seen_at FROM devices ORDER BY last_seen_at DESC LIMIT 1").fetchone()
-        shutdown = c.execute("SELECT value FROM app_state WHERE key='led_shutdown'").fetchone()
+        shutdown = read_value(c, "led_shutdown")
     finally:
         c.close()
     return {
         "last_run_id": int(last_run[0]) if last_run else None,
         "last_seen": last_dev[0] if last_dev else None,
-        "shutdown": bool(shutdown and shutdown[0] == "1"),
+        "shutdown": shutdown == "1",
     }
 
 
