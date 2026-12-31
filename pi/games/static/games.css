@@ -1,27 +1,40 @@
+/* Spiele (Spielbildschirm am Pi und Handys): gleiche Schrift und Grundfarben wie die Pi-Oberflaeche,
+   Violett bleibt die Farbe der Spiele. */
+@font-face {
+  font-family: "WageInter";
+  src: url("/static/fonts/inter-latin-wght.woff2?v=1") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 :root {
-  --bg: #0b0f1a;
-  --card: #151b2b;
-  --card2: #1e2638;
-  --border: #2a3450;
-  --text: #e8ecf6;
-  --muted: #94a0bd;
+  --bg: #0a0d13;
+  --card: #11151d;
+  --card2: #181d28;
+  --border: #252c3a;
+  --text: #e7ebf3;
+  --muted: #a0a9ba;
   --accent: #8b5cf6;
   --accent2: #22d3ee;
   --ok: #22c55e;
-  --err: #ef4444;
+  --err: #f0525a;
   --radius: 14px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  background: radial-gradient(1200px 600px at 10% -10%, #24124a 0%, transparent 60%),
-              radial-gradient(900px 500px at 110% 110%, #08364a 0%, transparent 60%), var(--bg);
+  background: radial-gradient(1100px 560px at 8% -12%, rgba(139,92,246,.20) 0%, transparent 60%),
+              radial-gradient(900px 500px at 110% 112%, rgba(34,211,238,.10) 0%, transparent 60%), var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: "WageInter", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
+.brand-mark { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; vertical-align: -8px;
+  margin-right: 10px; background: linear-gradient(145deg, #8b5cf6, #6d28d9); box-shadow: 0 6px 18px rgba(139,92,246,.35); }
+.brand-mark svg { width: 22px; height: 22px; stroke: #fff; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 button {
-  font: inherit; font-weight: 700; border: 0; border-radius: 10px; padding: 12px 18px; cursor: pointer;
+  font: inherit; font-weight: 700; border: 0; border-radius: 10px; padding: 12px 18px; cursor: pointer; transition: background .15s, transform .05s;
   background: var(--accent); color: #fff; touch-action: manipulation;
 }
 button:disabled { opacity: .45; cursor: default; }
@@ -493,3 +506,6 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .setup-box { max-width: 720px; }
 /* Buzzer-Ergebnis mittig statt oben */
 .bz-result { align-items: center; }
+
+button:active:not(:disabled) { transform: translateY(1px); }
+button:not(.secondary):not(.danger):not(.kick):hover:not(:disabled) { filter: brightness(1.08); }

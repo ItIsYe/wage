@@ -1,26 +1,34 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Statistiken</h1>
+<div class="page-head">
+  <div>
+    <h1>Statistik</h1>
+    <p class="page-sub" id="stats-sub">Wird geladen …</p>
+  </div>
+  <div class="page-actions">
+    <div class="seg" role="tablist" aria-label="Zeitraum">
+      <button onclick="loadStats('today')" id="btn-today">Heute</button>
+      <button onclick="loadStats('week')" id="btn-week">7 Tage</button>
+      <button onclick="loadStats('month')" id="btn-month">30 Tage</button>
+      <button onclick="loadStats('all')" id="btn-all">Gesamt</button>
+    </div>
+  </div>
+</div>
 <div id="msg" class="msg"></div>
 
-<div class="toolbar" style="margin-bottom:16px">
-  <button onclick="loadStats('today')" id="btn-today" class="btn-secondary">Heute</button>
-  <button onclick="loadStats('week')"  id="btn-week"  class="btn-secondary">7 Tage</button>
-  <button onclick="loadStats('month')" id="btn-month" class="btn-secondary">30 Tage</button>
-  <button onclick="loadStats('all')"   id="btn-all">Gesamt</button>
-</div>
+<section class="card">
+  <div class="stat-strip" id="stats-kpis"></div>
+</section>
 
-<div class="grid" id="stats-kpis" style="margin-bottom:16px"></div>
-
-<div class="grid two-fixed" style="margin-bottom:16px">
-  <div class="card">
-    <h2>Läufe pro Person</h2>
-    <div id="stats-persons"></div>
-  </div>
-  <div class="card">
-    <h2>Letzte 7 Tage</h2>
+<div class="grid two-fixed">
+  <section class="card">
+    <div class="card-title"><h2><svg class="i"><use href="#i-persons"/></svg>Läufe pro Person</h2><small class="hint" id="stats-persons-note"></small></div>
+    <div id="stats-persons" class="hbars"></div>
+  </section>
+  <section class="card">
+    <div class="card-title"><h2><svg class="i"><use href="#i-stats"/></svg>Läufe pro Tag</h2><small class="hint">letzte 7 Tage</small></div>
     <div id="stats-daily"></div>
-  </div>
+  </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/page-stats.js?v=1"></script>{% endblock %}
+{% block scripts %}<script src="/static/page-stats.js?v=2"></script>{% endblock %}

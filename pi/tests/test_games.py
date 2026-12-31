@@ -1506,3 +1506,14 @@ def test_games_serves_sounds_js():
     from games import service
     r = TestClient(service.app).get("/sounds.js")
     assert r.status_code == 200 and "window.Sound" in r.text and r.headers["content-type"].startswith("text/javascript")
+
+
+def test_ui_font_served_by_backend_and_games(client, games):
+    """Schrift der Oberflaeche liegt bei (offline) - auch fuer Handys im Spiele-WLAN, die Port 8000 nicht erreichen."""
+    gc, _ = games
+    for c in (client, gc):
+        r = c.get("/static/fonts/inter-latin-wght.woff2?v=1")
+        assert r.status_code == 200 and r.content[:4] == b"wOF2" and "immutable" in r.headers["cache-control"]
+    assert 'url("/static/fonts/inter-latin-wght.woff2?v=1")' in client.get("/static/style.css").text
+    assert 'url("/static/fonts/inter-latin-wght.woff2?v=1")' in gc.get("/static/games.css").text
+    assert gc.get("/static/host.html").status_code == 200       # die eigenen Dateien bleiben erreichbar

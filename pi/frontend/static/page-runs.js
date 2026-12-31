@@ -2,6 +2,11 @@
 // Status eines Laufs lesbar (gespeichert werden die Kuerzel ok / manual / error)
 const RUN_STATUS = { ok: 'OK', manual: 'Manuell', error: 'Fehler' };
 const runStatus = (s) => RUN_STATUS[s] || s || '—';
+const runTone = (s) => (s === 'ok' ? 'ok' : s === 'manual' ? '' : 'err');
+const statusPill = (s) => `<span class="pill ${runTone(s)}"><span class="dot"></span>${esc(runStatus(s))}</span>`;
+
+// === Laeufe ===
+let runsSearchTimer = null;
 
 async function loadRuns() {
   const table = byId("runs-body");
@@ -19,31 +24,63 @@ async function loadRuns() {
     const [runs, persons] = await Promise.all([api(`/api/v1/runs?${q.toString()}`), api("/api/v1/persons")]);
     const personOptions = persons.persons.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
     table.innerHTML = runs.runs.map((r) => `
-      <tr>
-        <td>${r.id}</td><td>${r.run_number}</td><td>${r.time_ms}</td><td>${r.start_weight_g}</td>
-        <td><select id="run-person-${r.id}"><option value="">— keine Person —</option>${personOptions}</select></td>
-        <td>${esc(fmtTs(r.measured_at || r.received_at))}</td><td>${esc(runStatus(r.status))}</td>
-        <td><input id="run-note-${r.id}" value="${esc(r.note || "")}" maxlength="200"></td>
-        <td class="run-actions">
-          <button onclick="window.location.href='/runs/'+${r.id}" style="background:var(--bg-card2);border:1px solid var(--border);color:var(--text)">Details</button>
-          <button onclick="saveRun(${r.id})">Speichern</button>
-          <button class="btn-danger" title="Löschen" aria-label="Lauf ${r.id} löschen" onclick="deleteRun(${r.id})">✕</button>
+      <tr id="run-row-${r.id}" data-id="${r.id}">
+        <td class="c-id"><a href="/runs/${r.id}"><b>#${r.id}</b></a><small>Nr. ${esc(r.run_number ?? '—')}</small></td>
+        <td class="c-time r"><b>${fmtSeconds(r.time_ms)}</b> s</td>
+        <td class="c-weight r">${fmtGrams(r.start_weight_g)} g</td>
+        <td class="c-person"><select id="run-person-${r.id}" aria-label="Person"><option value="">— keine —</option>${personOptions}</select></td>
+        <td class="c-date" title="${esc(fmtTs(r.measured_at || r.received_at))}">${esc(fmtShort(r.measured_at || r.received_at))}</td>
+        <td class="c-status">${statusPill(r.status)}</td>
+        <td class="c-note"><input id="run-note-${r.id}" value="${esc(r.note || "")}" maxlength="200" placeholder="Notiz" aria-label="Notiz"></td>
+        <td class="c-actions run-actions">
+          <button class="btn-save" onclick="saveRun(${r.id})" hidden>Speichern</button>
+          <a class="icon-btn" href="/runs/${r.id}" title="Details" aria-label="Details zu Lauf ${r.id}"><svg class="i"><use href="#i-arrow"/></svg></a>
+          <button class="icon-btn danger" title="Löschen" aria-label="Lauf ${r.id} löschen" onclick="deleteRun(${r.id})">✕</button>
         </td>
-      </tr>`).join("");
-    runs.runs.forEach((r) => { const sel = byId(`run-person-${r.id}`); if (sel) sel.value = r.person_id ? String(r.person_id) : ""; });
-    flash(`${runs.count} Läufe geladen.`, true);
+      </tr>`).join("") || `<tr><td colspan="8" class="empty">Keine Läufe gefunden.</td></tr>`;
+    runs.runs.forEach((r) => {
+      const sel = byId(`run-person-${r.id}`);
+      if (sel) sel.value = r.person_id ? String(r.person_id) : "";
+      const row = byId(`run-row-${r.id}`);
+      const markDirty = () => { row.classList.add('dirty'); row.querySelector('.btn-save').hidden = false; };
+      sel?.addEventListener('change', markDirty);
+      const note = byId(`run-note-${r.id}`);
+      note?.addEventListener('input', markDirty);
+      note?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') saveRun(r.id); });
+    });
+    const sub = byId('runs-sub');
+    if (sub) sub.textContent = runs.count === runs.runs.length ? `${runs.count} Läufe` : `${runs.runs.length} von ${runs.count} Läufen`;
   } catch (e) { flash(`Läufe konnten nicht geladen werden: ${e.message || e}`); }
 }
 
 async function saveRun(id) {
   try {
     await api(`/api/v1/runs/${id}`, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({person_id: byId(`run-person-${id}`).value ? Number(byId(`run-person-${id}`).value) : null, note: byId(`run-note-${id}`).value})});
-    flash(`Lauf ${id} aktualisiert.`, true);
+    const row = byId(`run-row-${id}`);
+    if (row) { row.classList.remove('dirty'); row.querySelector('.btn-save').hidden = true; row.classList.add('saved'); setTimeout(() => row.classList.remove('saved'), 1200); }
+    flash(`Lauf ${id} gespeichert.`, true);
   } catch (e) { flash(`Lauf ${id} konnte nicht gespeichert werden: ${e.message}`); }
 }
 async function deleteRun(id) {
   if (!confirm(`Lauf ${id} wirklich löschen?`)) return;
-  try { await api(`/api/v1/runs/${id}`, {method: "DELETE"}); await loadRuns(); } catch (e) { flash(`Lauf ${id} konnte nicht gelöscht werden: ${e.message}`); }
+  try { await api(`/api/v1/runs/${id}`, {method: "DELETE"}); await loadRuns(); flash(`Lauf ${id} gelöscht.`, true); } catch (e) { flash(`Lauf ${id} konnte nicht gelöscht werden: ${e.message}`); }
+}
+
+function initRunFilters() {
+  if (!byId('runs-body')) return;
+  for (const id of ['person-filter', 'status-filter', 'sort', 'limit']) byId(id)?.addEventListener('change', loadRuns);
+  byId('search')?.addEventListener('input', () => { clearTimeout(runsSearchTimer); runsSearchTimer = setTimeout(loadRuns, 300); });
+}
+
+// === Personen ===
+function initials(name) {
+  const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] || '?') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+function hue(name) {
+  let h = 0;
+  for (const c of String(name || '')) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return h;
 }
 
 async function loadPersons() {
@@ -52,29 +89,41 @@ async function loadPersons() {
   if (!root && !filter) return;
   try {
     const d = await api("/api/v1/persons");
-    if (filter) filter.innerHTML = `<option value="">alle Personen</option>` + d.persons.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+    if (filter) {
+      const keep = filter.value;
+      filter.innerHTML = `<option value="">Alle Personen</option>` + d.persons.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+      filter.value = keep;
+    }
     if (!root) return;
+    const active = d.persons.find((p) => p.id === d.active_person_id);
+    const sub = byId('persons-sub');
+    if (sub) sub.textContent = `${d.persons.length} Personen · aktiv: ${active ? active.name : 'keine'} – neue Läufe bekommen die aktive Person.`;
     root.innerHTML = d.persons.map((p) => {
       const isActive = d.active_person_id === p.id;
-      return `<div class="card ${isActive ? 'status-ok' : ''}">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
-          <div class="kpi" style="font-size:1.3rem">${esc(p.name)}</div>
-          ${isActive ? '<span style="background:var(--ok);color:#fff;font-size:.75rem;font-weight:700;padding:3px 8px;border-radius:999px">AKTIV</span>' : ''}
+      const locked = p.id === 1;
+      const tags = String(p.tags || '').split(',').map((t) => t.trim()).filter(Boolean);
+      return `<article class="card person ${isActive ? 'active' : ''}">
+        <div class="person-head">
+          <span class="avatar" style="--h:${hue(p.name)}">${esc(initials(p.name))}</span>
+          <div class="person-name"><b>${esc(p.name)}</b><small>${p.run_count || 0} Läufe</small></div>
+          ${isActive ? '<span class="pill ok"><span class="dot"></span>Aktiv</span>' : ''}
         </div>
-        <div style="font-size:.8rem;color:var(--text-muted);margin-bottom:12px">${p.run_count || 0} Läufe</div>
-        <div style="display:flex;flex-direction:column;gap:6px">
-          <div style="display:flex;gap:6px">
-            <input id="rename-${p.id}" value="${esc(p.name)}" style="flex:1" ${p.id===1?"disabled":""}  placeholder="Name">
-            <button onclick="renamePerson(${p.id})" ${p.id===1?"disabled":""}>✓</button>
-          </div>
-          <input id="tags-${p.id}" value="${esc(p.tags||'')}" placeholder="Tags (kommagetrennt, z.B. Profi, Team A)" ${p.id===1?"disabled":""}>
-          <textarea id="note-${p.id}" rows="2" style="background:var(--bg-card2);border:1px solid var(--border);border-radius:6px;padding:8px;color:var(--text);font-size:.9rem;resize:vertical" placeholder="Notiz" ${p.id===1?"disabled":""}>${esc(p.note||'')}</textarea>
-          <div style="display:flex;gap:6px">
-            <button onclick="activatePerson(${p.id})" ${isActive?"disabled":""} style="flex:1">${isActive ? "Aktiv" : "Aktiv setzen"}</button>
-            <button class="btn-danger" onclick="deletePerson(${p.id})" ${p.id===1?"disabled":""}>✕</button>
-          </div>
+        ${tags.length ? `<div class="chips">${tags.map((t) => `<span class="pill">${esc(t)}</span>`).join('')}</div>` : ''}
+        ${p.note ? `<p class="person-note">${esc(p.note)}</p>` : ''}
+        <div class="person-actions">
+          <button onclick="activatePerson(${p.id})" ${isActive ? "disabled" : ""} class="${isActive ? 'btn-ghost' : 'btn-secondary'}">${isActive ? "Ist die aktive Person" : "Aktiv setzen"}</button>
         </div>
-      </div>`;
+        ${locked ? '' : `<details class="person-edit">
+          <summary>Bearbeiten</summary>
+          <div class="form-group"><label>Name</label><input id="rename-${p.id}" value="${esc(p.name)}" placeholder="Name"></div>
+          <div class="form-group"><label>Tags</label><input id="tags-${p.id}" value="${esc(p.tags || '')}" placeholder="kommagetrennt, z.B. Profi, Team A"></div>
+          <div class="form-group"><label>Notiz</label><textarea id="note-${p.id}" rows="2" placeholder="Notiz">${esc(p.note || '')}</textarea></div>
+          <div class="toolbar">
+            <button onclick="renamePerson(${p.id})">Speichern</button>
+            <button class="btn-ghost danger-text" onclick="deletePerson(${p.id})">Löschen</button>
+          </div>
+        </details>`}
+      </article>`;
     }).join("");
   } catch (e) { flash(`Personen konnten nicht geladen werden: ${e.message}`); }
 }
@@ -118,7 +167,7 @@ async function initRunNew() {
     .toISOString().slice(0, 16);
   byId('manual-datetime').value = local;
 
-  // Personen laden
+  // Personen laden, aktive Person vorauswaehlen
   try {
     const data = await api('/api/v1/persons');
     const sel = byId('manual-person');
@@ -129,6 +178,7 @@ async function initRunNew() {
       o.textContent = p.name;
       sel.appendChild(o);
     });
+    if (data.active_person_id) sel.value = String(data.active_person_id);
   } catch (_) {}
 }
 
@@ -144,10 +194,11 @@ async function submitManualRun() {
   if (datetimeVal) {
     receivedAt = new Date(datetimeVal).toISOString();
   }
+  const seconds = parseFloat(String(byId('manual-time-s').value).replace(',', '.'));
 
   const payload = {
     start_weight_g: weight,
-    time_ms: parseInt(byId('manual-time-ms').value) || 0,
+    time_ms: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : 0,
     person_id: byId('manual-person').value || null,
     received_at: receivedAt,
     note: byId('manual-note').value || '',
@@ -180,13 +231,19 @@ async function loadRunDetail() {
   try {
     const d = await api(`/api/v1/runs/${runId}`);
     const r = d.run;
+    const g = (v) => (v != null ? fmtGrams(v) + ' g' : '—');
+
+    byId('d-time-big').innerHTML = r.time_ms != null ? `${fmtSeconds(r.time_ms)}<span class="unit">s</span>` : '—';
+    byId('d-weight-big').innerHTML = r.start_weight_g != null ? `${fmtGrams(r.start_weight_g)}<span class="unit">g</span>` : '—';
+    byId('d-person-big').textContent = r.person_name || 'ohne Person';
+    byId('d-sub').textContent = `Gemessen ${fmtTs(r.measured_at || r.received_at)}`;
 
     // Messung
-    byId('d-weight').textContent = r.start_weight_g != null ? r.start_weight_g + ' g' : '—';
-    byId('d-min-weight').textContent = r.min_weight_g != null ? r.min_weight_g + ' g' : '—';
-    byId('d-time').textContent = r.time_ms != null ? (r.time_ms / 1000).toFixed(3) + ' s (' + r.time_ms + ' ms)' : '—';
-    byId('d-start-thr').textContent = r.start_drop_threshold_g != null ? r.start_drop_threshold_g + ' g' : '—';
-    byId('d-stop-thr').textContent = r.stop_rise_threshold_g != null ? r.stop_rise_threshold_g + ' g' : '—';
+    byId('d-weight').textContent = g(r.start_weight_g);
+    byId('d-min-weight').textContent = g(r.min_weight_g);
+    byId('d-time').textContent = r.time_ms != null ? `${fmtSeconds(r.time_ms)} s (${r.time_ms} ms)` : '—';
+    byId('d-start-thr').textContent = g(r.start_drop_threshold_g);
+    byId('d-stop-thr').textContent = g(r.stop_rise_threshold_g);
     byId('d-status').textContent = runStatus(r.status);
 
     // Gerät
@@ -198,12 +255,8 @@ async function loadRunDetail() {
     byId('d-received').textContent = fmtTs(r.received_at);
     byId('d-measured').textContent = fmtTs(r.measured_at || r.received_at);
 
-    // Status Badge
     const badge = byId('run-status-badge');
-    if (badge) {
-      const ok = r.status === 'ok' || r.status === 'manual';
-      badge.innerHTML = `<span style="background:${ok ? 'var(--ok)' : 'var(--err)'};color:#fff;font-size:.75rem;font-weight:700;padding:3px 10px;border-radius:999px">${esc(runStatus(r.status))}</span>`;
-    }
+    if (badge) badge.innerHTML = statusPill(r.status);
 
     // Bearbeiten
     const sel = byId('edit-person');
@@ -230,12 +283,13 @@ async function saveRunDetail() {
       }),
     });
     flash('Gespeichert.', true);
+    loadRunDetail();
   } catch (e) {
     flash('Fehler: ' + e.message);
   }
 }
 
 loadRunDetail();
-
+initRunFilters();
 loadPersons();
 loadRuns();

@@ -1,119 +1,139 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Status</h1>
+<div class="page-head">
+  <div>
+    <h1>Status</h1>
+    <p class="page-sub"><span id="health-age">Wird geladen …</span></p>
+  </div>
+</div>
 <div id="msg" class="msg"></div>
 
-<div class="card">
-  <b>🌐 Oberfläche erreichbar unter</b>
-  <div id="pi-addresses" class="addr-list"><small>—</small></div>
-  <small class="hint">Von Handy oder Laptop im jeweiligen Netz. Der QR-Code auf dem OLED zeigt die erste Adresse.</small>
+<div class="tabs" role="tablist" aria-label="Bereiche">
+  <button data-tab="health">Gesundheit</button>
+  <button data-tab="control">Steuerung</button>
+  <button data-tab="logs">Protokolle</button>
+  <button data-tab="backup">Sicherung</button>
+  <button data-tab="network">Adressen &amp; Geräte</button>
 </div>
 
-<div class="card card-row">
-  <div class="card-row-info">
-    <b>🛠 Debug-Modus</b>
-    <small>Bildschirm bleibt an, kein Auto-Shutdown (zum Arbeiten am Pi)</small>
-  </div>
-  <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
-    <span id="debug-mode-label" style="font-size:.85rem;color:var(--text-muted)">—</span>
-    <button id="btn-debug-toggle" onclick="toggleDebugMode()" class="btn-secondary">Laden...</button>
-  </div>
-</div>
-
-<div class="card card-row">
-  <div class="card-row-info">
-    <b>🖥 Pi-Bildschirm</b>
-    <small id="kiosk-hint">Waage-Oberfläche beenden, um den Pi-Desktop zu benutzen. Zurück über das Symbol „Waage-Oberfläche“ auf dem Desktop.</small>
-  </div>
-  <div style="display:flex;gap:8px;flex-shrink:0">
-    <button id="btn-kiosk-stop" onclick="kioskStop()" class="btn-secondary">Zum Pi-Desktop</button>
-    <button id="btn-kiosk-start" onclick="kioskStart()" class="btn-secondary" style="display:none">Oberfläche starten</button>
-  </div>
-</div>
-
-<div class="card card-row">
-  <div class="card-row-info">
-    <b>⚖️ Waage neu starten</b>
-    <small>Startet die Waage neu (ca. 20 s). Beim Start nullt sie neu – vorher nichts auflegen.</small>
-  </div>
-  <button id="btn-scale-restart" onclick="restartScale()" class="btn-secondary" style="flex-shrink:0">Neu starten</button>
-</div>
-
-<div class="card card-row">
-  <div class="card-row-info">
-    <b>♻️ Dienste neu starten</b>
-    <small>Startet LEDs, OLED, Bildschirmschoner und Backend neu (ca. 10 s, Pi bleibt an)</small>
-  </div>
-  <button id="btn-restart-all" onclick="restartAllServices()" class="btn-secondary" style="flex-shrink:0">Neu starten</button>
-</div>
-
-<div class="card card-row">
-  <div class="card-row-info">
-    <b>🔄 Pi neu starten</b>
-    <small>Startet den Pi neu — LEDs und OLED gehen vorher aus</small>
-  </div>
-  <button onclick="rebootPi()" class="btn-secondary" style="flex-shrink:0">Neu starten</button>
-</div>
-
-<div class="card card-row">
-  <div class="card-row-info">
-    <b>⏻ Pi herunterfahren</b>
-    <small>Fährt den Pi sauber herunter — LEDs und OLED gehen vorher aus</small>
-  </div>
-  <button onclick="shutdownPi()" class="btn-danger" style="flex-shrink:0">Herunterfahren</button>
-</div>
-
-<div id="status-grid" class="grid"></div>
-
-<div class="card" id="health">
-  <div class="card-head"><b>🩺 Gesundheit des Pi</b> <small id="health-age" class="hint"></small></div>
+<!-- Gesundheit -->
+<section data-panel="health" id="health">
   <div id="health-warnings"></div>
-  <div id="health-grid" class="health-grid"><small>Wird geladen …</small></div>
-  <table class="svc-table">
-    <thead><tr><th>Dienst</th><th>Zustand</th><th>läuft seit</th><th>Start nach Boot</th><th>Neustarts</th></tr></thead>
-    <tbody id="health-services"></tbody>
-  </table>
-  <small class="hint">Neustarts zählen seit dem Start des Pi (auch durch die Überwachung, wenn ein Dienst hing). „Start nach Boot“: wann der Dienst gestartet wurde. LEDs und OLED warten danach absichtlich, bis die CPU zur Ruhe kommt – wann sie wirklich angingen, steht im Protokoll (Zeile „boot_gate: Start nach …“).</small>
-</div>
-
-<div class="card" id="logs">
-  <b>📜 Protokolle</b>
-  <div class="log-controls">
-    <select id="log-source"></select>
-    <select id="log-lines"><option>100</option><option selected>200</option><option>500</option><option>1000</option></select>
-    <label class="inline"><input type="checkbox" id="log-errors"> nur Fehler/Warnungen</label>
-    <button class="btn-secondary" onclick="loadLogs()">Anzeigen</button>
+  <div class="card">
+    <div class="card-title"><h2><svg class="i"><use href="#i-status"/></svg>Gesundheit des Pi</h2></div>
+    <div id="health-grid" class="health-grid"><small>Wird geladen …</small></div>
   </div>
-  <div id="log-hint" class="msg"></div>
-  <pre id="log-view" class="log-view" hidden></pre>
-</div>
-
-<div class="card" id="backup">
-  <b>💾 Sicherung der Daten</b>
-  <small class="hint">Läufe, Personen und alle Einstellungen. Einmal am Tag sichert der Pi automatisch (auf die SD-Karte
-    und – falls einer steckt – auf einen USB-Stick).</small>
-  <small class="hint">WLAN-Passwörter (Waage-WLAN, Haus-WLANs) sind nicht in den Sicherungen. Für eine neue SD-Karte
-    einmal „mit Passwörtern“ herunterladen und die Datei gut aufbewahren – beim Wiederherstellen kommen sie dann
-    mit zurück.</small>
-  <div id="backup-auto" class="hint"></div>
-  <div class="btn-row">
-    <a class="btn btn-secondary" href="/api/v1/system/backup/download">⬇️ Herunterladen</a>
-    <a class="btn btn-secondary" href="/api/v1/system/backup/download?with_secrets=1">⬇️ mit Passwörtern (für neue SD-Karte)</a>
-    <button class="btn-secondary" id="btn-backup-usb" onclick="backupUsb()" hidden>Auf USB-Stick sichern</button>
-    <button class="btn-secondary" onclick="backupLocal()">Jetzt auf SD-Karte sichern</button>
+  <div class="card flush">
+    <div class="table-scroll">
+      <table class="svc-table">
+        <thead><tr><th>Dienst</th><th>Zustand</th><th>läuft seit</th><th>Start nach Boot</th><th class="r">Neustarts</th></tr></thead>
+        <tbody id="health-services"></tbody>
+      </table>
+    </div>
   </div>
-  <div id="backup-msg" class="msg"></div>
-  <details>
-    <summary>Gespeicherte Sicherungen und Wiederherstellen</summary>
+  <p class="hint">Neustarts zählen seit dem Start des Pi (auch durch die Überwachung, wenn ein Dienst hing). „Start nach Boot“: wann der Dienst gestartet wurde. LEDs und OLED warten danach absichtlich, bis die CPU zur Ruhe kommt – wann sie wirklich angingen, steht im Protokoll (Zeile „boot_gate: Start nach …“).</p>
+</section>
+
+<!-- Steuerung -->
+<section data-panel="control">
+  <div class="action-list card">
+    <div class="action-row">
+      <span class="action-icon"><svg class="i"><use href="#i-wrench"/></svg></span>
+      <div class="card-row-info"><b>Debug-Modus <span id="debug-mode-label" class="pill">—</span></b>
+        <small>Bildschirm bleibt an, kein Auto-Shutdown (zum Arbeiten am Pi)</small></div>
+      <button id="btn-debug-toggle" onclick="toggleDebugMode()" class="btn-secondary">Laden …</button>
+    </div>
+    <div class="action-row">
+      <span class="action-icon"><svg class="i"><use href="#i-monitor"/></svg></span>
+      <div class="card-row-info"><b>Pi-Bildschirm</b>
+        <small id="kiosk-hint">Waage-Oberfläche beenden, um den Pi-Desktop zu benutzen. Zurück über das Symbol „Waage-Oberfläche“ auf dem Desktop.</small></div>
+      <div class="action-btns">
+        <button id="btn-kiosk-stop" onclick="kioskStop()" class="btn-secondary">Zum Pi-Desktop</button>
+        <button id="btn-kiosk-start" onclick="kioskStart()" class="btn-secondary" style="display:none">Oberfläche starten</button>
+      </div>
+    </div>
+    <div class="action-row">
+      <span class="action-icon"><svg class="i"><use href="#i-scale"/></svg></span>
+      <div class="card-row-info"><b>Waage neu starten</b>
+        <small>Startet die Waage neu (ca. 20 s). Beim Start nullt sie neu – vorher nichts auflegen.</small></div>
+      <button id="btn-scale-restart" onclick="restartScale()" class="btn-secondary">Neu starten</button>
+    </div>
+    <div class="action-row">
+      <span class="action-icon"><svg class="i"><use href="#i-refresh"/></svg></span>
+      <div class="card-row-info"><b>Dienste neu starten</b>
+        <small>Startet LEDs, OLED, Bildschirmschoner und Backend neu (ca. 10 s, Pi bleibt an)</small></div>
+      <button id="btn-restart-all" onclick="restartAllServices()" class="btn-secondary">Neu starten</button>
+    </div>
+    <div class="action-row">
+      <span class="action-icon"><svg class="i"><use href="#i-refresh"/></svg></span>
+      <div class="card-row-info"><b>Pi neu starten</b>
+        <small>Startet den Pi neu – LEDs und OLED gehen vorher aus</small></div>
+      <button onclick="rebootPi()" class="btn-secondary">Neu starten</button>
+    </div>
+    <div class="action-row">
+      <span class="action-icon"><svg class="i"><use href="#i-power"/></svg></span>
+      <div class="card-row-info"><b>Pi herunterfahren</b>
+        <small>Fährt den Pi sauber herunter – LEDs und OLED gehen vorher aus</small></div>
+      <button onclick="shutdownPi()" class="btn-danger">Herunterfahren</button>
+    </div>
+  </div>
+</section>
+
+<!-- Protokolle -->
+<section data-panel="logs" id="logs">
+  <div class="card">
+    <div class="log-controls">
+      <select id="log-source" aria-label="Quelle"></select>
+      <select id="log-lines" aria-label="Zeilen"><option value="100">100 Zeilen</option><option value="200" selected>200 Zeilen</option><option value="500">500 Zeilen</option><option value="1000">1000 Zeilen</option></select>
+      <label class="check"><input type="checkbox" id="log-errors"> nur Fehler/Warnungen</label>
+      <button onclick="loadLogs()">Anzeigen</button>
+    </div>
+    <div id="log-hint" class="msg"></div>
+    <pre id="log-view" class="log-view" hidden></pre>
+  </div>
+</section>
+
+<!-- Sicherung -->
+<section data-panel="backup" id="backup">
+  <div class="card">
+    <div class="card-title"><h2><svg class="i"><use href="#i-save"/></svg>Sicherung der Daten</h2></div>
+    <p class="hint" style="margin-top:0">Läufe, Personen und alle Einstellungen. Einmal am Tag sichert der Pi automatisch (auf die SD-Karte
+      und – falls einer steckt – auf einen USB-Stick).</p>
+    <p class="hint">WLAN-Passwörter (Waage-WLAN, Haus-WLANs) sind nicht in den Sicherungen. Für eine neue SD-Karte
+      einmal „mit Passwörtern“ herunterladen und die Datei gut aufbewahren – beim Wiederherstellen kommen sie dann
+      mit zurück.</p>
+    <div id="backup-auto" class="pill"></div>
+    <div class="btn-row">
+      <a class="btn btn-secondary" href="/api/v1/system/backup/download"><svg class="i"><use href="#i-download"/></svg>Herunterladen</a>
+      <a class="btn btn-secondary" href="/api/v1/system/backup/download?with_secrets=1"><svg class="i"><use href="#i-download"/></svg>mit Passwörtern (für neue SD-Karte)</a>
+      <button class="btn-secondary" id="btn-backup-usb" onclick="backupUsb()" hidden>Auf USB-Stick sichern</button>
+      <button class="btn-secondary" onclick="backupLocal()">Jetzt auf SD-Karte sichern</button>
+    </div>
+    <div id="backup-msg" class="msg"></div>
+  </div>
+  <div class="card">
+    <div class="card-title"><h2>Gespeicherte Sicherungen</h2></div>
     <div id="backup-list"></div>
+  </div>
+  <div class="card danger-zone">
+    <div class="card-title"><h2>Wiederherstellen</h2></div>
+    <p class="hint" style="margin-top:0">Ersetzt ALLE Läufe, Personen und Einstellungen durch die Sicherung. Der jetzige Stand wird vorher
+      auf der SD-Karte gesichert.</p>
     <div class="restore-box">
-      <b>Wiederherstellen</b>
-      <small class="hint">Ersetzt ALLE Läufe, Personen und Einstellungen durch die Sicherung. Der jetzige Stand wird vorher
-        auf der SD-Karte gesichert.</small>
       <input type="file" id="restore-file" accept=".sqlite3,.db,application/octet-stream">
       <button class="btn-danger" onclick="restoreBackup()">Wiederherstellen</button>
     </div>
-  </details>
-</div>
+  </div>
+</section>
+
+<!-- Adressen & Geraete -->
+<section data-panel="network">
+  <div class="card">
+    <div class="card-title"><h2><svg class="i"><use href="#i-wifi"/></svg>Oberfläche erreichbar unter</h2></div>
+    <div id="pi-addresses" class="addr-list"><small>—</small></div>
+    <p class="hint">Von Handy oder Laptop im jeweiligen Netz. Der QR-Code auf dem OLED zeigt die erste Adresse.</p>
+  </div>
+  <div id="status-grid" class="status-grid"></div>
+</section>
 {% endblock %}
-{% block scripts %}<script src="/static/page-status.js?v=2"></script>{% endblock %}
+{% block scripts %}<script src="/static/page-status.js?v=3"></script>{% endblock %}

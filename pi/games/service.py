@@ -430,6 +430,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="wage-pi-games", lifespan=lifespan)
 app.add_middleware(WebPerfMiddleware)      # gzip + Browser-Cache fuer Skripte und games.css
+# Schrift der Pi-Oberflaeche (Inter, liegt im Backend) - Handys im Spiele-WLAN erreichen Port 8000 nicht
+app.mount("/static/fonts", StaticFiles(directory=STATIC.parents[1] / "frontend" / "static" / "fonts"), name="fonts")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

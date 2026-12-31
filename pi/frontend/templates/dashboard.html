@@ -1,11 +1,35 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Dashboard</h1>
-<div id="msg" class="msg"></div>
-<div id="dash-main" class="grid"></div>
-<div class="card">
-  <h2>Letzte Läufe</h2>
-  <div id="dash-runs"></div>
+<div class="page-head">
+  <div>
+    <h1>Übersicht</h1>
+    <p class="page-sub" id="dash-sub">Wird geladen …</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="/runs/new"><svg class="i"><use href="#i-plus"/></svg>Lauf erfassen</a>
+  </div>
 </div>
+<div id="msg" class="msg"></div>
+
+<section class="dash-top">
+  <article class="card hero" id="dash-last">
+    <div class="hero-head"><span class="hero-label">Letzter Lauf</span></div>
+    <div class="hero-time">—</div>
+  </article>
+  <div class="dash-side">
+    <article class="card tile" id="dash-scale"></article>
+    <article class="card tile" id="dash-person"></article>
+  </div>
+</section>
+
+<section class="card dash-today">
+  <div class="card-title"><h2><svg class="i"><use href="#i-stats"/></svg>Heute</h2><a class="card-link" href="/stats">Statistik →</a></div>
+  <div class="stat-strip" id="dash-today"></div>
+</section>
+
+<section class="card">
+  <div class="card-title"><h2><svg class="i"><use href="#i-runs"/></svg>Letzte Läufe</h2><a class="card-link" href="/runs">Alle Läufe →</a></div>
+  <div class="runs-list" id="dash-runs"></div>
+</section>
 {% endblock %}
-{% block scripts %}<script src="/static/page-dashboard.js?v=1"></script>{% endblock %}
+{% block scripts %}<script src="/static/page-dashboard.js?v=3"></script>{% endblock %}

@@ -1,19 +1,19 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Personen</h1>
-<div id="msg" class="msg"></div>
-
-<div class="card" style="margin-bottom:16px">
-  <h3>Person hinzufügen</h3>
-  <div class="toolbar">
-    <input id="new-person" placeholder="Name" style="flex:1;min-width:200px">
-    <label class="mode-label" style="padding:9px 14px">
-      <input type="checkbox" id="activate"> Direkt aktivieren
-    </label>
-    <button onclick="addPerson()" class="btn-ok">Hinzufügen</button>
+<div class="page-head">
+  <div>
+    <h1>Personen</h1>
+    <p class="page-sub" id="persons-sub">Neue Läufe bekommen die aktive Person.</p>
   </div>
 </div>
+<div id="msg" class="msg"></div>
 
-<div id="persons-list" class="grid"></div>
+<div class="card add-person">
+  <input id="new-person" placeholder="Name der neuen Person" onkeydown="if(event.key==='Enter') addPerson()">
+  <label class="check"><input type="checkbox" id="activate"> direkt aktiv setzen</label>
+  <button onclick="addPerson()"><svg class="i"><use href="#i-plus"/></svg>Hinzufügen</button>
+</div>
+
+<div id="persons-list" class="person-grid"></div>
 {% endblock %}
-{% block scripts %}<script src="/static/page-runs.js?v=1"></script>{% endblock %}
+{% block scripts %}<script src="/static/page-runs.js?v=3"></script>{% endblock %}

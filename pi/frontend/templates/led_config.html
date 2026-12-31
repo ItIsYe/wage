@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>LED-Konfiguration</h1>
+<div class="page-head">
+  <div>
+    <a class="back-link" href="/config#leds">← Einstellungen</a>
+    <h1>LED-Konfiguration</h1>
+    <p class="page-sub">Pixel je Ring, Muster je Zustand, Helligkeiten und Strombegrenzung</p>
+  </div>
+</div>
 <div id="msg" class="msg"></div>
 
-<div class="warn">
-  ⚡ Bei 22W Powerbank (4,4A): Pi benötigt ~2–3A → max ~1–1,5A für LEDs.
-  Empfehlung: Online ≤ 80, Nach einem Lauf ≤ 120, Boot ≤ 40.
-  <br><small>Jeder Regler legt die Helligkeit für seinen Zustand direkt fest (0 = aus, 255 = voll). „Global“ gilt nur noch für das Testlicht.</small>
-</div>
-
 <div class="card">
-  <h3>Rahmen <span id="led3d-model-name"></span></h3>
+  <div class="card-title"><h2><svg class="i"><use href="#i-bulb"/></svg>Rahmen <span id="led3d-model-name" class="hint"></span></h2></div>
   <div class="led3d-bar">
     <div class="seg" id="led3d-mode" role="tablist">
       <button type="button" data-mode="live">Live</button>
@@ -36,8 +36,14 @@
   <p class="hint">Ziehen dreht das Modell, Mausrad oder zwei Finger zoomen. Ein Klick auf einen Abschnitt wählt ihn aus; beim ganzen Ring setzt ein zweiter Klick dort den Startpunkt.</p>
 </div>
 
+<div class="tabs" role="tablist" aria-label="Bereiche">
+  <button data-tab="mapping">Pixel je Abschnitt</button>
+  <button data-tab="patterns">Muster je Zustand</button>
+  <button data-tab="power">Helligkeit &amp; Strom</button>
+</div>
+
+<section data-panel="mapping">
 <div class="card">
-  <h3>Pixel je Ring-Abschnitt</h3>
   <div class="seg-top">
     <div class="form-group">
       <label for="find-pixel">Pixel suchen</label>
@@ -67,8 +73,10 @@
     Die Ansicht oben („Zuordnung“) zeigt dasselbe – sitzt das weiße Pixel an derselben Stelle, stimmen Bereich und Richtung.</p>
 </div>
 
+</section>
+
+<section data-panel="patterns">
 <div class="card">
-  <h3>Muster je Zustand</h3>
   <div id="state-active" class="state-active"></div>
   <div id="state-rows" class="state-rows"></div>
   <div class="state-row">
@@ -86,8 +94,16 @@
   </div>
 </div>
 
+</section>
+
+<section data-panel="power">
+<div class="warn">
+  ⚡ Bei 22W Powerbank (4,4A): Pi benötigt ~2–3A → max ~1–1,5A für LEDs.
+  Empfehlung: Online ≤ 80, Nach einem Lauf ≤ 120, Boot ≤ 40.
+  <br><small>Jeder Regler legt die Helligkeit für seinen Zustand direkt fest (0 = aus, 255 = voll). „Global“ gilt nur noch für das Testlicht.</small>
+</div>
 <div class="card">
-  <h3>Weitere Helligkeiten (0–255)</h3>
+  <div class="card-title"><h2>Weitere Helligkeiten (0–255)</h2></div>
   <div class="slider-row">
     <label for="led-global">🔆 Global <small>— Testlicht (mindestens 40)</small></label>
     <input type="range" id="led-global" min="0" max="255" value="32" oninput="byId('led-global-val').textContent=this.value">
@@ -106,7 +122,7 @@
 </div>
 
 <div class="card">
-  <h3>Strombegrenzung</h3>
+  <div class="card-title"><h2>Strombegrenzung</h2></div>
   <div class="form-group">
     <label for="pi-led-max-current">Max. LED-Strom (mA) <small>— 0 = aus</small></label>
     <input type="number" id="pi-led-max-current" min="0" max="10000" step="100" value="1200">
@@ -115,15 +131,20 @@
     bringen höhere Helligkeits-Regler kein zusätzliches Licht.</small>
   </div>
   <div id="limit-note-2" class="limit-note" hidden></div>
-  <div class="toolbar" style="margin-top:20px">
+</div>
+</section>
+
+<div class="card apply-card led-apply">
+  <div class="toolbar">
     <button type="button" onclick="saveLedConfig()">Speichern</button>
-    <button type="button" onclick="window.location.href='/config'" class="btn-secondary">← Zurück</button>
+    <a class="btn btn-secondary" href="/config#leds">← Zurück zu den Einstellungen</a>
   </div>
+  <p class="hint">Speichert Zuordnung, Muster, Helligkeiten und Strombegrenzung zusammen.</p>
 </div>
 <div id="save-bar" class="save-bar" hidden>
   <span>Ungespeicherte Änderungen – die LEDs zeigen sie erst nach dem Speichern dauerhaft.</span>
   <button type="button" id="btn-save-bar">Speichern</button>
   <button type="button" class="btn-secondary" id="btn-discard">Verwerfen</button>
 </div>
-<script defer src="/static/led-config.js?v=8"></script>
+<script defer src="/static/led-config.js?v=9"></script>
 {% endblock %}

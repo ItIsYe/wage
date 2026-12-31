@@ -14,14 +14,18 @@ async function loadStatus() {
   try {
     const s = await api("/api/v1/status");
     renderPiAddresses(s.pi_addresses, s.pi_url);
+    const tone = (v) => statusTone(v).replace('status-', '').replace('info', '');
+    const tile = (title, value, toneCls, sub = '') => `<div class="card tile">
+        <div class="tile-head"><h3>${esc(title)}</h3><span class="pill ${toneCls}"><span class="dot"></span>${esc(value)}</span></div>
+        ${sub ? `<div class="tile-sub">${sub}</div>` : ''}</div>`;
     root.innerHTML = `
-      <div class="card ${statusTone(s.scale_online)}"><h3>Waagenstatus</h3><div class="kpi">${s.scale_online ? "Online" : "Offline"}</div><div>Kontakt: ${esc(fmtTs(s.last_contact_to_scale))}</div></div>
-      <div class="card ${statusTone(s.api_status)}"><h3>API/DB</h3><div class="kpi">${esc(s.api_status)} / ${esc(s.database_status)}</div></div>
-      <div class="card"><h3>Pi</h3><div>IP: ${esc(s.pi_ip)}</div><div>URL: ${esc(s.pi_url)}</div></div>
-      <div class="card ${statusTone(s.led_status)}"><h3>LED</h3><div class="kpi">${esc(s.led_status)}</div></div>
-      <div class="card ${statusTone(s.oled_status)}"><h3>OLED</h3><div class="kpi">${esc(s.oled_status)}</div></div>
-      <div class="card"><h3>Zustand</h3><div>last_event: ${esc(s.last_event || "-")}</div><div>last_run_id: ${esc(s.last_run_id || "-")}</div></div>
-      <div class="card"><h3>Gerätedaten</h3><pre>${esc(JSON.stringify(s.last_device || {}, null, 2))}</pre></div>
+      ${tile('Waage', s.scale_online ? 'online' : 'offline', s.scale_online ? 'ok' : 'err', `Kontakt <b>${esc(fmtTs(s.last_contact_to_scale))}</b>${s.scale_ip ? ` · IP <b>${esc(s.scale_ip)}</b>` : ''}`)}
+      ${tile('API / Datenbank', `${s.api_status} / ${s.database_status}`, s.api_status === 'ok' && s.database_status === 'ok' ? 'ok' : 'err')}
+      ${tile('LEDs', s.led_status, tone(s.led_status))}
+      ${tile('OLED', s.oled_status, tone(s.oled_status))}
+      ${tile('Pi', s.pi_ip || '—', '', `<b>${esc(s.pi_url || '—')}</b>`)}
+      ${tile('Zustand', s.last_event || '—', '', `letzter Lauf <b>${esc(s.last_run_id || '—')}</b>`)}
+      <details class="card device-raw"><summary>Gerätedaten der Waage (roh)</summary><pre>${esc(JSON.stringify(s.last_device || {}, null, 2))}</pre></details>
     `;
   } catch (e) {
     flash(`Status konnte nicht geladen werden: ${e.message}`);
@@ -40,11 +44,8 @@ async function loadDebugMode() {
 function _applyDebugMode(active) {
   const label = document.getElementById('debug-mode-label');
   const btn = document.getElementById('btn-debug-toggle');
-  if (label) label.textContent = active ? '🟢 An' : '⚫ Aus';
-  if (btn) {
-    btn.textContent = active ? 'Deaktivieren' : 'Aktivieren';
-    btn.style.background = active ? 'var(--err)' : 'var(--ok)';
-  }
+  if (label) { label.textContent = active ? 'an' : 'aus'; label.className = `pill ${active ? 'warn' : ''}`; }
+  if (btn) btn.textContent = active ? 'Ausschalten' : 'Einschalten';
 }
 
 async function toggleDebugMode() {
@@ -258,15 +259,19 @@ function renderHealth(h) {
   byId('health-grid').innerHTML = items.join('');
   const w = h.warnings || [];
   byId('health-warnings').innerHTML = w.length ? `<div class="warn">⚠️ ${w.map(esc).join('<br>⚠️ ')}</div>` : '';
+  const bad = items.some((x) => x.includes(' bad"'));
+  const warnc = w.length || items.some((x) => x.includes(' warnc"'));
   byId('health-services').innerHTML = (h.services || []).map((s) => {
     const ok = s.active === 'active';
     const cls = ok ? 'svc-ok' : (s.active === 'unbekannt' || s.note) ? 'svc-unknown' : 'svc-bad';
     const since = s.since && s.since !== 'n/a' ? s.since.replace(/^\w+ /, '').replace(/ [A-Z]+$/, '') : '—';
-    return `<tr><td>${esc(s.label)}${s.watchdog ? ' <small title="wird überwacht">👁</small>' : ''}</td>
-      <td class="${cls}">${esc(ok ? 'läuft' : s.note ? `aus – ${s.note}` : s.active)}${s.sub && !ok && !s.note ? ` (${esc(s.sub)})` : ''}</td>
-      <td>${esc(ok ? since : '—')}</td><td>${s.started_after_s ? esc(fmtStart(s.started_after_s)) : '—'}</td><td>${esc(s.restarts)}</td></tr>`;
+    const tone = ok ? 'ok' : cls === 'svc-unknown' ? '' : 'err';
+    return `<tr><td>${esc(s.label)}${s.watchdog ? ' <small class="hint" title="wird überwacht">überwacht</small>' : ''}</td>
+      <td><span class="pill ${tone}"><span class="dot"></span>${esc(ok ? 'läuft' : s.note ? `aus – ${s.note}` : s.active)}${s.sub && !ok && !s.note ? ` (${esc(s.sub)})` : ''}</span></td>
+      <td>${esc(ok ? since : '—')}</td><td>${s.started_after_s ? esc(fmtStart(s.started_after_s)) : '—'}</td><td class="r">${esc(s.restarts)}</td></tr>`;
   }).join('');
-  byId('health-age').textContent = `Stand ${new Date().toLocaleTimeString('de-DE')}`;
+  byId('health-age').innerHTML = `<span class="pill ${bad ? 'err' : warnc ? 'warn' : 'ok'}"><span class="dot"></span>${bad ? 'Problem' : warnc ? 'Hinweise' : 'Alles in Ordnung'}</span>
+    &nbsp; läuft seit ${esc(fmtDuration(h.uptime_s))} · Stand ${new Date().toLocaleTimeString('de-DE')}`;
 }
 
 async function loadHealth() {
@@ -324,8 +329,9 @@ async function loadBackups() {
     const d = await api('/api/v1/system/backup');
     byId('btn-backup-usb').hidden = !d.usb.length;
     if (d.usb.length) byId('btn-backup-usb').textContent = `Auf USB-Stick „${d.usb[0].label}“ sichern`;
-    byId('backup-auto').textContent = d.auto_at
-      ? `Letzte automatische Sicherung: ${fmtTs(d.auto_at)} – ${d.auto_result}` : 'Noch keine automatische Sicherung.';
+    const autoEl = byId('backup-auto');
+    autoEl.innerHTML = `<span class="dot"></span>${esc(d.auto_at ? `Letzte automatische Sicherung: ${fmtTs(d.auto_at)} – ${d.auto_result}` : 'Noch keine automatische Sicherung.')}`;
+    autoEl.className = `pill ${d.auto_at ? (/fehl|error/i.test(d.auto_result || '') ? 'err' : 'ok') : ''}`;
     const row = (b, link) => `<div class="backup-row"><span>${link ? `<a href="${link}">${esc(b.name)}</a>` : esc(b.name)}</span>
       <span>${esc(fmtTs(b.at))} · ${esc(b.size_kb)} KB</span></div>`;
     let html = '<h4>Auf der SD-Karte</h4>' + (d.local.map((b) => row(b, `/api/v1/system/backup/file/${encodeURIComponent(b.name)}`)).join('')

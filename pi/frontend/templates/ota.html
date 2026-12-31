@@ -1,31 +1,30 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Firmware-Update (OTA)</h1>
+<div class="page-head">
+  <div>
+    <h1>Firmware der Waage</h1>
+    <p class="page-sub">Update der Waage über das WLAN (OTA)</p>
+  </div>
+</div>
 <div id="msg" class="msg"></div>
 
 <div class="card">
-  <div class="grid two">
-    <div class="form-group">
-      <label>Aktuelle ESP-Firmware</label>
-      <div style="font-family:monospace;padding:9px 0" id="ota-current">—</div>
-    </div>
-    <div class="form-group">
-      <label>Verfügbare Firmware</label>
-      <div style="font-family:monospace;padding:9px 0" id="ota-available">—</div>
-    </div>
+  <div class="fw-versions">
+    <div class="detail-big"><span>Installiert</span><b id="ota-current" class="fw-ver">—</b></div>
+    <div class="detail-big"><span>Verfügbar</span><b id="ota-available" class="fw-ver">—</b></div>
   </div>
+</div>
 
-  <div class="form-group">
-    <label>Status</label>
-    <div id="ota-status" style="padding:4px 0">—</div>
-  </div>
+<div class="card">
+  <div class="card-title"><h2><svg class="i"><use href="#i-chip"/></svg>Status</h2></div>
+  <div id="ota-status" class="ota-status">—</div>
 
-  <div id="ota-progress-wrap" style="display:none;margin-bottom:14px">
+  <div id="ota-progress-wrap" style="display:none;margin:14px 0">
     <div class="progress"><div id="ota-progress-bar" class="progress-bar" style="width:0%"></div></div>
-    <div style="font-size:.8rem;color:var(--text-muted);margin-top:4px"><span id="ota-progress-pct">0</span>%</div>
+    <div class="hint"><span id="ota-progress-pct">0</span>%</div>
   </div>
 
-  <div class="toolbar">
+  <div class="toolbar" style="margin-top:14px">
     <button id="btn-ota-check" onclick="otaCheck()">Auf Update prüfen</button>
     <button id="btn-ota-apply" onclick="otaApply()" disabled>Update installieren</button>
     <button id="btn-ota-sync" onclick="otaSync()" class="btn-secondary">Von GitHub laden</button>

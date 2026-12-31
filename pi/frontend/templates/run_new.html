@@ -1,43 +1,49 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Lauf erfassen</h1>
+<div class="page-head">
+  <div>
+    <a class="back-link" href="/runs">← Läufe</a>
+    <h1>Lauf erfassen</h1>
+    <p class="page-sub">Von Hand eintragen, z.B. wenn die Waage aus war.</p>
+  </div>
+</div>
 <div id="msg" class="msg"></div>
 
-<div class="card">
+<div class="card form-card">
   <div class="grid two">
     <div class="form-group">
-      <label>Startgewicht (g) *</label>
-      <input type="number" id="manual-weight" step="0.001" min="0" placeholder="z.B. 1335.286">
+      <label for="manual-weight">Startgewicht (g) *</label>
+      <input type="number" id="manual-weight" step="0.001" min="0" inputmode="decimal" placeholder="z.B. 335">
     </div>
     <div class="form-group">
-      <label>Zeit (ms)</label>
-      <input type="number" id="manual-time-ms" min="0" value="0">
+      <label for="manual-time-s">Zeit (Sekunden)</label>
+      <input type="number" id="manual-time-s" step="0.001" min="0" inputmode="decimal" placeholder="z.B. 4,276">
     </div>
     <div class="form-group">
-      <label>Person</label>
+      <label for="manual-person">Person</label>
       <select id="manual-person"></select>
     </div>
     <div class="form-group">
-      <label>Datum / Uhrzeit</label>
+      <label for="manual-datetime">Datum / Uhrzeit</label>
       <input type="datetime-local" id="manual-datetime">
     </div>
     <div class="form-group">
-      <label>Notiz</label>
-      <input type="text" id="manual-note" placeholder="Optional">
+      <label for="manual-note">Notiz</label>
+      <input type="text" id="manual-note" placeholder="optional" maxlength="200">
     </div>
     <div class="form-group">
-      <label>Status</label>
+      <label for="manual-status">Status</label>
       <select id="manual-status">
+        <option value="manual" selected>Manuell</option>
         <option value="ok">OK</option>
-        <option value="manual">Manuell</option>
         <option value="error">Fehler</option>
       </select>
     </div>
   </div>
-  <div class="toolbar" style="margin-top:8px">
-    <button onclick="submitManualRun()" class="btn-ok">Lauf speichern</button>
-    <button onclick="window.location.href='/runs'" class="btn-secondary">Abbrechen</button>
+  <div class="toolbar form-actions">
+    <button onclick="submitManualRun()">Lauf speichern</button>
+    <a class="btn btn-secondary" href="/runs">Abbrechen</a>
   </div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/page-runs.js?v=1"></script>{% endblock %}
+{% block scripts %}<script src="/static/page-runs.js?v=3"></script>{% endblock %}

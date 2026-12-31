@@ -59,51 +59,63 @@ function renderNetworkStatus(cfg, status) {
   const n = status.network || {};
   const ap = n.ap || {};
   const st = n.stick || {};
-  const apState = ap.error ? `<span class="badge offline">Fehler</span> ${esc(ap.error)}`
-    : ap.active ? '<span class="badge online">aktiv</span>' : '<span class="badge offline">aus</span>';
+  const pill = (tone, text) => `<span class="pill ${tone}"><span class="dot"></span>${esc(text)}</span>`;
+  const row = (k, v) => `<dt>${esc(k)}</dt><dd>${v}</dd>`;
+  const apPill = ap.error ? pill('err', 'Fehler') : ap.active ? pill('ok', 'aktiv') : pill('err', 'aus');
   const scale = ap.active
     ? (ap.scale_connected ? `verbunden${esc(dbmLabel(ap.scale_signal_dbm))}` : 'nicht verbunden')
     : '–';
   const g = n.games || {};
-  let stickHtml;
+  let stickPill, stickBody;
   if (st.present && g.wanted && g.active) {
-    stickHtml = `<div><strong>Status:</strong> <span class="badge active">Spiele-WLAN</span> „${esc(g.ssid)}“ (${esc(g.band || '')}, Kanal ${esc(g.channel)})</div>
-      <div>Im Spiele-Modus ist das Haus-WLAN getrennt. <a href="/games">Spiele</a></div>`;
+    stickPill = pill('games', 'Spiele-WLAN');
+    stickBody = `<dl class="dl">${row('WLAN', `„${esc(g.ssid)}“`)}${row('Band / Kanal', `${esc(g.band || '')} · ${esc(g.channel)}`)}</dl>
+      <p class="hint">Im Spiele-Modus ist das Haus-WLAN getrennt. <a href="/games">Spiele</a></p>`;
   } else if (!st.present) {
-    stickHtml = `<div>${cfg.network_mode === 'ap_client' ? 'Kein USB-WLAN-Stick gefunden – das Waage-WLAN läuft trotzdem.' : 'Nicht genutzt (Modus „Nur Waage-WLAN“).'}</div>`;
+    stickPill = pill('', 'kein Stick');
+    stickBody = `<p class="hint">${cfg.network_mode === 'ap_client' ? 'Kein USB-WLAN-Stick gefunden – das Waage-WLAN läuft trotzdem.' : 'Nicht genutzt (Modus „Nur Waage-WLAN“).'}</p>`;
   } else if (cfg.network_mode !== 'ap_client') {
-    stickHtml = `<div>Stick erkannt (${esc(st.adapter)}), im Modus „Nur Waage-WLAN“ ungenutzt.</div>`;
+    stickPill = pill('', 'ungenutzt');
+    stickBody = `<p class="hint">Stick erkannt (${esc(st.adapter)}), im Modus „Nur Waage-WLAN“ ungenutzt.</p>`;
   } else {
-    stickHtml = `<div><strong>Status:</strong> ${st.connected ? `<span class="badge online">verbunden</span> mit ${esc(st.ssid)}` : '<span class="badge offline">nicht verbunden</span>'}</div>
-      ${st.connected ? `<div><strong>IP:</strong> ${esc(st.ip || '-')} · <strong>Signal:</strong> ${esc(st.signal ?? '-')} %</div>` : ''}
-      ${st.error ? `<div class="msg msg-warn">${esc(st.error)}</div>` : ''}
-      <div><strong>Adapter:</strong> ${esc(st.adapter)}</div>`;
+    stickPill = st.connected ? pill('ok', 'verbunden') : pill('err', 'nicht verbunden');
+    stickBody = `<dl class="dl">${st.connected ? row('WLAN', esc(st.ssid)) + row('IP', esc(st.ip || '-')) + row('Signal', `${esc(st.signal ?? '-')} %`) : ''}${row('Adapter', esc(st.adapter))}</dl>
+      ${st.error ? `<div class="msg msg-warn">${esc(st.error)}</div>` : ''}`;
   }
-  const pending = status.apply_pending ? '<div class="msg">Wird gerade angewendet…</div>' : '';
+  const pending = status.apply_pending ? '<div class="msg msg-info">Wird gerade angewendet…</div>' : '';
+  const servicePill = status.service_active === false ? pill('err', 'läuft nicht') : pill('ok', 'läuft');
   const service = status.service_active === false
     ? '<div class="msg msg-warn">Netzwerkdienst wage-pi-network läuft nicht.</div>' : '';
   const events = (n.events || []).slice().reverse().map((e) => `<div class="long-text">${esc(e)}</div>`).join('') || '<div>-</div>';
   root.innerHTML = `
     <div class="card network-status-card">
-      <h3>Waage-WLAN (AP)</h3>
-      <div><strong>Status:</strong> ${apState}</div>
+      <div class="tile-head"><h3><svg class="i"><use href="#i-scale"/></svg>Waage-WLAN</h3>${apPill}</div>
+      ${ap.error ? `<div class="msg msg-err">${esc(ap.error)}</div>` : ''}
       ${ap.pending ? `<div class="msg msg-warn">${esc(ap.pending)}</div>` : ''}
-      <div><strong>Name:</strong> ${esc(ap.ssid || cfg.ap_ssid)} · <strong>Kanal:</strong> ${esc(ap.channel ?? '-')}${ap.channel_mode === 'auto' ? ' (automatisch)' : ''}</div>
-      <div><strong>Waage:</strong> ${scale} · <strong>Geräte:</strong> ${esc(ap.clients ?? 0)}</div>
-      <div><strong>DHCP:</strong> ${esc(ap.dhcp || cfg.dhcp_range)} · <strong>Pi:</strong> ${esc(cfg.ap_ip)}</div>
-      <div><strong>Adapter:</strong> ${esc(ap.adapter || '-')} ${ap.bind ? `(Bindung: ${esc(ap.bind)})` : ''}</div>
+      <dl class="dl">
+        ${row('Name', esc(ap.ssid || cfg.ap_ssid))}
+        ${row('Kanal', `${esc(ap.channel ?? '-')}${ap.channel_mode === 'auto' ? ' (automatisch)' : ''}`)}
+        ${row('Waage', scale)}
+        ${row('Geräte', esc(ap.clients ?? 0))}
+        ${row('DHCP', esc(ap.dhcp || cfg.dhcp_range))}
+        ${row('Pi', esc(cfg.ap_ip))}
+        ${row('Adapter', `${esc(ap.adapter || '-')}${ap.bind ? ` (Bindung: ${esc(ap.bind)})` : ''}`)}
+      </dl>
     </div>
     <div class="card network-status-card">
-      <h3>WLAN über USB-Stick</h3>
-      ${stickHtml}
+      <div class="tile-head"><h3><svg class="i"><use href="#i-wifi"/></svg>USB-Stick</h3>${stickPill}</div>
+      ${stickBody}
     </div>
     <div class="card network-status-card">
-      <h3>Netzwerkdienst</h3>
+      <div class="tile-head"><h3><svg class="i"><use href="#i-status"/></svg>Netzwerkdienst</h3>${servicePill}</div>
       ${service}${pending}
-      <div><strong>Modus:</strong> ${esc(cfg.network_mode_label || cfg.network_mode)}</div>
-      <div><strong>Letzte Anwendung:</strong> ${esc(fmtTs(status.last_network_apply_at) || '-')}</div>
-      <div><strong>Ergebnis:</strong> <span class="long-text">${esc(status.last_network_apply_status || '-')}</span></div>
-      <div><strong>Pi-IP:</strong> ${esc(cfg.current_pi_ip)} · <strong>NetworkManager:</strong> ${esc(n.nm_version || '-')}</div>
+      <dl class="dl">
+        ${row('Modus', esc(cfg.network_mode_label || cfg.network_mode))}
+        ${row('Angewendet', esc(fmtTs(status.last_network_apply_at) || '-'))}
+        ${row('Ergebnis', `<span class="long-text">${esc(status.last_network_apply_status || '-')}</span>`)}
+        ${row('Pi-IP', esc(cfg.current_pi_ip))}
+        ${row('NetworkManager', esc(n.nm_version || '-'))}
+      </dl>
       <details class="nm-connection-details"><summary>Ereignisse</summary>${events}</details>
     </div>`;
 }
@@ -449,20 +461,21 @@ function renderUpdateStatus(data) {
       <div><strong>protected_runtime_files:</strong><ul>${protectedRuntime.map(f=>`<li>${esc(f)}</li>`).join('') || '<li>-</li>'}</ul></div>
     </details>`;
 
+  const tone = stateTone(data.ui_state);
   root.innerHTML = `
-    <div class="card status-${stateTone(data.ui_state)} update-main-card">
-      <h3>Update-Status</h3>
-      <div class="kpi">${esc(data.ui_message || '-')}</div>
-      <div>Netzwerkmodus: <strong>${esc(data.network_mode || '-')}</strong></div>
-      <div>Update erlaubt: <strong>${data.allowed ? 'ja' : 'nein'}</strong></div>
-      <div>Letzte Prüfung: ${esc(data.last_update_at || '-')}</div>
-      <div>Letztes Update: ${esc(data.last_update_status || '-')}</div>
+    <div class="update-main-card">
+      <div class="update-state"><span class="pill ${tone === 'info' ? '' : tone}"><span class="dot"></span>${esc(data.ui_message || '-')}</span></div>
       ${(data.ui_state === 'checking' || data.ui_state === 'updating') ? `<div class="update-progress-head">${spinnerLabel(esc(data.progress_step || 'Bitte warten...'))}</div>
       <div class="progress"><div class="progress-bar" style="width:${Math.max(0,Math.min(100,progress))}%"></div></div>` : ''}
+      <dl class="dl">
+        <dt>Netzwerkmodus</dt><dd>${esc(data.network_mode || '-')}</dd>
+        <dt>Update erlaubt</dt><dd>${data.allowed ? 'ja' : 'nein'}</dd>
+        <dt>Letzte Prüfung</dt><dd>${esc(data.last_update_at ? fmtTs(data.last_update_at) : '-')}</dd>
+        <dt>Letztes Update</dt><dd>${esc(data.last_update_status || '-')}</dd>
+      </dl>
       ${(changed.length > 0) ? `<h4>Neue/geänderte Dateien</h4><ul>${changed.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>` : ''}
       ${(obsolete.length > 0) ? `<h4>Dateien, die entfernt werden</h4><ul>${obsolete.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>` : ''}
-      <small>Lokale Betriebsdaten bleiben geschützt.</small><br>
-      <small>Lokale Pi-Code-Abweichungen werden durch den Repo-Stand ersetzt.</small>
+      <p class="hint">Lokale Betriebsdaten bleiben geschützt. Lokale Pi-Code-Abweichungen werden durch den Repo-Stand ersetzt.</p>
       ${details}
     </div>`;
 
@@ -496,7 +509,7 @@ async function loadUpdateStatus(silent = false) {
       setUpdatePolling(true);
       return;
     }
-    if (!silent) flash(`Update-Status konnte nicht geladen werden: ${e.message}`);
+    if (!silent) setUpdateHint(esc(`Update-Status konnte nicht geladen werden: ${e.message}`), 'err');
   }
 }
 

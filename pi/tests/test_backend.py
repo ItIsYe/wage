@@ -350,6 +350,20 @@ def test_pages_render(client, path, script):
     assert "fonts.googleapis" not in r.text and "app.js" not in r.text
 
 
+def test_shell_navigation_and_tabs(client):
+    """App-Rahmen: alle Seiten in der Seitenleiste, Handy-Leiste mit "Mehr"; Status und Einstellungen mit Reitern."""
+    html = client.get("/").text
+    for href in ("/", "/runs", "/stats", "/persons", "/games", "/status", "/config", "/esp-proxy/", "/ota"):
+        assert f'href="{href}"' in html
+    assert 'class="tabbar"' in html and 'onclick="toggleMenu()"' in html and 'id="side-scale"' in html
+    status = client.get("/status").text
+    for tab in ("health", "control", "logs", "backup", "network"):
+        assert f'data-tab="{tab}"' in status and f'data-panel="{tab}"' in status
+    config = client.get("/config").text
+    for tab in ("network", "leds", "screen", "sound", "update"):
+        assert f'data-tab="{tab}"' in config and f'data-panel="{tab}"' in config
+
+
 def test_esp_proxy_injects_keyboard(client, monkeypatch):
     import httpx
     from backend import api_esp_proxy

@@ -1,19 +1,27 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Konfiguration</h1>
+<div class="page-head">
+  <div>
+    <h1>Einstellungen</h1>
+    <p class="page-sub">Netzwerk, LED-Rahmen, Bildschirm, Ton und Updates des Pi</p>
+  </div>
+</div>
 <div id="msg" class="msg"></div>
 
-<div class="section-group">
-  <h2>1) Netzwerk-Status</h2>
-  <div class="warn">⚠️ Änderungen am Waage-WLAN trennen die Waage kurz. Änderungen am WLAN des USB-Sticks lassen das Waage-WLAN in Ruhe.</div>
-  <div id="network-status-grid" class="grid"></div>
+<div class="tabs" role="tablist" aria-label="Bereiche">
+  <button data-tab="network">Netzwerk</button>
+  <button data-tab="leds">LEDs</button>
+  <button data-tab="screen">Bildschirm &amp; Energie</button>
+  <button data-tab="sound">Ton</button>
+  <button data-tab="update">Update</button>
 </div>
 
-<div class="section-group">
-  <h2>2) Netzwerk-Konfiguration</h2>
+<section data-panel="network">
+  <div class="warn">⚠️ Änderungen am Waage-WLAN trennen die Waage kurz. Änderungen am WLAN des USB-Sticks lassen das Waage-WLAN in Ruhe.</div>
+  <div id="network-status-grid" class="net-status"></div>
 
   <div class="card">
-    <h3>Modus</h3>
+    <div class="card-title"><h2>Modus</h2></div>
     <div class="mode-group">
       <label class="mode-label"><input type="radio" name="network-mode" value="ap" checked> Nur Waage-WLAN</label>
       <label class="mode-label" id="mode-ap-client-label"><input type="radio" name="network-mode" value="ap_client"> Waage-WLAN + WLAN über USB-Stick</label>
@@ -22,9 +30,9 @@
   </div>
 
   <div class="card">
-    <h3>Waage-WLAN (AP)</h3>
+    <div class="card-title"><h2><svg class="i"><use href="#i-scale"/></svg>Waage-WLAN (AP)</h2></div>
     <div id="ap-password-hint" class="msg msg-warn" style="display:none"></div>
-    <div class="grid two">
+    <div class="grid two-fixed">
       <div class="form-group">
         <label>Name (SSID)</label>
         <input id="ap-ssid" placeholder="wage-net">
@@ -55,8 +63,18 @@
     <p class="hint">Ändern sich Name oder Passwort, überträgt der Pi sie an die Waage (sie muss eingeschaltet sein und die aktuelle Firmware haben). Meldet sie sich nicht innerhalb von 3 Minuten über das neue Waage-WLAN, stellen Pi und Waage von selbst auf die alten Zugangsdaten zurück. Eine geänderte IP lässt sich nicht übertragen.</p>
   </div>
 
+  <div class="card apply-card net-apply">
+    <div class="toolbar">
+      <button id="btn-network-save" class="btn-secondary" onclick="saveNetworkConfig()">Speichern</button>
+      <button id="btn-network-apply" onclick="applyNetworkConfig()">Jetzt anwenden</button>
+      <button onclick="refreshConfigPage()" class="btn-ghost"><svg class="i"><use href="#i-refresh"/></svg>Status neu laden</button>
+    </div>
+    <div id="network-action-msg" class="msg"></div>
+    <p class="hint">Gilt für Modus und Waage-WLAN: „Speichern“ merkt die Einstellungen nur vor, erst „Jetzt anwenden“ übernimmt sie. Passwörter werden nur auf Knopfdruck angezeigt.</p>
+  </div>
+
   <div class="card">
-    <h3>WLAN für den USB-Stick</h3>
+    <div class="card-title"><h2><svg class="i"><use href="#i-wifi"/></svg>WLAN für den USB-Stick</h2></div>
     <p class="hint">Der Stick ist immer nur mit dem hier ausgewählten WLAN verbunden. Das Waage-WLAN bleibt davon unberührt.</p>
     <div class="form-group">
       <label>Verbinden mit</label>
@@ -71,7 +89,7 @@
   </div>
 
   <div class="card" id="wifi-form-card">
-    <h3 id="wifi-form-title">Neues WLAN speichern</h3>
+    <div class="card-title"><h2 id="wifi-form-title">Neues WLAN speichern</h2></div>
     <input type="hidden" id="wifi-edit-id">
     <div class="grid two">
       <div class="form-group">
@@ -106,34 +124,53 @@
     <p class="hint">„Verbindung testen“ probiert die Zugangsdaten auf dem Stick aus, ohne sie zu speichern (bis ca. 45 s; der Stick ist so lange getrennt).</p>
   </div>
 
-  <div class="card">
-    <div class="toolbar">
-      <button id="btn-network-save" onclick="saveNetworkConfig()">Speichern</button>
-      <button id="btn-network-apply" onclick="applyNetworkConfig()">Jetzt anwenden</button>
-      <button onclick="refreshConfigPage()" class="btn-secondary">Status neu laden</button>
-    </div>
-    <div id="network-action-msg" class="msg"></div>
-    <p class="hint">Gilt für Modus und Waage-WLAN: „Speichern“ merkt die Einstellungen nur vor, erst „Jetzt anwenden“ übernimmt sie. Passwörter werden nur auf Knopfdruck angezeigt.</p>
-  </div>
-</div>
+</section>
 
-<div class="section-group">
-  <h2>3) LED-Konfiguration</h2>
-  <div class="card card-row">
+<section data-panel="leds">
+  <div class="card link-card">
+    <span class="action-icon"><svg class="i"><use href="#i-bulb"/></svg></span>
     <div class="card-row-info">
       <b>LED-Rahmen: Pixel je Ring, Muster und Helligkeiten</b>
       <small>3D-Ansicht, Testlicht, Muster je Zustand, Strombegrenzung</small>
     </div>
-    <a href="/config/leds"><button class="btn-secondary">LED-Konfiguration →</button></a>
+    <a class="btn" href="/config/leds">LED-Konfiguration öffnen →</a>
   </div>
-</div>
+</section>
 
-<div class="section-group">
-  <h2>4) Pi Hardware</h2>
+<section data-panel="screen">
   <div class="card">
+    <div class="card-title"><h2><svg class="i"><use href="#i-moon"/></svg>Energiesparen</h2></div>
     <div class="grid two">
       <div class="form-group">
-        <label>OLED-Rotation</label>
+        <label for="power-save-after-minutes">Energiesparmodus nach</label>
+        <div class="input-unit"><input type="number" id="power-save-after-minutes" min="0" max="1440" value="1"><span>Min.</span></div>
+        <small class="hint">ohne Bedienung; 0 = nie. Im Debug-Modus nie.</small>
+      </div>
+      <div class="form-group">
+        <label for="auto-shutdown-after-minutes">Automatisch ausschalten nach</label>
+        <div class="input-unit"><input type="number" id="auto-shutdown-after-minutes" min="0" max="1440" value="10"><span>Min.</span></div>
+        <small class="hint">ohne Bedienung; 0 = nie. Im Debug-Modus nie.</small>
+      </div>
+      <div class="form-group">
+        <label for="screen-off-mode">HDMI-Bildschirm im Energiesparmodus</label>
+        <select id="screen-off-mode">
+          <option value="black">Schwarzbild (Touch weckt)</option>
+          <option value="off">Monitor aus (Touch weckt evtl. nicht)</option>
+        </select>
+        <label class="check" style="margin-top:10px" title="Monitor-Helligkeit per DDC/CI auf 0, falls der Monitor das kann"><input type="checkbox" id="screen-ddc-dim" checked> zusätzlich dimmen (DDC/CI)</label>
+      </div>
+    </div>
+    <p class="hint" id="screen-input-info"></p>
+    <details class="plain-details">
+      <summary onclick="showInputDiagnostics()">Eingabegeräte prüfen</summary>
+      <pre id="input-diag" class="mono" style="white-space:pre-wrap;max-height:22em;overflow:auto;font-size:12px"></pre>
+    </details>
+  </div>
+  <div class="card">
+    <div class="card-title"><h2><svg class="i"><use href="#i-chip"/></svg>OLED-Anzeige</h2></div>
+    <div class="grid two">
+      <div class="form-group">
+        <label for="pi-oled-rotation">Drehung</label>
         <select id="pi-oled-rotation">
           <option value="0">0° (normal)</option>
           <option value="1">90°</option>
@@ -142,52 +179,33 @@
         </select>
       </div>
       <div class="form-group">
-        <label>OLED-Typ</label>
+        <label for="pi-oled-driver">Typ</label>
         <select id="pi-oled-driver">
           <option value="ssd1306">SSD1306</option>
           <option value="sh1106">SH1106 (Bild verschoben? dann diesen wählen)</option>
         </select>
       </div>
-      <div class="form-group">
-        <label>Energiesparmodus nach Inaktivität (Minuten, 0 = deaktiviert; im Debug-Modus nie)</label>
-        <input type="number" id="power-save-after-minutes" min="0" max="1440" value="1">
-      </div>
-      <div class="form-group">
-        <label>Auto-Shutdown nach Inaktivität (Minuten, 0 = aus; im Debug-Modus nie)</label>
-        <input type="number" id="auto-shutdown-after-minutes" min="0" max="1440" value="10">
-      </div>
-      <div class="form-group">
-        <label>HDMI-Bildschirm im Energiesparmodus</label>
-        <select id="screen-off-mode">
-          <option value="black">Schwarzbild (Touch weckt)</option>
-          <option value="off">Monitor aus (Touch weckt evtl. nicht)</option>
-        </select>
-        <label class="mode-label" title="Monitor-Helligkeit per DDC/CI auf 0, falls der Monitor das kann"><input type="checkbox" id="screen-ddc-dim" checked> zusätzlich dimmen (DDC/CI)</label>
-      </div>
     </div>
-    <p class="hint" id="screen-input-info"></p>
-    <details>
-      <summary onclick="showInputDiagnostics()">Eingabegeräte prüfen</summary>
-      <pre id="input-diag" class="mono" style="white-space:pre-wrap;max-height:22em;overflow:auto;font-size:12px"></pre>
-    </details>
-    <p class="hint">Pixel, Muster und Helligkeiten des LED-Rahmens stehen unter <a href="/config/leds">3) LED-Konfiguration</a>.</p>
+  </div>
+  <div class="card apply-card">
     <div class="toolbar">
       <button onclick="saveHardwareConfig()">Speichern</button>
     </div>
     <div id="hardware-msg" class="msg"></div>
   </div>
+</section>
+
+<section data-panel="sound">
   <div class="card">
-    <h3>Ton (Lautsprecher des Pi-Bildschirms)</h3>
-    <div class="grid">
-      <div class="form-group">
-        <label class="mode-label"><input type="checkbox" id="sound-enabled" checked> Ton an</label>
-      </div>
-      <div class="form-group">
-        <label>Lautstärke <b id="sound-volume-val">60 %</b></label>
-        <input type="range" id="sound-volume" min="0" max="100" step="5" value="60">
-      </div>
-      <div class="form-group">
-        <label>Töne für</label>
+    <div class="card-title"><h2><svg class="i"><use href="#i-sound"/></svg>Ton (Lautsprecher des Pi-Bildschirms)</h2></div>
+    <label class="check big-check"><input type="checkbox" id="sound-enabled" checked> Ton an</label>
+    <div class="form-group" style="margin-top:16px">
+      <label for="sound-volume">Lautstärke <b id="sound-volume-val">60 %</b></label>
+      <input type="range" id="sound-volume" min="0" max="100" step="5" value="60">
+    </div>
+    <div class="form-group">
+      <label>Töne für</label>
+      <div class="check-row">
         <label class="mode-label"><input type="checkbox" id="sound-games" checked> Spiele</label>
         <label class="mode-label"><input type="checkbox" id="sound-scale" checked> Waage (neuer Lauf)</label>
         <label class="mode-label"><input type="checkbox" id="sound-system" checked> System-Hinweise</label>
@@ -200,19 +218,19 @@
     </div>
     <div id="sound-msg" class="msg"></div>
   </div>
-</div>
+</section>
 
-<div class="section-group">
-  <h2>5) System-Update</h2>
+<section data-panel="update">
   <div class="card">
+    <div class="card-title"><h2><svg class="i"><use href="#i-download"/></svg>System-Update des Pi</h2></div>
     <div id="update-hint" class="msg"></div>
-    <div id="update-status-grid" class="grid"></div>
+    <div id="update-status-grid"></div>
     <div class="toolbar">
       <button id="btn-update-check" onclick="checkPiUpdates()">Nach Updates prüfen</button>
       <button id="btn-update-apply" onclick="applyPiUpdate()" style="display:none">Jetzt updaten</button>
-      <button id="btn-update-refresh" onclick="loadUpdateStatus()" class="btn-secondary">Status neu laden</button>
+      <button id="btn-update-refresh" onclick="loadUpdateStatus()" class="btn-ghost"><svg class="i"><use href="#i-refresh"/></svg>Status neu laden</button>
     </div>
   </div>
-</div>
+</section>
 {% endblock %}
-{% block scripts %}<script src="/static/page-config.js?v=1"></script>{% endblock %}
+{% block scripts %}<script src="/static/page-config.js?v=2"></script>{% endblock %}
