@@ -557,3 +557,36 @@ def test_games_watch_state_key(client, monkeypatch):
         cur.execute("INSERT INTO app_state VALUES('network_status', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                     (json.dumps({"games": {"active": True, "clients": 2}}),))
     assert service.watch_state()[1] != key                 # WLAN-Zustand geaendert: Beitrittsdaten neu
+
+
+# --- Spiele-WLAN: nur die Spiele -----------------------------------------------------------------
+def test_from_games_wifi():
+    from common import mode as mode_mod
+    assert mode_mod.from_games_wifi("192.168.60.23") and mode_mod.from_games_wifi("192.168.60.1")
+    assert not mode_mod.from_games_wifi("192.168.50.10") and not mode_mod.from_games_wifi("127.0.0.1")
+    assert not mode_mod.from_games_wifi("testclient") and not mode_mod.from_games_wifi(None)
+
+
+def test_games_wifi_blocked_from_web_ui(client):
+    import asyncio
+    import httpx
+    from backend.main import app
+
+    async def get(ip, path):
+        transport = httpx.ASGITransport(app=app, client=(ip, 40000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://192.168.60.1:8000") as c:
+            return await c.get(path)
+
+    async def run():
+        page = await get("192.168.60.23", "/")
+        api = await get("192.168.60.23", "/api/v1/system/health")
+        proxy = await get("192.168.60.23", "/esp-proxy/")
+        home = await get("192.168.178.20", "/api/v1/health")      # Haus-WLAN: erlaubt
+        scale = await get("192.168.50.10", "/api/v1/health")      # Waage-WLAN: erlaubt
+        return page, api, proxy, home, scale
+
+    page, api, proxy, home, scale = asyncio.run(run())
+    assert page.status_code == 403 and "Zum Spiel" in page.text and ":8001/" in page.text
+    assert api.status_code == 403 and api.json()["detail"].startswith("Im Spiele-WLAN")
+    assert proxy.status_code == 403
+    assert home.status_code == 200 and scale.status_code == 200

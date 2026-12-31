@@ -9,6 +9,7 @@ und vom Screen-Save-Dienst.
 """
 from __future__ import annotations
 
+import ipaddress
 import secrets
 import sqlite3
 from datetime import datetime, UTC
@@ -28,6 +29,7 @@ BANDS = {"5": "5 GHz", "2.4": "2,4 GHz"}
 BAND_DEFAULT = "5"
 GAMES_SSID_DEFAULT = "Wage-Spiele"
 GAMES_IP = "192.168.60.1"
+GAMES_NETWORK = ipaddress.ip_network(f"{GAMES_IP}/24", strict=False)   # wie das Profil in network/profiles.py
 GAMES_PORT = 8001
 KEYS = (K_MODE, K_MODE_BOOT, K_MODE_SINCE, K_GAMES_SSID, K_GAMES_PASSWORD, K_GAMES_BAND)
 
@@ -48,6 +50,14 @@ def current_boot_id() -> str:
         except OSError:
             return ""
     return _boot_id
+
+
+def from_games_wifi(ip: str | None) -> bool:
+    """Kommt die Anfrage aus dem Spiele-WLAN (Handys der Gaeste)?"""
+    try:
+        return ipaddress.ip_address(ip or "") in GAMES_NETWORK
+    except ValueError:
+        return False
 
 
 def effective_mode(values: dict) -> str:
