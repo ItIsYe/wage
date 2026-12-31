@@ -14,14 +14,14 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .api_persons import router as persons_router
-from .api_runs import router as runs_router
+from .api_persons import list_persons, router as persons_router
+from .api_runs import list_runs, router as runs_router
 from .api_status import router as status_router
 from .api_network_config import router as network_config_router
 from .api_update import router as update_router
 from .api_esp_firmware import router as esp_firmware_router
 from .api_hardware_config import router as hardware_config_router, screen_router
-from .api_stats import router as stats_router
+from .api_stats import get_stats, router as stats_router
 from .api_led_config import router as led_config_router
 from .api_sound import router as sound_router
 from .api_health import router as health_router
@@ -109,9 +109,19 @@ async def page_led_config(request: Request):
     return templates.TemplateResponse(request, "led_config.html")
 
 
+# Seiten mit Daten: die ersten Daten stehen gleich in der Seite (page_data), die Seite zeigt sie sofort an, ohne erst
+# nach dem Laden der Skripte eine zweite Anfrage zu stellen - am Pi-Bildschirm spuerbar schneller. Fehlt etwas
+# (Fehler beim Lesen), laedt die Seite wie bisher selbst nach.
+def _page_data(build) -> dict | None:
+    try:
+        return build()
+    except Exception:
+        return None
+
+
 @app.get("/stats", response_class=HTMLResponse)
-async def page_stats(request: Request):
-    return templates.TemplateResponse(request, "stats.html")
+def page_stats(request: Request):
+    return templates.TemplateResponse(request, "stats.html", {"page_data": _page_data(lambda: {"stats": get_stats("all")})})
 app.include_router(esp_proxy_router)
 
 
@@ -137,12 +147,13 @@ async def page_run_detail(request: Request, run_id: int):
 
 @app.get("/runs", response_class=HTMLResponse)
 def runs_page(request: Request):
-    return templates.TemplateResponse(request, "runs.html")
+    return templates.TemplateResponse(request, "runs.html", {"page_data": _page_data(
+        lambda: {"runs": list_runs(limit=100, sort="id_desc"), "persons": list_persons()})})
 
 
 @app.get("/persons", response_class=HTMLResponse)
 def persons_page(request: Request):
-    return templates.TemplateResponse(request, "persons.html")
+    return templates.TemplateResponse(request, "persons.html", {"page_data": _page_data(lambda: {"persons": list_persons()})})
 
 
 @app.get("/status", response_class=HTMLResponse)

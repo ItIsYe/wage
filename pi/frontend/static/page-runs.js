@@ -7,28 +7,19 @@ const statusPill = (s) => `<span class="pill ${runTone(s)}"><span class="dot"></
 
 // === Laeufe ===
 let runsSearchTimer = null;
+// Vom Server mitgeschickte erste Daten (Seite zeigt sie sofort, ohne auf eine zweite Anfrage zu warten)
+let initialRuns = takePageData('runs');
+let initialPersons = takePageData('persons');
+let runsRenderToken = 0;
 
-async function loadRuns() {
-  const table = byId("runs-body");
-  if (!table) return;
-  try {
-    const params = {
-      limit: byId("limit")?.value || "100",
-      search: byId("search")?.value || "",
-      status: byId("status-filter")?.value || "",
-      sort: byId("sort")?.value || "id_desc",
-    };
-    const personFilterVal = byId("person-filter")?.value || "";
-    if (personFilterVal) params.person_id = personFilterVal;
-    const q = new URLSearchParams(params);
-    const [runs, persons] = await Promise.all([api(`/api/v1/runs?${q.toString()}`), api("/api/v1/persons")]);
-    const personOptions = persons.persons.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
-    table.innerHTML = runs.runs.map((r) => `
+function runRowHtml(r, personOptions) {
+  const opts = personOptions.replace(`value="${r.person_id}"`, `value="${r.person_id}" selected`);
+  return `
       <tr id="run-row-${r.id}" data-id="${r.id}">
         <td class="c-id"><a href="/runs/${r.id}"><b>#${r.id}</b></a><small>Nr. ${esc(r.run_number ?? '—')}</small></td>
         <td class="c-time r"><b>${fmtSeconds(r.time_ms)}</b> s</td>
         <td class="c-weight r">${fmtGrams(r.start_weight_g)} g</td>
-        <td class="c-person"><select id="run-person-${r.id}" aria-label="Person"><option value="">— keine —</option>${personOptions}</select></td>
+        <td class="c-person"><select id="run-person-${r.id}" aria-label="Person"><option value="">— keine —</option>${r.person_id ? opts : personOptions}</select></td>
         <td class="c-date" title="${esc(fmtTs(r.measured_at || r.received_at))}">${esc(fmtShort(r.measured_at || r.received_at))}</td>
         <td class="c-status">${statusPill(r.status)}</td>
         <td class="c-note"><input id="run-note-${r.id}" value="${esc(r.note || "")}" maxlength="200" placeholder="Notiz" aria-label="Notiz"></td>
@@ -37,20 +28,60 @@ async function loadRuns() {
           <a class="icon-btn" href="/runs/${r.id}" title="Details" aria-label="Details zu Lauf ${r.id}"><svg class="i"><use href="#i-arrow"/></svg></a>
           <button class="icon-btn danger" title="Löschen" aria-label="Lauf ${r.id} löschen" onclick="deleteRun(${r.id})">✕</button>
         </td>
-      </tr>`).join("") || `<tr><td colspan="8" class="empty">Keine Läufe gefunden.</td></tr>`;
-    runs.runs.forEach((r) => {
-      const sel = byId(`run-person-${r.id}`);
-      if (sel) sel.value = r.person_id ? String(r.person_id) : "";
-      const row = byId(`run-row-${r.id}`);
-      const markDirty = () => { row.classList.add('dirty'); row.querySelector('.btn-save').hidden = false; };
-      sel?.addEventListener('change', markDirty);
-      const note = byId(`run-note-${r.id}`);
-      note?.addEventListener('input', markDirty);
-      note?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') saveRun(r.id); });
-    });
+      </tr>`;
+}
+
+async function loadRuns() {
+  const table = byId("runs-body");
+  if (!table) return;
+  try {
+    let runs, persons;
+    if (initialRuns && initialPersons) {
+      runs = initialRuns; persons = initialPersons;
+      initialRuns = null;
+    } else {
+      const params = {
+        limit: byId("limit")?.value || "100",
+        search: byId("search")?.value || "",
+        status: byId("status-filter")?.value || "",
+        sort: byId("sort")?.value || "id_desc",
+      };
+      const personFilterVal = byId("person-filter")?.value || "";
+      if (personFilterVal) params.person_id = personFilterVal;
+      [runs, persons] = await Promise.all([api(`/api/v1/runs?${new URLSearchParams(params)}`), api("/api/v1/persons")]);
+    }
+    const personOptions = persons.persons.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+    // Die ersten Zeilen sofort, den Rest im naechsten Schritt: die Seite ist schneller bedienbar (Pi-Bildschirm)
+    const token = ++runsRenderToken;
+    const first = runs.runs.slice(0, 25), rest = runs.runs.slice(25);
+    table.innerHTML = first.map((r) => runRowHtml(r, personOptions)).join("") || `<tr><td colspan="8" class="empty">Keine Läufe gefunden.</td></tr>`;
+    if (rest.length) {
+      setTimeout(() => {
+        if (token !== runsRenderToken) return;
+        table.insertAdjacentHTML('beforeend', rest.map((r) => runRowHtml(r, personOptions)).join(""));
+      }, 30);
+    }
     const sub = byId('runs-sub');
     if (sub) sub.textContent = runs.count === runs.runs.length ? `${runs.count} Läufe` : `${runs.runs.length} von ${runs.count} Läufen`;
   } catch (e) { flash(`Läufe konnten nicht geladen werden: ${e.message || e}`); }
+}
+
+// Eine Zeile bearbeitet: "Speichern" einblenden (ein Listener fuer die ganze Tabelle statt zwei je Zeile)
+function initRunRowEditing() {
+  const table = byId("runs-body");
+  if (!table) return;
+  const markDirty = (ev) => {
+    const row = ev.target.closest('tr[data-id]');
+    if (!row || !ev.target.matches('select, input')) return;
+    row.classList.add('dirty');
+    row.querySelector('.btn-save').hidden = false;
+  };
+  table.addEventListener('input', markDirty);
+  table.addEventListener('change', markDirty);
+  table.addEventListener('keydown', (ev) => {
+    const row = ev.target.closest('tr[data-id]');
+    if (row && ev.key === 'Enter' && ev.target.matches('input')) saveRun(Number(row.dataset.id));
+  });
 }
 
 async function saveRun(id) {
@@ -88,7 +119,9 @@ async function loadPersons() {
   const filter = byId("person-filter");
   if (!root && !filter) return;
   try {
-    const d = await api("/api/v1/persons");
+    const given = initialPersons;
+    initialPersons = null;
+    const d = given || await api("/api/v1/persons");
     if (filter) {
       const keep = filter.value;
       filter.innerHTML = `<option value="">Alle Personen</option>` + d.persons.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
@@ -291,5 +324,7 @@ async function saveRunDetail() {
 
 loadRunDetail();
 initRunFilters();
-loadPersons();
+initRunRowEditing();
+// Reihenfolge: zuerst die Laeufe (nutzen die mitgeschickten Personen), dann die Personen-Liste/den Filter
 loadRuns();
+loadPersons();

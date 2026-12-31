@@ -19,6 +19,19 @@ async function api(url, opts = {}) {
 }
 
 const byId = (id) => document.getElementById(id);
+// Erste Daten einer Seite, vom Server gleich mitgeschickt (<script id="page-data" type="application/json">).
+// Einmal lesbar; danach (Filter, Neu laden) fragt die Seite wie gewohnt die API.
+let pageDataCache;
+function takePageData(key) {
+  if (pageDataCache === undefined) {
+    const el = byId('page-data');
+    try { pageDataCache = el ? JSON.parse(el.textContent) : null; } catch (_) { pageDataCache = null; }
+  }
+  if (!pageDataCache || !(key in pageDataCache)) return null;
+  const v = pageDataCache[key];
+  delete pageDataCache[key];
+  return v;
+}
 // Aktuelle Seite in der Navigation markieren
 (function markActiveNav() {
   const path = window.location.pathname;
@@ -152,7 +165,7 @@ function renderShellState(s) {
   const online = !!s.scale_online;
   const games = (s.kiosk || {}).mode === 'games';
   const side = byId('side-scale');
-  if (side) side.innerHTML = `<span class="dot ${online ? 'ok live' : 'err'}"></span><span>Waage <b>${online ? 'online' : 'offline'}</b></span>`;
+  if (side) side.innerHTML = `<span class="dot ${online ? 'ok' : 'err'}"></span><span>Waage <b>${online ? 'online' : 'offline'}</b></span>`;
   const top = byId('top-scale');
   if (top) {
     top.className = `topbar-state pill ${games ? 'games' : online ? 'ok' : 'err'}`;
