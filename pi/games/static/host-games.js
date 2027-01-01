@@ -277,14 +277,19 @@ function renderSlf(g) {
       const apart = e.separate ? '<span class="slf-note">getrennt</span>' : '';
       const hint = e.hint && e.valid ? `<span class="slf-note slf-hint">Tippfehler? → ${esc(e.hint)}</span>` : '';
       const split = e.can_split ? `<button class="slf-split" onclick="event.stopPropagation();send({action:'game',cmd:'split',player:'${esc(e.player)}'})">${e.separate ? 'doch gleich' : 'nicht gleich'}</button>` : '';
+      // Abstimmung am Handy: "raus"-Stimmen von noetig, automatisch raus oder von der Spielleitung entschieden
+      let vote = '';
+      if (e.answer && e.auto_out) vote = '<span class="slf-vote-note">falscher Buchstabe</span>';
+      else if (e.by_host) vote = '<span class="slf-vote-note">Spielleitung</span>';
+      else if (e.answer && e.votes) vote = `<span class="slf-vote-note ${e.valid ? '' : 'out'}">${e.votes}/${e.needed} raus</span>`;
       return `<div class="slf-entry ${e.valid ? '' : 'bad'} ${e.answer ? '' : 'empty'}" ${click}>
-        <small>${esc(e.name)}</small><b>${esc(e.answer || '—')}</b>${same}${apart}${hint}${split}${e.double ? '<i>doppelt</i>' : ''}</div>`;
+        <small>${esc(e.name)}</small><b>${esc(e.answer || '—')}</b>${vote}${same}${apart}${hint}${split}${e.double ? '<i>doppelt</i>' : ''}</div>`;
     }).join('');
     const last = g.review_index + 1 >= g.categories.length;
     $('game-view').innerHTML = `${top}<div></div>
       <div class="slf-review">
         <div class="slf-rhead"><span class="slf-mini">${esc(g.letter)}</span><b>${esc(g.category)}</b>
-          <span class="muted">${g.review_index + 1}/${g.categories.length} · antippen = gültig/ungültig</span></div>
+          <span class="muted">${g.review_index + 1}/${g.categories.length} · Abstimmung am Handy: ${g.voters_done || 0}/${g.voters || 0} fertig · antippen = Spielleitung entscheidet</span></div>
         <div class="slf-entries">${tiles || '<div class="muted">Keine Antworten</div>'}</div>
       </div>
       <div class="host-bottom">${endButton('Spiel')}<div class="spacer"></div>

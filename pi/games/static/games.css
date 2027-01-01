@@ -309,6 +309,13 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .slf-entry:not(.empty) { cursor: pointer; }
 .slf-note { font-size: .78rem; color: #ddd6fe; line-height: 1.3; }
 .slf-note.slf-hint { color: #fde68a; }
+.slf-vote-note { font-size: .78rem; color: var(--muted); }
+.slf-vote-note.out { color: #fca5a5; font-weight: 700; }
+.play .slf-vote li { gap: 8px; }
+.play .slf-vote .vname { width: 30%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 600; }
+.play .slf-vote .vans { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.play .vote-btn { padding: 8px 12px; font-size: .9rem; background: var(--card2); border: 1px solid var(--border); color: var(--text); flex: none; }
+.play .vote-btn.on { background: #7f1d1d; border-color: #ef4444; color: #fee2e2; }
 .slf-split { align-self: flex-start; margin-top: 4px; padding: 3px 10px; font-size: .78rem; background: var(--card2); border: 1px solid var(--border); color: var(--text); }
 .slf-standing { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; }
 .slf-standing h2 { margin: 0; font-size: 1rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
