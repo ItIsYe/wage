@@ -327,6 +327,13 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   3/5/8 Runden, 60/90/120 s). Wer alles ausgefüllt hat, ruft „Stopp“ → noch 10 s für alle. Danach prüft die
   Spielleitung am Bildschirm je Kategorie (antippen = gültig/ungültig; falscher Anfangsbuchstabe ist automatisch
   ungültig). Punkte: einzige gültige Antwort 20, einmalige 10, doppelte 5.
+  **Tippfehler:** Antworten, die sich nur durch einen Tippfehler unterscheiden (ab 5 Buchstaben ein Buchstabe anders,
+  zu viel, zu wenig oder vertauscht: Tulpe/Tullpe, Tübingen/Tübigen), zählen als doppelt; an der Variante steht
+  „≈ wie Tulpe“, und „nicht gleich“ trennt sie wieder (z.B. Hamburg/Homburg). Bei Land, Tier, Beruf, Essen und
+  Getränk schlägt ein Offline-Wörterbuch (pyspellchecker, Deutsch) sehr nahe Korrekturen vor („Tippfehler? →
+  Elefant“); das ändert keine Punkte, die Spielleitung entscheidet wie bisher. Bei Städten, Flüssen, Namen, Promis
+  und Marken kein Wörterbuch (es kennt zu wenige Eigennamen und schlägt dort Unsinn vor). Das Wörterbuch lädt beim
+  Start des Spiels im Hintergrund.
 - **Montagsmaler**: Einer wählt aus 3 Wörtern und malt am Handy, das Bild erscheint live auf dem Bildschirm, die
   anderen raten am Handy (Groß/Klein, Umlaute und ein Tippfehler werden verziehen; „knapp daneben“ sieht nur der
   Ratende). Buchstaben-Hinweise bei halber und Dreiviertel-Zeit. Punkte: Rater 100 + bis zu 300 fürs Tempo,
