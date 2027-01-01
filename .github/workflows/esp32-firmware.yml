@@ -5,11 +5,13 @@ on:
     branches: [beta]
     paths:
       - "wage-esp32/**"
+      - "!wage-esp32/**/*.md"       # reine Doku-Aenderungen bauen keine neue Firmware
       - ".github/workflows/esp32-firmware.yml"
   # Pull Requests: nur bauen (Kompilier- und Größenprüfung), kein Release.
   pull_request:
     paths:
       - "wage-esp32/**"
+      - "!wage-esp32/**/*.md"
       - ".github/workflows/esp32-firmware.yml"
   workflow_dispatch: {}
 

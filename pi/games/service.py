@@ -39,7 +39,6 @@ from .rooms import JoinError, Room
 
 STATIC = Path(__file__).resolve().parent / "static"
 PORT = int(os.getenv("WAGE_GAMES_PORT", str(mode_mod.GAMES_PORT)))
-UI_PORT = int(os.getenv("WAGE_PI_UI_PORT", "8000"))
 # Anmeldefenster im Spiele-WLAN (games/portal.py, network/captive.py); 0 = aus
 PORTAL_PORT = int(os.getenv("WAGE_GAMES_PORTAL_PORT", "80"))
 # Spielleitung nur vom Pi-Bildschirm aus; zum Ausprobieren am Laptop: WAGE_GAMES_HOST_ANY=1

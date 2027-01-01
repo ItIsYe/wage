@@ -25,10 +25,6 @@ def request_file() -> Path:
     return runtime_dir() / "wage-led-live.req"
 
 
-def frame_file() -> Path:
-    return ramfile.path(FRAME_NAME)
-
-
 def request_live() -> None:
     """Vom Backend: "jemand schaut zu" (Zeitstempel der Datei zaehlt)."""
     path = request_file()

@@ -25,7 +25,6 @@ from .schemas import NetworkApplyIn, NetworkConfigIn, WifiNetworkIn, WifiTestIn
 
 router = APIRouter(prefix="/api/v1/config/network", tags=["network-config"])
 
-AP_MODES = set(net.MODES)          # in allen Modi laeuft der AP fuer die Waage
 MODE_LABELS = net.MODE_LABELS
 SERVICE = "wage-pi-network"
 STATE_KEYS = ("network_status", "network_apply_request", "network_apply_done",
