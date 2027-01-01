@@ -852,6 +852,79 @@ def test_real_dictionary_hints():
         spelling.set_checker(None)
 
 
+def _slf_review(names, rows, letter="B"):
+    """SLF-Runde mit festen Antworten bis zur Pruefung der ersten Kategorie (Stadt)."""
+    import random
+    from games.slf import StadtLandFluss
+    r = Room("VOTE")
+    ps = [r.join("VOTE", n) for n in names]
+    for p in ps:
+        p.connected = True
+    g = StadtLandFluss(r, {"rounds": 3, "categories": "classic"}, now=0.0, rng=random.Random(1))
+    g.letter = letter
+    for p, row in zip(ps, rows):
+        if row is not None:
+            g.on_player(p.id, {"answers": row + [""] * (len(g.categories) - len(row))}, 1)
+    g.on_host({"cmd": "next"}, 2)
+    assert g.phase == "review" and g.review_index == 0
+    return g, ps
+
+
+def test_slf_vote_majority_of_others(fake_dictionary):
+    g, (a, b, c, d) = _slf_review(["Anna", "Ben", "Carla", "Dora"],
+                                  [["Berlin"], ["Bonn"], ["Bremen"], ["Mosel"]])
+    # 4 Spieler: 3 andere -> raus ab 2 Stimmen
+    assert g.on_player(b.id, {"vote": a.id, "out": True}, 3)
+    assert g._valid(a.id, 0) and {e["name"]: e for e in g.host_view(3)["entries"]}["Anna"]["votes"] == 1
+    assert not g.on_player(b.id, {"vote": a.id, "out": True}, 3)        # doppelt gestimmt: nichts Neues
+    assert g.on_player(c.id, {"vote": a.id, "out": True}, 3)
+    assert not g._valid(a.id, 0)
+    e = {x["name"]: x for x in g.host_view(3)["entries"]}
+    assert (e["Anna"]["votes"], e["Anna"]["needed"], e["Anna"]["valid"]) == (2, 2, False)
+    assert g.on_player(c.id, {"vote": a.id, "out": False}, 3) and g._valid(a.id, 0)   # Stimme zurueck
+    # nicht erlaubt: eigene Antwort, automatisch raus (falscher Buchstabe), leer
+    assert not g.on_player(a.id, {"vote": a.id, "out": True}, 3)
+    assert not g.on_player(a.id, {"vote": d.id, "out": True}, 3) and e["Dora"]["auto_out"]
+    # Handy-Ansicht: was man abstimmen kann und wie man gestimmt hat
+    pv = {x["name"]: x for x in g.player_view(b.id, 3)["entries"]}
+    assert pv["Anna"]["votable"] and pv["Anna"]["my_vote"] and not pv["Ben"]["votable"] and not pv["Dora"]["votable"]
+    # Punkte: Anna raus (2 Stimmen) -> Ben und Carla je 10, Anna 0
+    g.on_player(d.id, {"vote": a.id, "out": True}, 3)
+    pts = g._score_round()
+    assert pts[a.id] == 0 and pts[b.id] == 10 and pts[c.id] == 10 and pts[d.id] == 0
+
+
+def test_slf_vote_tie_stays_and_host_decides(fake_dictionary):
+    g, (a, b, c) = _slf_review(["Anna", "Ben", "Carla"], [["Berlin"], ["Bonn"], ["Bremen"]])
+    # 3 Spieler: 2 andere -> Gleichstand (1:1) bleibt, raus erst mit beiden
+    assert g.on_player(b.id, {"vote": a.id, "out": True}, 3) and g._valid(a.id, 0)
+    assert g.on_player(c.id, {"vote": a.id, "out": True}, 3) and not g._valid(a.id, 0)
+    # Spielleitung entscheidet um, gilt vor der Abstimmung; nochmal antippen dreht es wieder
+    assert g.on_host({"cmd": "toggle", "player": a.id}, 4) and g._valid(a.id, 0)
+    assert {e["name"]: e for e in g.host_view(4)["entries"]}["Anna"]["by_host"]
+    assert g.on_host({"cmd": "toggle", "player": a.id}, 4) and not g._valid(a.id, 0)
+    # Fertig-Meldung: Bildschirm zeigt, wie viele durch sind
+    assert g.on_player(a.id, {"vote_done": True}, 5) and g.on_player(b.id, {"vote_done": True}, 5)
+    hv = g.host_view(5)
+    assert (hv["voters_done"], hv["voters"]) == (2, 3) and g.player_view(a.id, 5)["vote_done"]
+    assert g.on_player(a.id, {"vote_done": False}, 5) and g.host_view(5)["voters_done"] == 1
+    # naechste Kategorie: Fertig-Meldungen gelten je Kategorie
+    g.on_host({"cmd": "next"}, 6)
+    assert g.review_index == 1 and g.host_view(6)["voters_done"] == 0
+
+
+def test_slf_vote_only_for_players_of_the_round(fake_dictionary):
+    g, (a, b, late) = _slf_review(["Anna", "Ben", "Spaet"], [["Berlin"], ["Bonn"], None])
+    assert not g.on_player(late.id, {"vote": a.id, "out": True}, 3)       # hat nicht mitgeschrieben
+    assert not g.player_view(late.id, 3)["can_vote"]
+    # 2 Spieler der Runde: 1 anderer -> eine Stimme reicht
+    assert g.on_player(b.id, {"vote": a.id, "out": True}, 3) and not g._valid(a.id, 0)
+    # Abstimmen geht nur beim Pruefen
+    for _ in range(6):
+        g.on_host({"cmd": "next"}, 4)
+    assert g.phase == "round_end" and not g.on_player(a.id, {"vote": b.id, "out": True}, 5)
+
+
 def test_slf_final_after_rounds():
     import random
     from games.slf import StadtLandFluss

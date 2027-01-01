@@ -1,11 +1,13 @@
 """Stadt-Land-Fluss.
 
 Ablauf je Runde: Schreiben (Buchstabe, Countdown; wer alles ausgefuellt hat, kann "Stopp" rufen -> noch
-STOP_SECONDS fuer alle) -> Pruefen je Kategorie am Pi-Bildschirm (Antippen = ungueltig/gueltig) ->
-Rundenstand -> naechste Runde ... -> Endstand.
+STOP_SECONDS fuer alle) -> Pruefen je Kategorie: alle stimmen am Handy ab, was raus ist -> Rundenstand ->
+naechste Runde ... -> Endstand.
 
-Gueltig ist zunaechst jede Antwort, die mit dem Buchstaben anfaengt (Ae/Oe/Ue zaehlen als A/O/U);
-die Spielleitung kann am Pi-Bildschirm umentscheiden.
+Pruefen: Antworten mit falschem Anfangsbuchstaben (oder leer) sind automatisch raus (Ae/Oe/Ue zaehlen als A/O/U).
+Ueber alle anderen stimmen die Mitspieler am Handy ab: raus ist eine Antwort, wenn mehr als die Haelfte der anderen
+Spieler der Runde "raus" tippt (die eigene Antwort zaehlt nicht mit, Gleichstand = bleibt). Die Spielleitung kann
+am Pi-Bildschirm per Antippen umentscheiden; das gilt dann vor der Abstimmung.
 Punkte je Kategorie: einzige gueltige Antwort 20, sonst einmalige 10, doppelte 5, ungueltig/leer 0.
 
 Tippfehler (games/spelling.py): Antworten, die sich nur durch einen Tippfehler unterscheiden (Tulpe/Tullpe), zaehlen
@@ -73,7 +75,10 @@ class StadtLandFluss(Game):
         self.round += 1
         self.letter = self.letters[self.round - 1]
         self.answers: dict[str, list[str]] = {}
-        self.invalid: set[tuple[str, int]] = set()
+        self.auto_out: set[tuple[str, int]] = set()     # leer oder falscher Anfangsbuchstabe
+        self.votes: dict[tuple[str, int], set[str]] = {}  # (Spieler, Kategorie) -> wer "raus" gestimmt hat
+        self.done: dict[int, set[str]] = {}               # Kategorie -> wer mit Abstimmen fertig ist
+        self.override: dict[tuple[str, int], bool] = {}   # Entscheidung der Spielleitung (gilt vor der Abstimmung)
         self.separate: set[tuple[str, int]] = set()    # von der Spielleitung getrennt ("nicht gleich")
         self.phase = "write"
         self.deadline = now + self.seconds
@@ -83,13 +88,29 @@ class StadtLandFluss(Game):
     def _to_review(self) -> None:
         self.phase = "review"
         self.review_index = 0
-        # automatisch ungueltig: leer oder falscher Anfangsbuchstabe
-        self.invalid = {(pid, k) for pid, ans in self.answers.items() for k, a in enumerate(ans)
-                        if not starts_with(a, self.letter)}
+        # automatisch raus: leer oder falscher Anfangsbuchstabe
+        self.auto_out = {(pid, k) for pid, ans in self.answers.items() for k, a in enumerate(ans)
+                         if not starts_with(a, self.letter)}
+
+    def _voters(self) -> list[str]:
+        """Wer mitstimmt: alle, die in dieser Runde mitgeschrieben haben und noch im Raum sind."""
+        return [pid for pid in self.answers if pid in self.room.players]
+
+    def _needed(self, pid: str) -> int:
+        """So viele "raus"-Stimmen braucht es: mehr als die Haelfte der anderen (Gleichstand = bleibt)."""
+        others = sum(1 for v in self._voters() if v != pid)
+        return others // 2 + 1
+
+    def _voted_out(self, pid: str, k: int) -> bool:
+        return len(self.votes.get((pid, k), ())) >= self._needed(pid)
 
     def _valid(self, pid: str, k: int) -> bool:
         ans = self.answers.get(pid)
-        return bool(ans and ans[k].strip()) and (pid, k) not in self.invalid
+        if not (ans and ans[k].strip()):
+            return False
+        if (pid, k) in self.override:
+            return self.override[(pid, k)]
+        return (pid, k) not in self.auto_out and not self._voted_out(pid, k)
 
     def _exact(self, a: str, b: str) -> bool:
         return normalize(a) == normalize(b) or spelling.fold(a) == spelling.fold(b)
@@ -149,7 +170,34 @@ class StadtLandFluss(Game):
             return True
         return False
 
+    def _vote(self, player_id: str, msg: dict) -> bool:
+        """Abstimmen am Handy (nur beim Pruefen, nur ueber fremde Antworten der aktuellen Kategorie)."""
+        k = self.review_index
+        if player_id not in self._voters():
+            return False
+        if msg.get("vote_done") is not None:
+            done = self.done.setdefault(k, set())
+            before = player_id in done
+            if msg.get("vote_done"):
+                done.add(player_id)
+            else:
+                done.discard(player_id)
+            return before != (player_id in done)
+        author = str(msg.get("vote", ""))
+        if author == player_id or author not in self.answers or not self.answers[author][k].strip() \
+                or (author, k) in self.auto_out:
+            return False
+        voters = self.votes.setdefault((author, k), set())
+        before = player_id in voters
+        if msg.get("out"):
+            voters.add(player_id)
+        else:
+            voters.discard(player_id)
+        return before != (player_id in voters)
+
     def on_player(self, player_id: str, msg: dict, now: float) -> bool:
+        if self.phase == "review":
+            return self._vote(player_id, msg)
         if self.phase != "write" or now > self.deadline + GRACE_SECONDS:
             return False
         if msg.get("stop") and now > self.deadline:
@@ -173,9 +221,10 @@ class StadtLandFluss(Game):
     def on_host(self, msg: dict, now: float) -> bool:
         cmd = msg.get("cmd")
         if cmd == "toggle" and self.phase == "review":
+            # Spielleitung entscheidet um (gilt vor der Abstimmung); nochmal antippen dreht es wieder
             key = (str(msg.get("player", "")), self.review_index)
             if key[0] in self.answers and self.answers[key[0]][key[1]].strip():
-                self.invalid ^= {key}
+                self.override[key] = not self._valid(*key)
                 return True
         elif cmd == "split" and self.phase == "review":
             # "nicht gleich": als Tippfehler zusammengefasste Antwort wieder eigenstaendig (und zurueck)
@@ -239,7 +288,12 @@ class StadtLandFluss(Game):
             main = self._main_spelling([self.answers[o][k] for o in members]) if len(members) > 1 else a
             same_as = main if spelling.fold(main) != spelling.fold(a) else None
             separate = (pid, k) in self.separate
+            key = (pid, k)
             out.append({"player": pid, "name": self._name(pid), "answer": a, "valid": valid,
+                        # Abstimmung: "raus"-Stimmen, wie viele noetig sind, automatisch raus, Spielleitung
+                        "votes": len(self.votes.get(key, ())), "needed": self._needed(pid),
+                        "auto_out": bool(a.strip()) and key in self.auto_out and key not in self.override,
+                        "by_host": key in self.override,
                         "double": valid and len(members) > 1, "same_as": same_as, "separate": separate,
                         "can_split": valid and (same_as is not None or (separate and self._fuzzy_partner(pid, k) is not None)),
                         # Vorschlag aus dem Woerterbuch nur, wenn die Antwort nicht schon als Variante einer anderen
@@ -254,8 +308,11 @@ class StadtLandFluss(Game):
             v.update({"remaining_ms": max(0, int((self.deadline - now) * 1000)), "duration_ms": self.seconds * 1000,
                       "stopped_by": self._name(self.stopped_by) if self.stopped_by else None})
         elif self.phase == "review":
+            voters = self._voters()
+            done = self.done.get(self.review_index, set())
             v.update({"review_index": self.review_index, "category": self.categories[self.review_index],
-                      "entries": self._review_entries()})
+                      "entries": self._review_entries(),
+                      "voters": len(voters), "voters_done": sum(1 for p in voters if p in done)})
         else:
             v["ranking"] = ranking(self.room, self.total, round=self.round_points)
         return v
@@ -273,6 +330,15 @@ class StadtLandFluss(Game):
         if self.phase == "write":
             v["my_answers"] = mine or [""] * len(self.categories)
             v["can_stop"] = self.stopped_by is None
+        elif self.phase == "review":
+            k = self.review_index
+            can = player_id in self._voters()
+            v["can_vote"] = can
+            v["vote_done"] = player_id in self.done.get(k, set())
+            for e in v["entries"]:
+                e["my_vote"] = player_id in self.votes.get((e["player"], k), set())
+                e["votable"] = can and e["player"] != player_id and bool(e["answer"].strip()) and not e["auto_out"] \
+                    and (e["player"], k) not in self.auto_out
         me = next((r for r in ranking(self.room, self.total, round=self.round_points) if r["id"] == player_id), None)
         v["me"] = {"points": me["points"] if me else 0, "round": me["round"] if me else 0,
                    "place": me["place"] if me else None, "of": len(self.room.players)}

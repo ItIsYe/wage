@@ -324,9 +324,12 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   schauen am Bildschirm zu. 1 Runde oder Best of 3, wer anfängt wechselt. 30 s pro Zug, danach Zufallszug.
   Punkte: Rundensieg 500, Unentschieden je 200, Sieger des Duells +500.
 - **Stadt-Land-Fluss**: Buchstabe auf dem Bildschirm, alle schreiben am Handy (Kategorien klassisch oder Party,
-  3/5/8 Runden, 60/90/120 s). Wer alles ausgefüllt hat, ruft „Stopp“ → noch 10 s für alle. Danach prüft die
-  Spielleitung am Bildschirm je Kategorie (antippen = gültig/ungültig; falscher Anfangsbuchstabe ist automatisch
-  ungültig). Punkte: einzige gültige Antwort 20, einmalige 10, doppelte 5.
+  3/5/8 Runden, 60/90/120 s). Wer alles ausgefüllt hat, ruft „Stopp“ → noch 10 s für alle. Danach wird je Kategorie
+  **abgestimmt**: Der Bildschirm zeigt die Kategorie, alle tippen am Handy die fremden Antworten an, die raus
+  sollen. Raus ist eine Antwort, wenn mehr als die Hälfte der anderen Spieler der Runde sie rauswählt (Gleichstand =
+  bleibt); falscher Anfangsbuchstabe ist automatisch raus. Mit „Fertig“ melden die Spieler, dass sie durch sind
+  (der Bildschirm zeigt „3/4 fertig“), weiter geht es am Bildschirm. Die Spielleitung kann per Antippen
+  umentscheiden, das gilt dann vor der Abstimmung. Punkte: einzige gültige Antwort 20, einmalige 10, doppelte 5.
   **Tippfehler:** Antworten, die sich nur durch einen Tippfehler unterscheiden (ab 5 Buchstaben ein Buchstabe anders,
   zu viel, zu wenig oder vertauscht: Tulpe/Tullpe, Tübingen/Tübigen), zählen als doppelt; an der Variante steht
   „≈ wie Tulpe“, und „nicht gleich“ trennt sie wieder (z.B. Hamburg/Homburg). Bei Land, Tier, Beruf, Essen und

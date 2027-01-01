@@ -198,17 +198,34 @@ function renderSlfPhone(g, you) {
   if (viewKey.startsWith('slf:write')) slfSend();        // letzte Eingaben sicher schicken
   viewKey = `slf:${g.phase}:${g.round}:${g.review_index || 0}`;
   if (g.phase === 'review') {
-    const rows = g.entries.map((e) => `<li class="${e.name === you.name ? 'me' : ''}"><span style="flex:1">${esc(e.name)}</span>
-      <span class="${e.valid ? '' : 'strike'}">${esc(e.answer || '—')}</span>${e.double ? ' <small class="muted">doppelt</small>' : ''}</li>`).join('');
-    view.innerHTML = `<div class="qmeta"><span>Runde ${g.round}/${g.rounds} · Buchstabe ${esc(g.letter)}</span></div>
-      <div class="qsmall">Prüfen: ${esc(g.category)}</div><ul>${rows}</ul>
-      <div class="status">Die Spielleitung am Bildschirm entscheidet, was gilt.</div>`;
+    // Abstimmen: fremde Antworten antippen, die raus sollen. Raus, wenn mehr als die Haelfte der anderen es will.
+    const rows = g.entries.map((e) => {
+      let right;
+      if (e.auto_out) right = '<small class="muted">falscher Buchstabe</small>';
+      else if (!e.answer) right = '';
+      else if (e.votable) right = `<button class="vote-btn ${e.my_vote ? 'on' : ''}" onclick="slfVote('${esc(e.player)}', ${!e.my_vote})">${e.my_vote ? '✕ raus' : 'raus?'}</button>`;
+      else if (e.name === you.name) right = '<small class="muted">deine</small>';
+      const count = e.answer && !e.auto_out && !e.by_host && e.votes ? `<small class="muted">${e.votes}/${e.needed}</small>` : '';
+      const host = e.by_host ? '<small class="muted">Spielleitung</small>' : '';
+      return `<li class="${e.name === you.name ? 'me' : ''}"><span class="vname">${esc(e.name)}</span>
+        <span class="vans ${e.valid ? '' : 'strike'}">${esc(e.answer || '—')}${e.double ? ' <small class="muted">doppelt</small>' : ''}</span>
+        ${count}${host}${right}</li>`;
+    }).join('');
+    const foot = g.can_vote
+      ? `<button class="wide ${g.vote_done ? 'secondary' : ''}" onclick="slfVoteDone(${!g.vote_done})">${g.vote_done ? '✓ Fertig – zurücknehmen' : 'Fertig – alles geprüft'}</button>
+         <div class="status">Tippe an, was raus ist. Raus ist eine Antwort, wenn mehr als die Hälfte der anderen sie rauswählt.</div>`
+      : '<div class="status">Du hast diese Runde nicht mitgeschrieben und stimmst nicht mit ab.</div>';
+    view.innerHTML = `<div class="qmeta"><span>Runde ${g.round}/${g.rounds} · Buchstabe ${esc(g.letter)}</span><span>${g.voters_done}/${g.voters} fertig</span></div>
+      <div class="qsmall">Abstimmen: ${esc(g.category)}</div><ul class="slf-vote">${rows}</ul>${foot}`;
     return;
   }
   view.innerHTML = `<div class="qmeta"><span>Runde ${g.round}/${g.rounds}</span></div>
     <div class="result ${me.round ? 'good' : 'none'}"><div class="big">+${fmt(me.round)}</div><div class="sub">Punkte in dieser Runde</div></div>
     <div class="mine">Platz <b>${me.place}</b> von ${me.of} · <b>${fmt(me.points)}</b> Punkte</div>`;
 }
+
+function slfVote(player, out) { sendGame({ vote: player, out }); }
+function slfVoteDone(done) { sendGame({ vote_done: done }); }
 
 // --- Montagsmaler --------------------------------------------------------------------------------------
 let strokes = [];
