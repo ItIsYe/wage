@@ -42,6 +42,27 @@ jobs:
           VERSION="beta-${SHORT_SHA}"
           PLATFORMIO_BUILD_FLAGS="-D FIRMWARE_VERSION='\"${VERSION}\"'" pio run -e esp32dev
 
+      # Platz fuer OTA und Sicherheitsnetz pruefen: die Firmware muss in eine OTA-Partition passen
+      # (Standard-Partitionstabelle: app0/app1 je 0x140000), und die Probezeit nach einem Update muss
+      # wirklich aktiv sein - dafuer muss verifyRollbackLater() der Firmware die schwache Vorgabe des
+      # Arduino-Cores ersetzen (sonst bestaetigt der Core jede neue Firmware sofort beim Start).
+      - name: Groesse und Sicherheitsnetz pruefen
+        working-directory: wage-esp32
+        run: |
+          BIN=.pio/build/esp32dev/firmware.bin
+          ELF=.pio/build/esp32dev/firmware.elf
+          SIZE=$(stat -c %s "$BIN")
+          LIMIT=$((0x140000))
+          PCT=$((SIZE * 100 / LIMIT))
+          echo "Firmware: ${SIZE} von ${LIMIT} Bytes (${PCT} %)"
+          [ "$(head -c1 "$BIN" | od -An -tx1 | tr -d ' \n')" = "e9" ] || { echo "::error::firmware.bin ist kein ESP32-Image"; exit 1; }
+          if [ "$PCT" -ge 97 ]; then echo "::error::Firmware belegt ${PCT} % der OTA-Partition"; exit 1; fi
+          if [ "$PCT" -ge 92 ]; then echo "::warning::Firmware belegt ${PCT} % der OTA-Partition"; fi
+          NM=$(find ~/.platformio/packages -name 'xtensa-esp32-elf-nm' -type f | head -1)
+          SYM=$("$NM" "$ELF" | grep ' verifyRollbackLater$' || true)
+          echo "verifyRollbackLater: ${SYM:-fehlt}"
+          echo "$SYM" | grep -q ' T ' || { echo "::error::verifyRollbackLater nicht aus der Firmware gelinkt - Probezeit nach Updates waere wirkungslos"; exit 1; }
+
       - name: Determine version
         id: ver
         run: |

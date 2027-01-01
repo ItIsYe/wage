@@ -43,6 +43,7 @@ async function otaCheck() {
     const esp = await sr.json();
     const current = esp.current_version || '-';
     document.getElementById('ota-current').textContent = current;
+    fetchLastInstall().then(last => renderSafety(esp, last));
 
     if (current !== available) {
       setOtaStatus('Update verfügbar: ' + current + ' → ' + available, null);
@@ -138,9 +139,15 @@ async function otaApply() {
           clearInterval(poll);
           const current = esp.current_version || '-';
           if (!expectedVersion || expectedVersion === '-' || current === expectedVersion) {
-            setOtaStatus('Update abgeschlossen — ESP wieder online, Version ' + current + ' ✓', 100);
+            if (esp.fw_state === 'probe') {
+              setOtaStatus('Update installiert — Version ' + current + ' läuft auf Probe und wird in etwa einer Minute bestätigt', 100);
+              setTimeout(otaLoadInfo, 75000);
+            } else {
+              setOtaStatus('Update abgeschlossen — ESP wieder online, Version ' + current + ' ✓', 100);
+            }
             const curEl = document.getElementById('ota-current');
             if (curEl) curEl.textContent = current;
+            fetchLastInstall().then(last => renderSafety(esp, last));
           } else {
             setOtaStatus('ESP wieder erreichbar, meldet aber Version ' + current + ' statt ' + expectedVersion + ' — Update vermutlich fehlgeschlagen', null);
             if (applyBtn) applyBtn.disabled = false;
@@ -167,6 +174,127 @@ async function otaApply() {
   }
 }
 
+// === Sicherheitsnetz der Waage ===
+// Neue Firmware läuft zuerst auf Probe (wage-esp32/include/fw_safety.h); im zweiten Speicherbereich liegt die
+// vorherige Version. Läuft die Waage nach einem Update dauerhaft mit einer anderen Version als der zuletzt
+// ausgelieferten, wurde das Update zurückgenommen.
+const FW_STATE_TEXT = {
+  bestaetigt: 'Firmware bestätigt.',
+  ungeprueft: 'Firmware ohne Probezeit gestartet (z.B. per USB aufgespielt).',
+  notstart: 'Firmware im Notstart: die zuletzt gestartete Firmware war fehlerhaft.',
+};
+
+async function fetchLastInstall() {
+  try {
+    const r = await fetch('/api/v1/esp-firmware/last-install');
+    return r.ok ? await r.json() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function otaLoadInfo() {
+  let esp = null;
+  try {
+    const sr = await fetch('/esp-proxy/ota/status');
+    if (sr.ok) esp = await sr.json();
+  } catch (_) {}
+  renderSafety(esp, await fetchLastInstall());
+  return esp;
+}
+
+function renderSafety(esp, last) {
+  const box = document.getElementById('ota-safety');
+  const btn = document.getElementById('btn-ota-rollback');
+  if (!box) return;
+  box.replaceChildren();
+  if (!esp) {
+    if (btn) btn.style.display = 'none';
+    return;
+  }
+  const curEl = document.getElementById('ota-current');
+  if (curEl && esp.current_version) curEl.textContent = esp.current_version;
+  const add = (text, warn) => {
+    const d = document.createElement('div');
+    d.textContent = text;
+    if (warn) d.className = 'warn';
+    box.appendChild(d);
+  };
+  if (esp.fw_state === 'probe') {
+    const min = Math.max(1, Math.ceil((esp.probe_left_s || 0) / 60));
+    add('Neue Firmware läuft auf Probe. Sie wird bestätigt, sobald sie eine Minute stabil läuft und den Pi erreicht – '
+      + 'sonst startet die Waage spätestens in ' + min + ' min wieder die vorherige Version.');
+  } else if (FW_STATE_TEXT[esp.fw_state]) {
+    add(FW_STATE_TEXT[esp.fw_state], esp.fw_state === 'notstart');
+  }
+  if (esp.auto_rollback === 'nein') {
+    add('Automatisches Zurückwechseln ist auf dieser Waage nicht möglich (Bootloader ohne Rollback). Bei Problemen den Knopf „Vorherige Firmware starten“ nutzen.', true);
+  }
+  if (esp.can_switch && esp.other_version) add('Im zweiten Speicherbereich: ' + esp.other_version + '.');
+  if (typeof esp.queue_depth === 'number' && esp.queue_depth > 0 && typeof esp.queue_flash === 'number') {
+    add(esp.queue_flash + ' von ' + esp.queue_depth + ' wartenden Läufen sind gegen einen Neustart gesichert.', esp.queue_flash < esp.queue_depth);
+  }
+  if (last && last.version && last.at && esp.current_version && last.version !== esp.current_version) {
+    const ageMin = (Date.now() - Date.parse(last.at)) / 60000;
+    if (ageMin > 3) {
+      add('Zuletzt installiert wurde ' + last.version + ' (' + fmtTs(last.at) + '), die Waage läuft aber mit '
+        + esp.current_version + '. Das Update wurde zurückgenommen – automatisch nach nicht bestandener Probezeit oder per Knopf.', true);
+    }
+  }
+  if (btn) {
+    // Ältere Firmware kennt den Knopf nicht (kein can_switch): dann ausgeblendet
+    btn.style.display = esp.can_switch === true ? '' : 'none';
+    btn.textContent = esp.other_version ? 'Vorherige Firmware starten (' + esp.other_version + ')' : 'Vorherige Firmware starten';
+    btn.dataset.other = esp.other_version || '';
+  }
+}
+
+async function otaRollback() {
+  const btn = document.getElementById('btn-ota-rollback');
+  const other = btn?.dataset.other || '';
+  if (!confirm('Vorherige Firmware' + (other ? ' (' + other + ')' : '') + ' starten? Die Waage startet dabei neu.')) return;
+  if (btn) btn.disabled = true;
+  const before = (document.getElementById('ota-current')?.textContent || '').trim();
+  setOtaStatus('Waage prüft und wechselt die Firmware...', null);
+  try {
+    const r = await fetch('/esp-proxy/ota/rollback', { method: 'POST' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) {
+      setOtaStatus('Fehler: ' + (d.message || ('Waage antwortet nicht (HTTP ' + r.status + ')')), null);
+      if (btn) btn.disabled = false;
+      return;
+    }
+    setOtaStatus((d.message || 'Neustart') + ' ...', null);
+  } catch (e) {
+    setOtaStatus('Fehler: ' + e.message, null);
+    if (btn) btn.disabled = false;
+    return;
+  }
+  // Warten, bis die Waage neu gestartet ist und wieder antwortet
+  let tries = 0;
+  let wasOffline = false;
+  const poll = setInterval(async () => {
+    tries++;
+    try {
+      const sr = await fetch('/esp-proxy/ota/status');
+      if (!sr.ok) throw new Error('offline');
+      const esp = await sr.json();
+      if (!wasOffline && esp.current_version === before && tries < 10) return;  // noch nicht neu gestartet
+      clearInterval(poll);
+      setOtaStatus('Waage läuft jetzt mit Version ' + (esp.current_version || '-'), null);
+      renderSafety(esp, await fetchLastInstall());
+      if (btn) btn.disabled = false;
+    } catch (_) {
+      wasOffline = true;
+      if (tries > 45) {
+        clearInterval(poll);
+        setOtaStatus('Waage antwortet seit 90 s nicht – bitte prüfen', null);
+        if (btn) btn.disabled = false;
+      }
+    }
+  }, 2000);
+}
+
 function setOtaStatus(msg, percent) {
   const el = document.getElementById('ota-status');
   if (el) el.textContent = msg;
@@ -184,7 +312,7 @@ function setOtaStatus(msg, percent) {
 // Status-Stream (frueher alle 10 s eine eigene Abfrage; kam die Waage online, wurden die Buttons wieder frei).
 let espOfflineWarned = false;
 function guardEspPage(s) {
-  const espButtons = ['btn-ota-check', 'btn-ota-apply'];
+  const espButtons = ['btn-ota-check', 'btn-ota-apply', 'btn-ota-rollback'];
   if (!espButtons.some(id => document.getElementById(id))) return;
   const msg = document.getElementById('msg');
   if (!s.scale_online) {
@@ -199,7 +327,12 @@ function guardEspPage(s) {
     if (msg) { msg.textContent = ''; msg.className = 'msg'; }
     const check = document.getElementById('btn-ota-check');
     if (check) { check.disabled = false; check.title = ''; }  // "Installieren" erst nach dem Prüfen
+    const rb = document.getElementById('btn-ota-rollback');
+    if (rb) { rb.disabled = false; rb.title = ''; }
+    otaLoadInfo();
   }
 }
 
 onStatus(guardEspPage);
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', otaLoadInfo);
+else otaLoadInfo();

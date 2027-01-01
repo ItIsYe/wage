@@ -10,6 +10,7 @@
 #include "external_interface_module.h"
 #include "led_module.h"
 #include "ota_module.h"
+#include "fw_safety.h"
 #include "wifi_switch.h"
 
 extern State state;
@@ -833,12 +834,34 @@ void webConfigSetup() {
   });
 
   server.on("/ota/status", HTTP_GET, [](){
-    char json[256];
+    // Sicherheitsnetz (fw_safety.h): Probezeit, automatisches Zurueck, andere Firmware im Speicher.
+    // Dazu, wie viele Laeufe im Flash liegen und wie viel Platz der NVS noch hat.
+    Preferences nvs;
+    char json[640];
     snprintf(json, sizeof(json),
-      "{\"state\":%d,\"status\":\"%s\",\"current_version\":\"%s\",\"available_version\":\"%s\",\"progress\":%u,\"busy\":%s}",
+      "{\"state\":%d,\"status\":\"%s\",\"current_version\":\"%s\",\"available_version\":\"%s\",\"progress\":%u,\"busy\":%s"
+      ",\"fw_state\":\"%s\",\"auto_rollback\":\"%s\",\"probe_left_s\":%u,\"other_version\":\"%s\",\"can_switch\":%s"
+      ",\"queue_depth\":%u,\"queue_flash\":%u,\"nvs_free\":%u}",
       (int)otaGetState(), otaGetStatusText(), FIRMWARE_VERSION_STR, otaGetAvailableVersion(),
-      (unsigned)otaGetDownloadProgressPercent(), otaIsBusy() ? "true" : "false");
+      (unsigned)otaGetDownloadProgressPercent(), otaIsBusy() ? "true" : "false",
+      fwsafe::stateText(), fwsafe::autoRollbackText(), (unsigned)fwsafe::probeSecondsLeft(millis()),
+      fwsafe::otherVersion(), (!otaIsBusy() && fwsafe::canSwitch()) ? "true" : "false",
+      (unsigned)externalInterfaceQueueDepth(), (unsigned)externalInterfaceQueueInFlash(), (unsigned)nvs.freeEntries());
     server.send(200, "application/json", json);
+  });
+
+  // Knopf "Vorherige Firmware starten" (Pi-Seite Firmware): beim naechsten Start die Firmware aus dem anderen
+  // Speicherbereich nehmen. Die Waage prueft das Image vorher vollstaendig. Neustart ueber main.cpp, nie
+  // mitten in einer Messung.
+  server.on("/ota/rollback", HTTP_POST, [](){
+    if (!isConfigApplyAllowedState()) { sendJsonResult(409, false, "Nur im Leerlauf moeglich (kein Glas, keine Messung)"); return; }
+    if (otaIsBusy()) { sendJsonResult(409, false, "Firmware-Update laeuft"); return; }
+    if (wifisw::state() != wifisw::State::None) { sendJsonResult(409, false, "WLAN-Umzug laeuft"); return; }
+    if (fwsafe::otherFailed()) { sendJsonResult(409, false, "Die andere Firmware hat ihre Probezeit nicht bestanden"); return; }
+    if (!fwsafe::canSwitch()) { sendJsonResult(409, false, "Keine andere Firmware im Speicher"); return; }
+    if (!fwsafe::switchToOther()) { sendJsonResult(500, false, "Die andere Firmware ist nicht startfaehig"); return; }
+    restartRequested = true;
+    sendJsonResult(200, true, "Andere Firmware wird gestartet, die Waage startet neu");
   });
 
   server.on("/ota", HTTP_GET, [](){

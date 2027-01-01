@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "display_module.h"
+#include "fw_safety.h"
 
 namespace {
 
@@ -245,6 +246,9 @@ bool otaPerformUpdate() {
     return false;
   }
 
+  // Vor dem Schreiben: laufende Firmware bestaetigen (falls noch auf Probe). Sonst gaebe es nach einem
+  // abgebrochenen Update keine bestaetigte Firmware mehr, auf die der Bootloader zurueckfallen kann.
+  fwsafe::noteOtaStarting();
   if (!Update.begin(contentLength)) {
     state = OtaState::ERROR;
     setStatus("Nicht genug Platz fuer Update-Partition");

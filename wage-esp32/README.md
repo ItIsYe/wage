@@ -56,7 +56,8 @@ Erreichbar unter der IP der Waage (im `wage-net` `http://192.168.50.100`, im Fal
 eingebettet unter **Waage-Config**):
 - Konfiguration: Kalibrierung, Schwellwerte, Netzwerk, Gerätename, externe Schnittstelle
 - Debug: LED-Modi, Pixel-Test, Ring-1-Diagnose, Logs
-- OTA: Firmware-Update vom Pi (`/ota`, `/ota/check`, `/ota/apply`, `/ota/status`)
+- OTA: Firmware-Update vom Pi (`/ota`, `/ota/check`, `/ota/apply`, `/ota/status`), Wechsel zur anderen Firmware
+  im Speicher (`POST /ota/rollback`, siehe „Sicherheitsnetz für Firmware-Updates“)
 - Schnittstellen für den Pi: `POST /api/restart` (Neustart), `/api/wifi/switch…` (WLAN-Umzug, siehe unten),
   `/reset-error` (Fehlerreset / neu nullen)
 
@@ -123,12 +124,48 @@ Sendet Läufe per `HTTP POST /api/v1/runs` an den Pi:
 
 Zusätzlich alle 30 s ein Heartbeat an `…/api/v1/runs/heartbeat` (Gerät, Boot-ID, Firmware, Queue, WLAN-Umzug-Stand);
 der Pi zeigt die Waage nach 90 s ohne Heartbeat als offline. Ist der Pi offline, fragt die Waage nur alle 60 s nach.
+Der Heartbeat wartet nie auf das Netzwerk (`src/nb_http.cpp`: Socket im Non-Blocking-Modus, die Hauptschleife fragt
+bei jedem Durchlauf kurz nach). Er läuft deshalb auch bei bereitstehendem Glas, ohne den Messstart zu verzögern; nur
+während einer Messung startet keiner. Steht als Ziel ein Rechnername statt einer IP, bleibt der bisherige Weg
+(HTTPClient, nur im Leerlauf), weil die Namensauflösung blockieren würde.
 
 Queue und Retry sind eingebaut — Läufe werden gepuffert wenn der Pi offline ist (max. 50):
-- Die neuesten 20 Läufe überleben einen Neustart und ein OTA-Update (Flash). Nach einem Neustart fehlt ihnen das Alter (`age_ms`).
-- Antwortet der Pi mit einem endgültigen Fehler (HTTP 4xx, z. B. 422), wird der Lauf verworfen statt die Queue zu blockieren. 5xx und Verbindungsfehler werden wiederholt.
+- Alle 50 Läufe überleben einen Neustart und ein OTA-Update (Flash). Die neuesten 20 stehen im bisherigen Format im
+  NVS-Eintrag `runq/q` (liest auch eine ältere Firmware), die älteren bis zu 30 kompakt in `runq/q2`. Ist der NVS knapp,
+  wird `q2` ausgelassen (Einstellungen haben Vorrang), dann sind es wie früher die neuesten 20. Nach einem Neustart fehlt
+  den Läufen das Alter (`age_ms`).
+- Antwortet der Pi mit einem Datenfehler (HTTP 400, 413, 415, 422), wird der Lauf verworfen statt die Queue zu blockieren.
+  Andere 4xx (404 falscher Pfad, 401/403, 405 …) kommen von falschen Einstellungen: Der Lauf bleibt erhalten, die Waage
+  zeigt „Sendefehler“ und versucht es alle 30 s erneut (nach einer Änderung des Ziels sofort). 5xx und Verbindungsfehler
+  werden alle 5 s wiederholt.
 - `age_ms` im Lauf sagt dem Pi, wie lange die Messung zurückliegt: Er ordnet den Lauf der Person zu, die **zur Messzeit** aktiv war.
 - Die Boot-ID ist ein dauerhafter Zähler (Startwert beim ersten Start zufällig); die Event-ID `<device>-<boot>-<lauf>` ist damit auch nach Neustarts eindeutig.
+
+## Sicherheitsnetz für Firmware-Updates
+
+`src/fw_safety.cpp`. Eine neue Firmware (OTA vom Pi oder per `espota`) startet **auf Probe**:
+- Bestätigt wird sie, wenn sie mindestens 60 s läuft **und** der Pi per HTTP geantwortet hat (ohne Pi-Ziel: nach 2 min).
+  Dann kann sie auch das nächste Update vom Pi holen.
+- Startet die Waage vorher neu (Absturz, Boot-Schleife, Stromausfall), startet der Bootloader automatisch wieder die
+  vorherige Firmware.
+- Antwortet der Pi 10 min lang nicht, schaltet die Waage selbst zurück – nur im Leerlauf, nie während einer Messung
+  (OLED „Alte Firmware / Neustart...“).
+- Vor einem weiteren Update und vor einem gewollten Neustart (`/api/restart`) wird die laufende Firmware bestätigt,
+  damit immer eine startfähige Version bleibt.
+- `GET /ota/status` meldet `fw_state` (`probe`, `bestaetigt`, `ungeprueft`, `notstart`), `auto_rollback`
+  (`ja`/`nein`/`unbekannt`), `probe_left_s`, `other_version`, `can_switch` sowie `queue_depth`, `queue_flash` und
+  `nvs_free`. Die Pi-Seite **Firmware** zeigt das an.
+- `POST /ota/rollback` (Knopf „Vorherige Firmware starten“ auf der Pi-Seite): nur im Leerlauf; die Waage prüft das Image
+  im anderen Speicherbereich vollständig und startet es. Eine Firmware, die ihre Probezeit nicht bestanden hat, wird
+  nicht angeboten.
+- Der Pi merkt sich, welche Version zuletzt vollständig an die Waage ging (`GET /api/v1/esp-firmware/last-install`).
+  Läuft die Waage danach dauerhaft mit einer anderen, zeigt die Firmware-Seite „Update wurde zurückgenommen“.
+
+Voraussetzung für das automatische Zurück ist ein Bootloader mit Rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`).
+Den bringt das aktuelle PlatformIO-Setup mit; er kommt aber nur per USB auf die Waage. Ob er drauf ist, zeigt
+`auto_rollback` nach dem ersten Update. Ohne ihn bleibt der Knopf. Der Arduino-Core hatte die Probezeit eingebaut, aber
+jede neue Firmware sofort beim Start bestätigt; die Firmware ersetzt dafür `verifyRollbackLater()` (CI prüft, dass das
+Symbol aus der Firmware gelinkt ist).
 
 ## Diagnose
 
@@ -182,3 +219,5 @@ Release `esp32-beta-<version>` veröffentlicht und `esp32-latest` darauf umgeste
 Firmware, SHA256 über das Manifest geprüft). Das fertige `.bin` ist über die OTA-Seite im Pi-Webinterface installierbar.
 Es bleiben die neuesten 20 `esp32-beta-*`-Releases, ältere werden samt Tag gelöscht.
 Bei Pull Requests wird ebenfalls getestet und gebaut (Kompilier- und Größenprüfung), aber kein Release veröffentlicht.
+Die Größenprüfung bricht ab 97 % der OTA-Partition ab (Warnung ab 92 %) und stellt sicher, dass das Sicherheitsnetz
+(`verifyRollbackLater`) in der Firmware steckt.

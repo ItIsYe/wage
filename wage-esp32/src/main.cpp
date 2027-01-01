@@ -21,6 +21,7 @@
 #include "run_module.h"
 #include "perf_module.h"
 #include "serial_debug_module.h"
+#include "fw_safety.h"
 
 /* =========================================================
    DISPLAY
@@ -219,6 +220,7 @@ void setup() {
   Serial.begin(115200);
   delay(150);
   Serial.printf("[BOOT] WAGE ESP32 Firmware %s\n", FIRMWARE_VERSION);
+  fwsafe::begin(FIRMWARE_VERSION);  // Probezeit nach einem Update (siehe fw_safety.h)
   Serial.printf("[BOOT] ring1Pin=%u ring2Pin=%u ring2Enabled=%u ring2BootTest=%u ring2ForceTest=%u masterDebug=%u\n",
                 (unsigned)LED_STRIP_PIN,
                 (unsigned)RING2_PIN,
@@ -270,6 +272,7 @@ void setup() {
     ArduinoOTA.setPassword("wagefirmware");  // Passwort für OTA-Upload, in platformio.ini hinterlegen
     ArduinoOTA.onStart([]() {
       Serial.println("[OTA] Start");
+      fwsafe::noteOtaStarting();  // laufende Firmware bestaetigen: es bleibt immer eine startfaehige
       ledClear(); ledShow();
       oledMsg2("Firmware-Update", "Bitte warten...");
     });
@@ -593,6 +596,9 @@ static void handleResetRequestIfAllowed(uint32_t now){
 static void handleRestartRequestIfAllowed(){
   if (!webIsRestartRequested() || state == State::TIMING) return;
   if (webHasPendingConfig()) webConfigSaveToPrefs(webGetPendingConfig());
+  // Gewollter Neustart ueber das Netz: die Firmware ist erreichbar, also nicht durch den Neustart
+  // auf die vorherige zurueckfallen (eine Firmware auf Probe wuerde der Bootloader sonst verwerfen)
+  fwsafe::confirmNow("Neustart auf Anfrage");
   Serial.println("[SYS] Neustart auf Anfrage");
   oledMsg2("Neustart...", "");
   ledClear();
@@ -653,14 +659,21 @@ void loop() {
     state == State::CHECK_RETARE ||
     state == State::STANDBY
   );
-  // Glas steht bereit, es deutet nichts auf einen Messstart hin: Heartbeat darf laufen,
-  // sonst gilt die Waage nach 90 s im Dashboard als offline (siehe externalInterfaceService).
-  const bool quietHeartbeat = (
-    state == State::READY_FOR_TIMING &&
-    dropSinceMs == 0 &&
-    (runModuleGetReference() - w_filt) < 0.5f * runModuleGetStartDropThreshold()
-  );
-  externalInterfaceService(now, safeToRetry, quietHeartbeat);
+  // Heartbeat in jedem Zustand ausser waehrend der Messung starten - er wartet nie auf das Netzwerk
+  // (nb_http.h), verzoegert also auch bei bereitstehendem Glas den Messstart nicht. Ohne Heartbeat
+  // gilt die Waage nach 90 s im Dashboard als offline.
+  externalInterfaceService(now, safeToRetry, state != State::TIMING);
+
+  // Sicherheitsnetz nach einem Firmware-Update: bestaetigen oder zur vorherigen Firmware zurueck
+  const bool idleNoGlass = (state == State::IDLE_WAIT_GLASS || state == State::STANDBY);
+  if (fwsafe::service(now, externalInterfacePiAnswered(), externalInterfaceHasTarget(), safeToRetry, idleNoGlass)
+      == fwsafe::Action::Rollback) {
+    oledMsg2("Alte Firmware", "Neustart...");
+    ledClear();
+    ledShow();
+    delay(1500);
+    fwsafe::rollbackNow();
+  }
   const bool externalHintStateOk = (state == State::IDLE_WAIT_GLASS || state == State::STANDBY);
   const uint32_t currentErrorEvent = externalInterfaceErrorEventCounter();
   const bool canShowExternalHint = (

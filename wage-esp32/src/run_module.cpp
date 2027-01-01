@@ -75,10 +75,7 @@ RunDataSnapshot runModuleBuildSnapshot(uint32_t finishedAtMs, uint32_t durationM
   snap.stopRiseThresholdG  = g_stopRiseThresholdG;
   strncpy(snap.deviceId, g_deviceId, sizeof(snap.deviceId) - 1);
   snap.deviceId[sizeof(snap.deviceId) - 1] = '\0';
-  snprintf(snap.eventId, sizeof(snap.eventId), "%s-%lu-%lu",
-           snap.deviceId,
-           (unsigned long)snap.bootId,
-           (unsigned long)snap.runNumber);
+  formatRunEventId(snap.eventId, sizeof(snap.eventId), snap.deviceId, snap.bootId, snap.runNumber);
   return snap;
 }
 

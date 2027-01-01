@@ -13,6 +13,8 @@
     <div class="detail-big"><span>Installiert</span><b id="ota-current" class="fw-ver">—</b></div>
     <div class="detail-big"><span>Verfügbar</span><b id="ota-available" class="fw-ver">—</b></div>
   </div>
+  <!-- Sicherheitsnetz: Probezeit nach einem Update, zweiter Speicherbereich, zurückgenommene Updates -->
+  <div id="ota-safety" class="ota-safety"></div>
 </div>
 
 <div class="card">
@@ -28,8 +30,11 @@
     <button id="btn-ota-check" onclick="otaCheck()">Auf Update prüfen</button>
     <button id="btn-ota-apply" onclick="otaApply()" disabled>Update installieren</button>
     <button id="btn-ota-sync" onclick="otaSync()" class="btn-secondary">Von GitHub laden</button>
+    <button id="btn-ota-rollback" onclick="otaRollback()" class="btn-secondary" style="display:none">Vorherige Firmware starten</button>
   </div>
-  <p class="hint">Während des Updates nicht vom Strom trennen. Das Gerät startet nach dem Update automatisch neu.</p>
+  <p class="hint">Während des Updates nicht vom Strom trennen. Das Gerät startet nach dem Update automatisch neu.
+    Eine neue Firmware läuft zuerst auf Probe: Erreicht sie den Pi nicht innerhalb von 10 Minuten oder stürzt sie ab,
+    startet die Waage wieder die vorherige Version.</p>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/page-ota.js?v=1"></script>{% endblock %}
+{% block scripts %}<script src="/static/page-ota.js?v=2"></script>{% endblock %}

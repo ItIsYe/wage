@@ -98,3 +98,9 @@ struct RunDataSnapshot {
   float stopRiseThresholdG;
   bool ageKnown;  // false fuer aus dem Flash wiederhergestellte Laeufe (finishedAtMs ungueltig)
 };
+
+// Event-ID eines Laufs: deviceId-bootId-runNumber. Einzige Stelle fuer das Format: der Pi erkennt doppelt
+// gesendete Laeufe an der ID, und die Flash-Queue bildet sie beim Laden aus den drei Teilen neu.
+inline void formatRunEventId(char* out, size_t outSize, const char* deviceId, uint32_t bootId, uint32_t runNumber) {
+  snprintf(out, outSize, "%s-%lu-%lu", deviceId, (unsigned long)bootId, (unsigned long)runNumber);
+}
