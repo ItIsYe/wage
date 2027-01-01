@@ -124,6 +124,33 @@ def scale_ap_network() -> ipaddress.IPv4Network | None:
         return None
 
 
+ARP_PATH = "/proc/net/arp"
+
+
+def device_of(client_ip: str, arp_path: str = ARP_PATH) -> str | None:
+    """MAC-Adresse eines Handys im Spiele-WLAN aus der ARP-Tabelle des Pi. Damit erkennt der Spieldienst dasselbe
+    Handy wieder, auch wenn der Browser seinen Zugang verloren hat. Handys nutzen je WLAN eine eigene, aber feste
+    Zufalls-MAC - fuer einen Spieleabend reicht das. None, wenn unbekannt.
+    Nur im Spiele-WLAN (eigener Zugangspunkt des Pi, echte MACs): Im Haus-WLAN koennen Repeater mehreren Handys
+    dieselbe MAC geben, dann wuerden sie verwechselt."""
+    ip = (client_ip or "").removeprefix("::ffff:")
+    try:
+        if ipaddress.ip_address(ip) not in mode_mod.GAMES_NETWORK:
+            return None
+    except ValueError:
+        return None
+    try:
+        with open(arp_path, encoding="ascii", errors="replace") as f:
+            next(f, None)  # Kopfzeile
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 4 and parts[0] == ip and parts[2] != "0x0" and parts[3] != "00:00:00:00:00:00":
+                    return parts[3].lower()
+    except OSError:
+        pass
+    return None
+
+
 def from_scale_wifi(client_ip: str) -> bool:
     net = scale_ap_network()
     try:
@@ -165,8 +192,21 @@ class Hub:
         self._tick_wake: asyncio.Event | None = None   # weckt den Taktgeber beim Start eines Spiels
         # zuletzt an eine Verbindung geschickter Zustand (JSON): gleicher Zustand wird nicht noch einmal geschickt
         self._sent_state: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+        self._closing: set[asyncio.Task] = set()     # laufende Hintergrund-Schliessungen (close_later)
 
     # Versand
+    def close_later(self, ws: WebSocket) -> None:
+        """Verbindung im Hintergrund schliessen. Ist das Handy eingeschlafen, wartet das Schliessen bis zu 20 s auf
+        eine Antwort, die nie kommt - frueher direkt im Ablauf, und so lange bekam das wiederverbundene Handy nichts."""
+        task = asyncio.create_task(self._close_quietly(ws))
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
+
+    @staticmethod
+    async def _close_quietly(ws: WebSocket) -> None:
+        with contextlib.suppress(Exception):
+            await ws.close()
+
     async def _send(self, ws: WebSocket, msg: dict) -> None:
         with contextlib.suppress(Exception):
             await ws.send_text(json.dumps(msg, ensure_ascii=False))
@@ -371,8 +411,7 @@ class Hub:
             self.game, self.game_id = None, ""
         for ws in sockets.values():
             await self._send(ws, {"type": "closed", "message": message})
-            with contextlib.suppress(Exception):
-                await ws.close()
+            self.close_later(ws)
 
     async def kick(self, player_id: str) -> None:
         async with self.lock:
@@ -380,8 +419,7 @@ class Hub:
             ws = self.sockets.pop(player_id, None)
         if ws:
             await self._send(ws, {"type": "kicked", "message": "Du wurdest aus dem Raum entfernt."})
-            with contextlib.suppress(Exception):
-                await ws.close()
+            self.close_later(ws)
         if p:
             await self.broadcast()
 
@@ -499,21 +537,35 @@ async def join(payload: JoinIn, request: Request):
     if from_scale_wifi(_client_ip(request)):
         raise HTTPException(status_code=403, detail="Das Waage-WLAN ist für Spieler gesperrt – "
                                                     "bitte ins Spiele-WLAN wechseln.")
+    device = device_of(_client_ip(request))
     async with hub.lock:
         if hub.room is None:
             raise HTTPException(status_code=409, detail="Gerade läuft kein Spiel.")
         try:
-            player = hub.room.join(payload.code, payload.name)
+            player = hub.room.join(payload.code, payload.name, device)
         except JoinError as e:
             raise HTTPException(status_code=400, detail=str(e))
         old_ws = hub.sockets.pop(player.id, None)
+        if old_ws:
+            player.connected = False     # bis das Handy mit dem neuen Zugang verbunden ist
         code = hub.room.code
-    if old_ws:  # gleicher Name, neues Handy: das alte fliegt raus
+    if old_ws:  # gleicher Name, neues Handy oder neues Fenster: die alte Verbindung fliegt raus
         await hub._send(old_ws, {"type": "replaced", "message": "Dein Platz wird jetzt von einem anderen Gerät genutzt."})
-        with contextlib.suppress(Exception):
-            await old_ws.close()
+        hub.close_later(old_ws)
     await hub.broadcast()
     return {"ok": True, "token": player.token, "player_id": player.id, "code": code}
+
+
+@app.get("/api/whoami")
+def whoami(request: Request):
+    """Gehoert dieses Handy (MAC-Adresse) schon zu einem Spieler im Raum? Dann traegt die Handy-Seite Namen und Code
+    vor, und ein Tippen auf "Mitspielen" bringt den Platz samt Punkten zurueck."""
+    ip = _client_ip(request)
+    room = hub.room
+    if room is None or from_scale_wifi(ip):
+        return {}
+    player = room.by_device(device_of(ip))
+    return {"name": player.name, "code": room.code} if player else {}
 
 
 # --- Live-Verbindungen --------------------------------------------------------------------------
@@ -524,25 +576,31 @@ async def ws_play(ws: WebSocket, token: str = ""):
         await hub._send(ws, {"type": "invalid", "message": "Das Waage-WLAN ist für Spieler gesperrt."})
         await ws.close()
         return
+    device = device_of(_client_ip(ws))
     async with hub.lock:
         player = hub.room.by_token(token) if hub.room else None
         if player:
             old = hub.sockets.get(player.id)
             hub.sockets[player.id] = ws
             player.connected = True
+            player.device = device or player.device
     if player is None:
         await hub._send(ws, {"type": "invalid", "message": "Bitte (neu) beitreten."})
         await ws.close()
         return
     if old is not None and old is not ws:
+        # meist die tote Verbindung von vor dem Einschlafen: nicht darauf warten
         await hub._send(old, {"type": "replaced", "message": "Du spielst jetzt in einem anderen Fenster weiter."})
-        with contextlib.suppress(Exception):
-            await old.close()
+        hub.close_later(old)
     await hub.broadcast()
     await hub.send_sync(ws, player.id)
     try:
         while True:
             msg = json.loads(await ws.receive_text() or "{}")
+            if msg.get("action") == "ping":
+                # Lebenszeichen des Handys: es merkt so, ob seine Verbindung noch lebt (z.B. nach dem Aufwachen)
+                await hub._send(ws, {"type": "pong"})
+                continue
             if msg.get("action") == "leave":
                 await hub.kick(player.id)
                 return

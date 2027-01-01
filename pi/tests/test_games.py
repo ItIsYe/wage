@@ -35,6 +35,45 @@ def test_room_join_rules():
     assert len(r.public()["players"]) == MAX_PLAYERS and "I" not in Room().code and "O" not in Room().code
 
 
+def test_room_same_device_gets_place_back():
+    # Handy erkannt (MAC): sofort zurueck, auch wenn die alte Verbindung noch als verbunden gilt
+    r = Room("ABCD")
+    p = r.join("ABCD", "Anna", device="aa:bb:cc:00:00:01")
+    p.connected, p.score = True, 300
+    old_token = p.token
+    again = r.join("ABCD", "anna", device="aa:bb:cc:00:00:01")
+    assert again is p and again.score == 300 and again.token != old_token
+    assert r.by_device("aa:bb:cc:00:00:01") is p and r.by_device(None) is None and r.by_device("x") is None
+    # anderes Geraet: Name bleibt vergeben, solange der Spieler verbunden ist
+    with pytest.raises(JoinError, match="vergeben"):
+        r.join("ABCD", "Anna", device="aa:bb:cc:00:00:02")
+    with pytest.raises(JoinError, match="vergeben"):
+        r.join("ABCD", "Anna")
+    # getrennt: wie bisher darf ein anderes Geraet den Platz einnehmen und wird dann wiedererkannt
+    p.connected = False
+    assert r.join("ABCD", "Anna", device="aa:bb:cc:00:00:02") is p and p.device == "aa:bb:cc:00:00:02"
+    # ohne bekannte MAC bleibt die gemerkte erhalten
+    p.connected = False
+    assert r.join("ABCD", "Anna") is p and p.device == "aa:bb:cc:00:00:02"
+
+
+def test_device_of_reads_arp_table(tmp_path):
+    from games.service import device_of
+    arp = tmp_path / "arp"
+    arp.write_text(
+        "IP address       HW type     Flags       HW address            Mask     Device\n"
+        "192.168.60.23    0x1         0x2         AA:BB:CC:DD:EE:FF     *        wlan1\n"
+        "192.168.60.24    0x1         0x0         00:00:00:00:00:00     *        wlan1\n"
+        "192.168.1.40     0x1         0x2         11:22:33:44:55:66     *        wlan0\n")
+    assert device_of("192.168.60.23", str(arp)) == "aa:bb:cc:dd:ee:ff"
+    assert device_of("::ffff:192.168.60.23", str(arp)) == "aa:bb:cc:dd:ee:ff"
+    assert device_of("192.168.1.40", str(arp)) is None        # Haus-WLAN: Repeater koennen MACs teilen
+    assert device_of("testclient", str(arp)) is None
+    assert device_of("192.168.60.24", str(arp)) is None       # unvollstaendiger Eintrag
+    assert device_of("192.168.60.99", str(arp)) is None
+    assert device_of("192.168.60.23", str(tmp_path / "fehlt")) is None
+
+
 # --- Betriebsart ------------------------------------------------------------------------------
 def test_mode_resets_after_reboot(monkeypatch):
     monkeypatch.setattr(mode_mod, "current_boot_id", lambda: "boot-1")
@@ -151,6 +190,64 @@ def test_games_join_lobby_and_reconnect(games, client):
         while st["room"]["players"]:
             st = _recv(host, "state")
     assert gc.get("/qr.svg", params={"text": "WIFI:T:WPA;S:x;P:12345678;;"}).text.startswith("<?xml")
+
+
+class _DeadSocket:
+    """Verbindung eines eingeschlafenen Handys: Senden geht ins Leere, Schliessen wartet auf eine Antwort, die nie
+    kommt (mit uvicorn 0.30.6 bis zu 20 s)."""
+    def __init__(self):
+        self.closed = False
+
+    async def send_text(self, text):
+        pass
+
+    async def close(self, *args, **kwargs):
+        import asyncio
+        await asyncio.sleep(5)
+        self.closed = True
+
+
+def test_reconnect_does_not_wait_for_dead_connection(games):
+    # Handy wacht auf und verbindet sich neu, waehrend der Pi noch die tote alte Verbindung haelt: frueher bekam
+    # es erst nach dem Schliessen der alten (bis 20 s) seinen Stand
+    gc, service = games
+    code = service.hub.room.code
+    r = gc.post("/api/join", json={"code": code, "name": "Schlaf"}).json()
+    service.hub.sockets[r["player_id"]] = _DeadSocket()
+    service.hub.room.players[r["player_id"]].connected = True
+    t0 = time.monotonic()
+    with gc.websocket_connect(f"/ws/play?token={r['token']}") as phone:
+        me = _recv(phone, "state")
+        assert me["you"]["connected"] and time.monotonic() - t0 < 2
+        # Lebenszeichen: das Handy fragt, ob die Verbindung noch lebt
+        phone.send_text(json.dumps({"action": "ping"}))
+        assert _recv(phone, "pong")
+
+
+def test_same_phone_rejoins_by_name_and_whoami(games, monkeypatch):
+    # Bildschirm war aus, Browser hat den Zugang verloren (z.B. Anmeldefenster neu): dasselbe Handy (MAC) kommt mit
+    # seinem Namen sofort wieder rein, ein anderes Geraet nicht
+    gc, service = games
+    code = service.hub.room.code
+    mac = {"value": "aa:bb:cc:00:00:07"}
+    monkeypatch.setattr(service, "device_of", lambda ip, *a: mac["value"])
+    assert gc.get("/api/whoami").json() == {}
+    r = gc.post("/api/join", json={"code": code, "name": "Mia"}).json()
+    assert gc.get("/api/whoami").json() == {"name": "Mia", "code": code}
+    with gc.websocket_connect(f"/ws/play?token={r['token']}") as old_phone:
+        _recv(old_phone, "state")
+        mac["value"] = "aa:bb:cc:00:00:08"
+        assert gc.get("/api/whoami").json() == {}
+        other = gc.post("/api/join", json={"code": code, "name": "mia"})
+        assert other.status_code == 400 and "vergeben" in other.json()["detail"]
+        mac["value"] = "aa:bb:cc:00:00:07"
+        again = gc.post("/api/join", json={"code": code, "name": "mia"})
+        assert again.status_code == 200 and again.json()["player_id"] == r["player_id"]
+        assert _recv(old_phone, "replaced")
+    with gc.websocket_connect(f"/ws/play?token={again.json()['token']}") as phone:
+        assert _recv(phone, "state")["you"]["name"] == "Mia"
+    with gc.websocket_connect(f"/ws/play?token={r['token']}") as stale:
+        assert _recv(stale, "invalid")
 
 
 def test_games_end_mode_closes_room(games, client):

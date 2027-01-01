@@ -284,6 +284,14 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   vom Pi-Bildschirm aus (zum Ausprobieren am Laptop: `WAGE_GAMES_HOST_ANY=1` für den Dienst).
 - **Spieler**: Handy ins Spiele-WLAN (QR-Code 1), Spiel öffnen (QR-Code 2 bzw. `http://192.168.60.1:8001`),
   Raumcode und Namen eingeben. Höchstens 10 Spieler; bricht das WLAN weg, geht es mit gleichem Namen weiter.
+  **Wiederverbinden** (Bildschirm aus, WLAN weg): Das Handy schickt alle 10 s ein Lebenszeichen und verbindet sich
+  neu, wenn 25 s nichts vom Pi kam; beim Aufwachen prüft es sofort (wieder drin nach ein paar Sekunden). Der Pi
+  schließt die tote alte Verbindung im Hintergrund, statt bis zu 20 s darauf zu warten. Ist der Zugang im Browser
+  weg (z.B. Anmeldefenster neu geöffnet), erkennt der Pi im Spiele-WLAN dasselbe Handy an seiner MAC-Adresse
+  (ARP-Tabelle, nur im Speicher; nicht im Haus-WLAN, wo Repeater MACs teilen können): Name und Code stehen schon im
+  Formular, und es bekommt seinen Platz samt Punkten sofort zurück. Ein
+  anderes Gerät bekommt einen belegten Namen erst, wenn der Spieler getrennt ist. Die Spielerkacheln am
+  Bildschirm zeigen lange Namen zweizeilig (4 je Reihe); kein Raster der Spiele wird breiter als der Bildschirm.
   **Anmeldefenster:** Nach dem Verbinden mit dem Spiele-WLAN öffnen Handys das Spiel meist von selbst im Fenster
   „Im WLAN anmelden“ (wie in einem Hotel-WLAN; sonst über die Benachrichtigung). Das umgeht die Sperre neuerer
   Android-Versionen, die Chrome ohne Berechtigung „Geräte in der Nähe“ nicht ins lokale Netz lassen

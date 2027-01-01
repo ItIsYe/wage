@@ -1,13 +1,28 @@
 // Handy: Raumcode + Name eingeben, danach live verbunden. Bricht das WLAN kurz weg, geht es mit dem
 // gespeicherten Zugang (Token) automatisch weiter - gleicher Name, gleiche Punkte.
+//
+// Wiederverbinden nach Bildschirm aus / WLAN weg: Das Handy schickt alle 10 s ein Lebenszeichen und baut die
+// Verbindung neu auf, wenn 25 s nichts vom Pi kam. Beim Aufwachen (Bildschirm an, WLAN wieder da) prueft es sofort,
+// denn eine Verbindung von vor dem Einschlafen wirkt oft noch offen, ist aber tot. Geht der Zugang verloren (z.B.
+// Anmeldefenster neu geoeffnet), stehen Name und Code schon im Formular: dasselbe Handy bekommt seinen Platz zurueck.
 'use strict';
 
 const STORE = 'wage-games';
+const NAME_KEY = 'wage-games-name';   // zuletzt benutzter Name, bleibt auch ohne gueltigen Zugang
+const PING_MS = 10000;                 // Lebenszeichen an den Pi
+const DEAD_MS = 25000;                 // so lange ohne Nachricht vom Pi: Verbindung gilt als tot
+const WAKE_CHECK_MS = 4000;            // nach dem Aufwachen: so lange auf die Antwort warten
+const CONNECT_STUCK_MS = 8000;         // Verbindungsaufbau, der so lange haengt, wird neu gestartet
+const HINT_AFTER = 6;                  // Fehlversuche, bis der Hinweis zum WLAN erscheint
 
 let ws = null;
 let session = load();
 let retry = 0;
 let wantConnection = false;
+let lastRx = 0;                        // letzte Nachricht vom Pi (ms)
+let connectAt = 0;                     // Beginn des laufenden Verbindungsaufbaus (ms)
+let retryTimer = null;
+let wakeTimer = null;
 
 function load() {
   try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (_) { return null; }
@@ -29,20 +44,47 @@ function show(view) {
 }
 function status(text) { $('status').textContent = text || ''; }
 
+function rememberName(name) {
+  try { localStorage.setItem(NAME_KEY, name); } catch (_) { /* privater Modus */ }
+}
+function lastName() {
+  try { return localStorage.getItem(NAME_KEY) || ''; } catch (_) { return ''; }
+}
+
 function showJoin(error) {
   wantConnection = false;
-  if (ws) { try { ws.close(); } catch (_) { /* egal */ } }
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  dropSocket();
   show('view-join');
   const params = new URLSearchParams(location.search);
   const code = $('join-code');
   if (!code.value) code.value = (params.get('code') || '').toUpperCase();
-  if (!$('join-name').value && session && session.name) $('join-name').value = session.name;
+  if (!$('join-name').value) $('join-name').value = (session && session.name) || lastName();
   $('join-error').textContent = error || '';
+  $('join-hint').textContent = '';
   status('');
+  prefillFromDevice();
+}
+
+// Kennt der Pi dieses Handy schon (MAC-Adresse)? Dann Name und Code vorbelegen - ein Tippen genuegt.
+async function prefillFromDevice() {
+  try {
+    const res = await fetch('/api/whoami', { cache: 'no-store' });
+    const d = res.ok ? await res.json() : {};
+    if (!d.name || $('view-join').hidden) return;
+    if (!$('join-code').value) $('join-code').value = d.code || '';
+    if (!$('join-name').value) $('join-name').value = d.name;
+    if ($('join-name').value.trim().toLowerCase() === d.name.toLowerCase()) {
+      $('join-hint').textContent = `Du warst schon als „${d.name}“ dabei – tippe auf „Mitspielen“, deine Punkte bleiben.`;
+    }
+  } catch (_) { /* egal: dann eben von Hand */ }
 }
 
 function showClosed(title, text) {
   wantConnection = false;
+  clearTimeout(retryTimer);
+  retryTimer = null;
   save(null);
   $('closed-title').textContent = title;
   $('closed-text').textContent = text || '';
@@ -185,14 +227,86 @@ function render(s) {
   status(`Raum ${s.room.code} · ${s.room.players.length}/${s.room.max} Spieler`);
 }
 
+// Alte Verbindung loslassen: ihre Ereignisse (auch ein spaetes "replaced") duerfen nichts mehr ausloesen
+function dropSocket() {
+  if (!ws) return;
+  const old = ws;
+  ws = null;
+  old.onopen = null;
+  old.onmessage = null;
+  old.onclose = null;
+  old.onerror = null;
+  try { old.close(); } catch (_) { /* egal */ }
+}
+
+function scheduleRetry() {
+  if (retryTimer || !wantConnection) return;
+  retry += 1;
+  status(retry >= HINT_AFTER
+    ? 'Keine Verbindung zum Spiel – ist das Handy noch im Spiele-WLAN? Mit deinem Namen kommst du jederzeit wieder rein.'
+    : 'Verbindung weg – verbinde neu …');
+  retryTimer = setTimeout(() => { retryTimer = null; connect(); }, Math.min(1000 * retry, 5000));
+}
+
+function reconnectNow() {
+  if (!wantConnection) return;
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  clearTimeout(wakeTimer);
+  wakeTimer = null;
+  connect();
+}
+
+// Bildschirm wieder an, WLAN wieder da: Verbindung sofort pruefen statt auf den naechsten Versuch zu warten
+function checkAlive() {
+  if (!wantConnection) return;
+  if (!ws || ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) { reconnectNow(); return; }
+  if (ws.readyState === WebSocket.CONNECTING) {
+    if (Date.now() - connectAt > CONNECT_STUCK_MS) reconnectNow();
+    return;
+  }
+  const sent = Date.now();
+  try { ws.send(JSON.stringify({ action: 'ping' })); } catch (_) { reconnectNow(); return; }
+  clearTimeout(wakeTimer);
+  wakeTimer = setTimeout(() => { wakeTimer = null; if (lastRx < sent) reconnectNow(); }, WAKE_CHECK_MS);
+}
+
+// Lebenszeichen: merkt eine tote Verbindung auch, wenn der Browser es selbst nicht meldet
+setInterval(() => {
+  if (!wantConnection || !ws) return;
+  if (ws.readyState === WebSocket.CONNECTING) {
+    if (Date.now() - connectAt > CONNECT_STUCK_MS) reconnectNow();
+    return;
+  }
+  if (ws.readyState !== WebSocket.OPEN) return;
+  if (Date.now() - lastRx > DEAD_MS) { reconnectNow(); return; }
+  try { ws.send(JSON.stringify({ action: 'ping' })); } catch (_) { /* onclose kuemmert sich */ }
+}, PING_MS);
+
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkAlive(); });
+window.addEventListener('pageshow', checkAlive);
+window.addEventListener('online', checkAlive);
+window.addEventListener('focus', checkAlive);
+
 function connect() {
   if (!session) { showJoin(); return; }
   wantConnection = true;
-  ws = new WebSocket(`ws://${location.host}/ws/play?token=${encodeURIComponent(session.token)}`);
-  ws.onopen = () => { retry = 0; };
-  ws.onmessage = (ev) => {
+  dropSocket();
+  connectAt = Date.now();
+  const sock = new WebSocket(`ws://${location.host}/ws/play?token=${encodeURIComponent(session.token)}`);
+  ws = sock;
+  sock.onopen = () => { if (sock !== ws) return; retry = 0; lastRx = Date.now(); };
+  sock.onclose = () => {
+    if (sock !== ws) return;
+    ws = null;
+    scheduleRetry();
+  };
+  sock.onmessage = (ev) => {
+    if (sock !== ws) return;
+    lastRx = Date.now();
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    if (msg.type === 'pong') return;
     if (msg.type === 'state') render(msg);
     else if (msg.type === 'game_event') {
       // Laufzeitmessung (Buzzer): sofort zurueck, sonst Live-Ereignis des Spiels (Montagsmaler)
@@ -205,12 +319,6 @@ function connect() {
     else if (msg.type === 'kicked') showClosed('Entfernt', msg.message);
     else if (msg.type === 'replaced') showClosed('Anderes Gerät', msg.message);
   };
-  ws.onclose = () => {
-    if (!wantConnection) return;
-    retry += 1;
-    status('Verbindung weg – verbinde neu …');
-    setTimeout(connect, Math.min(1000 * retry, 5000));
-  };
 }
 
 async function join(ev) {
@@ -218,6 +326,7 @@ async function join(ev) {
   const btn = $('join-btn');
   btn.disabled = true;
   $('join-error').textContent = '';
+  $('join-hint').textContent = '';
   try {
     const res = await fetch('/api/join', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -226,6 +335,7 @@ async function join(ev) {
     const d = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `Fehler ${res.status}`);
     save({ token: d.token, code: d.code, name: $('join-name').value.trim() });
+    rememberName($('join-name').value.trim());
     history.replaceState(null, '', `/?code=${d.code}`);
     connect();
   } catch (e) {
