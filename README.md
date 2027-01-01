@@ -58,7 +58,7 @@ Gekaufte Teile (Bezug: Amazon). Pins und Verkabelung stehen in den Hardware-Absc
 | USB-C-Einbaubuchse | 2-polig, 3 A, Schnappbefestigung (KUOQIY) | 2 |
 | Kippschalter | rund, KCD1, 2 Pin, ein/aus (Hanibos) | offen |
 | Stromkabel | USB-C-Stecker 90° auf offenes Ende, 22 AWG, 5 V 3 A (RUNCCI-YUN) | offen |
-| Stromversorgung | Powerbank (Waage bisher 22 W) | Modell offen |
+| Stromversorgung | Powerbank Hinne, 10 000 mAh, eingebaute Ladekabel, Anzeige, 15 × 6,9 × 1,8 cm (Waage bisher mit 22 W angegeben) | 1 |
 
 ## Branch
 
