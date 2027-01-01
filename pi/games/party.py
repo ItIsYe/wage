@@ -6,7 +6,7 @@ Wer wuerde eher ...?
   der Meistgenannten), bekommt MAJORITY_POINTS. Am Ende: Endstand und wer am haeufigsten genannt wurde.
 
 Reaktions-Buzzer
-  "Achtung" (LEDs rot), nach 2-6 s zufaellig das Startsignal: Bildschirm, LEDs und Handys werden gruen. Wer
+  "Achtung" (LEDs pink pulsierend), nach 2-6 s zufaellig das Startsignal: Bildschirm, LEDs und Handys werden gruen. Wer
   zuerst drueckt, gewinnt die Runde. Wer vorher drueckt, hat einen Fehlstart (Abzug). Gemessen wird beim Pi:
   Ankunft des Drucks minus Startsignal minus halbe Laufzeit des WLANs zu diesem Handy (per Ping gemessen),
   damit ein langsameres Handy keinen Nachteil hat.

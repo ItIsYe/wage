@@ -247,7 +247,7 @@ def release_strip(strip) -> None:
 
 
 # So viele Status-Abfragen in Folge duerfen an der Datenbank scheitern (z.B. "database is locked" waehrend
-# eines Backups), bevor die LEDs rot zeigen. Ein einzelner Fehler soll nicht kurz rot aufblitzen.
+# eines Backups), bevor die LEDs den Fehler zeigen (pink). Ein einzelner Fehler soll nicht kurz aufblitzen.
 DB_ERROR_RED_AFTER = 5
 
 
@@ -504,7 +504,7 @@ if __name__ == "__main__":
                         current_status = "event:run_received"
                     status = current_status
                 except sqlite3.Error:
-                    # Datenbank nicht lesbar: erst nach mehreren Fehlern in Folge rot anzeigen (Strip bleibt in Betrieb)
+                    # Datenbank nicht lesbar: erst nach mehreren Fehlern in Folge den Fehler (pink) anzeigen (Strip bleibt in Betrieb)
                     db_errors += 1
                     if db_errors >= DB_ERROR_RED_AFTER:
                         status = "error:red"
