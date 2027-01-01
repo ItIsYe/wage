@@ -49,12 +49,12 @@ Gekaufte Teile (Bezug: Amazon). Pins und Verkabelung stehen in den Hardware-Absc
 | WLAN-Stick | TP-Link Archer T2U Nano (AC600) – Haus- bzw. Spiele-WLAN | 1 |
 | OLED | 0,96″, 128×64, I2C, SSD1315, gelb/blau (GERUI, 4er-Pack) – in den Einstellungen Typ „SSD1306“ wählen | 1 |
 | LED-Rahmen (4 Ringe, 324 LEDs) | WS2812B-COB-Streifen, 5 V, 5 mm breit (TOPAI) | 324 LEDs |
+| USB-A-Einbaubuchse | 2-Draht, 3 A, Schnappbefestigung (RUNCCI-YUN) | 1 |
 
 **An beiden Geräten**
 
 | Teil | Typ / Produkt | Menge je Gerät |
 |---|---|---|
-| USB-A-Einbaubuchse | 2-Draht, 3 A, Schnappbefestigung (RUNCCI-YUN) | 1 |
 | USB-C-Einbaubuchse | 2-polig, 3 A, Schnappbefestigung (KUOQIY) | 2 |
 | Kippschalter | rund, KCD1, 2 Pin, ein/aus (Hanibos) | 1 |
 | Stromkabel | USB-C-Stecker 90° auf offenes Ende, 25 cm, 22 AWG, 5 V 3 A (RUNCCI-YUN) | 1 |
