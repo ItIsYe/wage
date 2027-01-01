@@ -196,8 +196,12 @@ function tickTimer() {
 }
 setInterval(tickTimer, 200);
 
+let rulesGameId = '';
 function render(s) {
   if (!s.you || !s.room) return;
+  rulesGameId = s.game_id && s.game ? s.game_id : '';
+  $('rules-btn').hidden = !rulesGameId;
+  if (!rulesGameId) closeRules();
   if (s.game_id && s.game) {
     show('view-game');
     if (s.game_id === 'quiz') renderQuiz(s.game, s.you);
@@ -352,6 +356,7 @@ function leave() {
 }
 
 $('join-form').addEventListener('submit', join);
+loadRules().catch(() => {});   // Anleitungen vorab holen, damit der Knopf sofort reagiert
 $('join-code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
 
 // Mit gespeichertem Zugang direkt weiter, wenn der Code passt (oder keiner in der Adresse steht)

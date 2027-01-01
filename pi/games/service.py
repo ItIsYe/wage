@@ -506,6 +506,12 @@ def health():
     return {"ok": True, "mode": hub.mode, "room": hub.room.code if hub.room else None}
 
 
+@app.get("/api/rules")
+def game_rules():
+    """Anleitungen aller Spiele (Knopf "Anleitung" am Bildschirm und am Handy)."""
+    return {"games": catalog.rules()}
+
+
 @app.get("/qr.svg", include_in_schema=False)
 def qr_svg(text: str):
     if not text or len(text) > 300:

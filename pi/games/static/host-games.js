@@ -199,6 +199,7 @@ function renderWheel(g) {
   $('wheel-bottom').innerHTML = `<button class="secondary" onclick="send({action:'end_game'})">Spiel beenden</button>
     <div class="spacer"></div>${g.phase === 'go' ? '<button class="secondary" onclick="send({action:\'game\',cmd:\'skip\'})">Überspringen</button>' : ''}${spinBtn}`;
   placeJoinMini();
+  placeRulesButton();
   tickWait();
 }
 

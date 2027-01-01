@@ -1733,6 +1733,48 @@ def test_engine_helpers():
     assert [x["place"] for x in rows] == [1, 1, 3] and rows[0]["round"] in (0, 3) and rows[2]["points"] == 0
 
 
+def test_every_game_has_rules(games):
+    """Jedes Spiel hat eine Anleitung (3-6 Stichpunkte); Bildschirm und Handys holen sie ueber /api/rules."""
+    gc, service = games
+    from games import catalog
+    assert set(catalog.RULES) == {g["id"] for g in catalog.GAMES}
+    for gid, items in catalog.RULES.items():
+        assert 3 <= len(items) <= 6 and all(isinstance(t, str) and 10 < len(t) < 240 for t in items), gid
+    data = gc.get("/api/rules").json()["games"]
+    assert set(data) == set(catalog.RULES)
+    assert data["slf"]["title"] == "Stadt-Land-Fluss" and data["slf"]["rules"] == catalog.RULES["slf"]
+    assert "rules" not in catalog.public()[0]           # nicht im Lobby-Zustand, der bei jeder Aenderung rausgeht
+
+
+def test_rules_match_game_constants():
+    """Zahlen in den Anleitungen passen zu den Spielen (damit sie beim Aendern der Punkte nicht veralten)."""
+    from games import board, draw, party, party2, potato, quiz, scale_bet, scale_duel, scale_relay, ships, slf, werwolf
+    from games.catalog import RULES
+
+    def has(gid, *numbers):
+        text = " ".join(RULES[gid])
+        for n in numbers:
+            assert str(n) in text, (gid, n)
+
+    has("quiz", 500, *quiz.ESTIMATE_POINTS, quiz.ESTIMATE_REST, quiz.EXACT_BONUS)
+    has("slf", slf.POINTS_ALONE, slf.POINTS_UNIQUE, slf.POINTS_DOUBLE, slf.STOP_SECONDS)
+    has("draw", draw.GUESS_BASE, draw.GUESS_SPEED, draw.DRAWER_PER_GUESS)
+    has("wwe", party.MAJORITY_POINTS)
+    has("buzzer", *party.PLACE_POINTS, -party.FALSE_START, int(party.WINDOW_SECONDS))
+    has("bluff", party2.TRUTH_POINTS, party2.FOOL_POINTS)
+    has("undercover", party2.UC_CIVIL_WIN, party2.UC_UNDERCOVER_WIN)
+    has("tabu", party2.TEAM_POINTS)
+    has("potato", potato.SURVIVE_POINTS, potato.WORD_POINTS)
+    has("werwolf", werwolf.WIN_POINTS)
+    for gid in ("connect4", "tictactoe"):
+        has(gid, board.TURN_SECONDS, board.ROUND_POINTS, board.DRAW_POINTS, board.MATCH_BONUS)
+    has("ships", ships.WIN_POINTS, ships.PLACE_SECONDS, ships.TURN_SECONDS)
+    has("scale_duel", scale_duel.DUEL_WIN, scale_duel.DUEL_TIE)
+    has("timebet", *scale_bet.BET_POINTS, scale_bet.BET_EXACT_BONUS)
+    has("relay", scale_relay.RELAY_WIN, scale_relay.RELAY_FASTEST)
+    assert werwolf.deal(7).count("wolf") == 2 and werwolf.deal(6).count("wolf") == 1
+
+
 def test_host_state_without_catalog_during_game(games):
     gc, service = games
     hub = service.hub
