@@ -7,11 +7,17 @@ Rundenstand -> naechste Runde ... -> Endstand.
 Gueltig ist zunaechst jede Antwort, die mit dem Buchstaben anfaengt (Ae/Oe/Ue zaehlen als A/O/U);
 die Spielleitung kann am Pi-Bildschirm umentscheiden.
 Punkte je Kategorie: einzige gueltige Antwort 20, sonst einmalige 10, doppelte 5, ungueltig/leer 0.
+
+Tippfehler (games/spelling.py): Antworten, die sich nur durch einen Tippfehler unterscheiden (Tulpe/Tullpe), zaehlen
+als doppelt; die Spielleitung kann das mit "nicht gleich" trennen. Kennt das Woerterbuch eine sehr nahe Korrektur,
+steht sie als Hinweis an der Antwort - die Punkte aendert das nicht. Das Woerterbuch nur bei Land, Tier, Beruf, Essen
+und Getraenk (bei Eigennamen schlaegt es Unsinn vor).
 """
 from __future__ import annotations
 
 import random
 
+from . import spelling
 from .engine import Game, ranking
 from .rooms import Room
 
@@ -26,6 +32,9 @@ STOP_SECONDS = 10
 GRACE_SECONDS = 1.5      # letzte Eingaben der Handys duerfen noch ankommen, bevor geprueft wird
 MAX_LEN = 40
 POINTS_ALONE, POINTS_UNIQUE, POINTS_DOUBLE = 20, 10, 5
+# Woerterbuch nur bei Kategorien, die es gut kennt. Bei Eigennamen schlaegt es mehr Unsinn vor, als es hilft
+# (Kevin -> Kein, Bad Homburg -> Bad Hofburg); dort gilt nur der Tippfehler-Vergleich der Antworten untereinander.
+DICTIONARY_CATEGORIES = {"Land", "Tier", "Beruf", "Essen", "Getränk"}
 
 
 def normalize(text: str) -> str:
@@ -53,6 +62,7 @@ class StadtLandFluss(Game):
         self.set_id = opts.get("categories") if opts.get("categories") in CATEGORY_SETS else "classic"
         self.categories = list(CATEGORY_SETS[self.set_id][1])
         self.letters = self.rng.sample(LETTERS, self.rounds)
+        spelling.warm_up()               # Woerterbuch im Hintergrund laden, bis zur ersten Pruefung ist es da
         self.round = 0
         self.total: dict[str, int] = {}
         self.round_points: dict[str, int] = {}
@@ -64,6 +74,7 @@ class StadtLandFluss(Game):
         self.letter = self.letters[self.round - 1]
         self.answers: dict[str, list[str]] = {}
         self.invalid: set[tuple[str, int]] = set()
+        self.separate: set[tuple[str, int]] = set()    # von der Spielleitung getrennt ("nicht gleich")
         self.phase = "write"
         self.deadline = now + self.seconds
         self.stopped_by: str | None = None
@@ -80,18 +91,43 @@ class StadtLandFluss(Game):
         ans = self.answers.get(pid)
         return bool(ans and ans[k].strip()) and (pid, k) not in self.invalid
 
+    def _exact(self, a: str, b: str) -> bool:
+        return normalize(a) == normalize(b) or spelling.fold(a) == spelling.fold(b)
+
+    def _groups(self, k: int) -> dict[str, set[str]]:
+        """Gleiche Antworten einer Kategorie: Spieler -> alle Spieler mit derselben Antwort (auch mit Tippfehler).
+        Nur gueltige Antworten. Von der Spielleitung getrennte Antworten sind nur noch mit exakt gleichen gleich."""
+        valid = [pid for pid in self.answers if self._valid(pid, k)]
+        use_dict = self.categories[k] in DICTIONARY_CATEGORIES
+        parent = {pid: pid for pid in valid}
+
+        def root(p: str) -> str:
+            while parent[p] != p:
+                parent[p] = parent[parent[p]]
+                p = parent[p]
+            return p
+
+        for i, a in enumerate(valid):
+            for b in valid[i + 1:]:
+                ta, tb = self.answers[a][k], self.answers[b][k]
+                same = self._exact(ta, tb) or (
+                    (a, k) not in self.separate and (b, k) not in self.separate
+                    and spelling.same_answer(ta, tb, use_dict))
+                if same:
+                    parent[root(a)] = root(b)
+        groups: dict[str, set[str]] = {}
+        for pid in valid:
+            groups.setdefault(root(pid), set()).add(pid)
+        return {pid: groups[root(pid)] for pid in valid}
+
     def _score_round(self) -> dict[str, int]:
         pts = {pid: 0 for pid in self.answers}
         for k in range(len(self.categories)):
-            valid = [pid for pid in self.answers if self._valid(pid, k)]
-            counts: dict[str, int] = {}
-            for pid in valid:
-                key = normalize(self.answers[pid][k])
-                counts[key] = counts.get(key, 0) + 1
-            for pid in valid:
-                if len(valid) == 1:
+            groups = self._groups(k)
+            for pid, members in groups.items():
+                if len(groups) == 1:
                     pts[pid] += POINTS_ALONE
-                elif counts[normalize(self.answers[pid][k])] == 1:
+                elif len(members) == 1:
                     pts[pid] += POINTS_UNIQUE
                 else:
                     pts[pid] += POINTS_DOUBLE
@@ -141,6 +177,15 @@ class StadtLandFluss(Game):
             if key[0] in self.answers and self.answers[key[0]][key[1]].strip():
                 self.invalid ^= {key}
                 return True
+        elif cmd == "split" and self.phase == "review":
+            # "nicht gleich": als Tippfehler zusammengefasste Antwort wieder eigenstaendig (und zurueck)
+            key = (str(msg.get("player", "")), self.review_index)
+            if key in self.separate:
+                self.separate.discard(key)
+                return True
+            if key[0] in self.answers and self._valid(*key) and self._fuzzy_partner(*key) is not None:
+                self.separate.add(key)
+                return True
         elif cmd == "next":
             if self.phase == "write":
                 self._to_review()                # Runde vorzeitig beenden
@@ -161,19 +206,45 @@ class StadtLandFluss(Game):
         p = self.room.players.get(pid)
         return p.name if p else "?"
 
+    def _fuzzy_partner(self, pid: str, k: int) -> str | None:
+        """Antwort eines anderen, die nur wegen eines Tippfehlers als gleich gilt (bzw. ohne Trennung gelten wuerde)."""
+        mine = self.answers[pid][k]
+        use_dict = self.categories[k] in DICTIONARY_CATEGORIES
+        for other in self.answers:
+            if other == pid or not self._valid(other, k):
+                continue
+            theirs = self.answers[other][k]
+            if not self._exact(mine, theirs) and spelling.same_answer(mine, theirs, use_dict):
+                return theirs
+        return None
+
+    @staticmethod
+    def _main_spelling(texts: list[str]) -> str:
+        """Haeufigste Schreibweise einer Gruppe; bei Gleichstand die ohne Tippfehler-Hinweis, gross vor klein."""
+        keys = [spelling.fold(t) for t in texts]
+        return min(texts, key=lambda t: (-keys.count(spelling.fold(t)), spelling.hint(t) is not None,
+                                         not t[:1].isupper(), t))
+
     def _review_entries(self) -> list[dict]:
         k = self.review_index
-        counts: dict[str, int] = {}
-        for pid in self.answers:
-            if self._valid(pid, k):
-                key = normalize(self.answers[pid][k])
-                counts[key] = counts.get(key, 0) + 1
+        groups = self._groups(k)
+        use_dict = self.categories[k] in DICTIONARY_CATEGORIES
         out = []
         for pid in sorted(self.answers, key=lambda x: self._name(x).casefold()):
             a = self.answers[pid][k]
             valid = self._valid(pid, k)
+            members = groups.get(pid, set())
+            # Tippfehler-Variante? Dann steht an ihr die Hauptschreibweise der Gruppe ("≈ wie Tulpe"); nur Varianten
+            # lassen sich trennen, die Hauptschreibweise selbst zeigt nur "doppelt"
+            main = self._main_spelling([self.answers[o][k] for o in members]) if len(members) > 1 else a
+            same_as = main if spelling.fold(main) != spelling.fold(a) else None
+            separate = (pid, k) in self.separate
             out.append({"player": pid, "name": self._name(pid), "answer": a, "valid": valid,
-                        "double": valid and counts.get(normalize(a), 0) > 1})
+                        "double": valid and len(members) > 1, "same_as": same_as, "separate": separate,
+                        "can_split": valid and (same_as is not None or (separate and self._fuzzy_partner(pid, k) is not None)),
+                        # Vorschlag aus dem Woerterbuch nur, wenn die Antwort nicht schon als Variante einer anderen
+                        # gilt - sonst widersprechen sich die Hinweise (Tischer: "≈ wie Tischler", Woerterbuch: Fischer)
+                        "hint": spelling.hint(a) if (use_dict and a.strip() and same_as is None) else None})
         return out
 
     def _base(self, now: float) -> dict:

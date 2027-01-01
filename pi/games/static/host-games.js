@@ -269,9 +269,17 @@ function renderSlf(g) {
     return;
   }
   if (g.phase === 'review') {
-    const tiles = g.entries.map((e) => `<button class="slf-entry ${e.valid ? '' : 'bad'} ${e.answer ? '' : 'empty'}"
-        onclick="send({action:'game',cmd:'toggle',player:'${esc(e.player)}'})" ${e.answer ? '' : 'disabled'}>
-        <small>${esc(e.name)}</small><b>${esc(e.answer || '—')}</b>${e.double ? '<i>doppelt</i>' : ''}</button>`).join('');
+    // Antippen = gueltig/ungueltig. Tippfehler: "≈ wie …" (zaehlt als doppelt, "nicht gleich" trennt) und
+    // Vorschlag aus dem Woerterbuch ("Tippfehler? → …"; aendert keine Punkte)
+    const tiles = g.entries.map((e) => {
+      const click = e.answer ? `onclick="send({action:'game',cmd:'toggle',player:'${esc(e.player)}'})"` : '';
+      const same = e.same_as ? `<span class="slf-note">≈ wie „${esc(e.same_as)}“</span>` : '';
+      const apart = e.separate ? '<span class="slf-note">getrennt</span>' : '';
+      const hint = e.hint && e.valid ? `<span class="slf-note slf-hint">Tippfehler? → ${esc(e.hint)}</span>` : '';
+      const split = e.can_split ? `<button class="slf-split" onclick="event.stopPropagation();send({action:'game',cmd:'split',player:'${esc(e.player)}'})">${e.separate ? 'doch gleich' : 'nicht gleich'}</button>` : '';
+      return `<div class="slf-entry ${e.valid ? '' : 'bad'} ${e.answer ? '' : 'empty'}" ${click}>
+        <small>${esc(e.name)}</small><b>${esc(e.answer || '—')}</b>${same}${apart}${hint}${split}${e.double ? '<i>doppelt</i>' : ''}</div>`;
+    }).join('');
     const last = g.review_index + 1 >= g.categories.length;
     $('game-view').innerHTML = `${top}<div></div>
       <div class="slf-review">

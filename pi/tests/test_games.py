@@ -749,6 +749,109 @@ def test_slf_scoring_stop_and_review():
     assert g.on_host({"cmd": "next"}, 23) and g.phase == "write" and g.round == 2
 
 
+class _FakeDictionary:
+    """Kleines Woerterbuch fuer die Tests (wie pyspellchecker: in / correction, klein geschrieben)."""
+    WORDS = {"tulpe", "tiger", "taube", "tischler", "toaster"}
+
+    def __contains__(self, w):
+        return w in self.WORDS
+
+    def correction(self, w):
+        from games.spelling import distance
+        near = [x for x in self.WORDS if distance(x, w) <= 1]
+        return near[0] if near else w
+
+
+@pytest.fixture()
+def fake_dictionary():
+    from games import spelling
+    spelling.set_checker(_FakeDictionary())
+    yield
+    spelling.set_checker(None)
+
+
+def test_spelling_similar_and_hint(fake_dictionary):
+    from games import spelling
+    assert spelling.similar("Tulpe", "Tullpe") and spelling.similar("Hamburg", "Hambrug")   # doppelt / vertauscht
+    assert spelling.similar("Bär", "Baer") and spelling.similar("new york", "New-York")
+    assert not spelling.similar("Hund", "Hand") and not spelling.similar("Rom", "Rot")       # kurze Woerter exakt
+    assert not spelling.similar("Tulpe", "Tulpenbaum") and not spelling.similar("", "Tulpe")
+    assert spelling.hint("Tullpe") == "Tulpe" and spelling.hint("tullpe") == "tulpe"
+    assert spelling.hint("Tulpe") is None and spelling.hint("Detmold") is None and spelling.hint("Tuc") is None
+    assert spelling.hint("Bunte Tullpe") == "Bunte Tulpe"
+    # zwei verschiedene Tippfehler desselben Worts: ueber das Woerterbuch gleich, ohne Woerterbuch nicht
+    assert spelling.same_answer("Tullpe", "Tulpee") and not spelling.same_answer("Tullpe", "Tulpee", use_dictionary=False)
+
+
+def test_slf_typo_counts_as_double_and_can_be_split(fake_dictionary):
+    import random
+    from games.slf import POINTS_DOUBLE, POINTS_UNIQUE, StadtLandFluss
+    r = Room("SLFT")
+    ps = [r.join("SLFT", n) for n in ("Anna", "Ben", "Carla", "Dora")]
+    for p in ps:
+        p.connected = True
+    g = StadtLandFluss(r, {"rounds": 3, "categories": "classic"}, now=0.0, rng=random.Random(1))
+    g.letter = "T"
+    tier = g.categories.index("Tier")
+    answers = {"Anna": "Tulpe", "Ben": "Tullpe", "Carla": "Tigre", "Dora": "tulpe"}
+    for p in ps:
+        row = [""] * len(g.categories)
+        row[tier] = answers[p.name]
+        g.on_player(p.id, {"answers": row}, 1)
+    g.on_host({"cmd": "next"}, 2)                          # Schreiben beenden
+    for _ in range(tier):
+        g.on_host({"cmd": "next"}, 3)
+    assert g.review_index == tier
+    e = {x["name"]: x for x in g.host_view(3)["entries"]}
+    assert e["Anna"]["double"] and e["Ben"]["double"] and e["Dora"]["double"] and not e["Carla"]["double"]
+    # Ben: Variante von "Tulpe" (der Hinweis steckt schon darin, kein zweiter aus dem Woerterbuch)
+    assert e["Ben"]["same_as"] == "Tulpe" and e["Ben"]["can_split"] and e["Ben"]["hint"] is None
+    assert e["Dora"]["same_as"] is None and not e["Dora"]["can_split"] and e["Anna"]["same_as"] is None
+    # Carla allein mit Tippfehler: Vorschlag aus dem Woerterbuch, Punkte unveraendert
+    assert e["Carla"]["hint"] == "Tiger" and e["Carla"]["same_as"] is None
+    assert g._score_round()[ps[1].id] == POINTS_DOUBLE
+    # Spielleitung: "nicht gleich" -> Ben zaehlt einmalig, Anna und Dora bleiben doppelt (exakt gleich)
+    assert g.on_host({"cmd": "split", "player": ps[1].id}, 4)
+    e = {x["name"]: x for x in g.host_view(4)["entries"]}
+    assert not e["Ben"]["double"] and e["Ben"]["separate"] and e["Ben"]["can_split"] and e["Anna"]["double"]
+    pts = g._score_round()
+    assert pts[ps[1].id] == POINTS_UNIQUE and pts[ps[0].id] == POINTS_DOUBLE and pts[ps[2].id] == POINTS_UNIQUE
+    assert not g.on_host({"cmd": "split", "player": ps[2].id}, 5)   # Tiger ist mit niemandem zusammengefasst
+    assert g.on_host({"cmd": "split", "player": ps[1].id}, 5)       # "doch gleich"
+    assert g._score_round()[ps[1].id] == POINTS_DOUBLE
+
+
+def test_slf_no_dictionary_for_names(fake_dictionary):
+    import random
+    from games.slf import StadtLandFluss
+    r = Room("SLFN")
+    a, b = r.join("SLFN", "Anna"), r.join("SLFN", "Ben")
+    g = StadtLandFluss(r, {"rounds": 3, "categories": "classic"}, now=0.0, rng=random.Random(1))
+    g.letter = "T"
+    name = g.categories.index("Name")
+    for p, ans in ((a, "Tullpe"), (b, "Tulpee")):
+        row = [""] * len(g.categories)
+        row[name] = ans
+        g.on_player(p.id, {"answers": row}, 1)
+    g.on_host({"cmd": "next"}, 2)
+    for _ in range(name):
+        g.on_host({"cmd": "next"}, 3)
+    e = {x["name"]: x for x in g.host_view(3)["entries"]}
+    assert e["Anna"]["hint"] is None and not e["Anna"]["double"]    # kein Woerterbuch bei Namen
+
+
+def test_real_dictionary_hints():
+    pytest.importorskip("spellchecker")
+    from spellchecker import SpellChecker
+    from games import spelling
+    spelling.set_checker(SpellChecker(language="de", distance=1))
+    try:
+        assert spelling.hint("Tullpe") == "Tulpe" and spelling.hint("Fankreich") == "Frankreich"
+        assert spelling.hint("Elefnat") == "Elefant" and spelling.hint("Tulpe") is None
+    finally:
+        spelling.set_checker(None)
+
+
 def test_slf_final_after_rounds():
     import random
     from games.slf import StadtLandFluss
