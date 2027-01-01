@@ -23,6 +23,43 @@ wage/
 | Pi – LED-Rahmen | WS2812B-Ringe nach 3D-Modell: Muster je Zustand (25 Bilder/s), Spiel-Lichter, Testlicht, Strombegrenzung (bei Unterspannung automatisch gesenkt) |
 | Pi – Spiele | Minispiele (Quiz, Stadt-Land-Fluss, Montagsmaler, Werwolf, Kombi-Spiele mit der Waage …): Pi-Bildschirm ist Spielleiter, Handys sind Controller |
 
+## Stückliste
+
+Gekaufte Teile (Bezug: Amazon). Pins und Verkabelung stehen in den Hardware-Abschnitten von
+[`wage-esp32/README.md`](wage-esp32/README.md#hardware) und [`pi/README.md`](pi/README.md#hardware).
+
+**Waage**
+
+| Teil | Typ / Produkt | Menge |
+|---|---|---|
+| Mikrocontroller | ESP32-Entwicklungsboard, ESP-WROOM-32, CP2102, 38 Pins, USB-C (DUBEUYEW) – in PlatformIO `esp32dev` | 1 |
+| Wägezellen | 1-kg-Wägezelle mit HX711-Modul (Geekstory, Set) | 2 |
+| OLED | 1,3″, 128×64, I2C, SH1106 (AZDelivery) | 1 |
+| LED-Ring 1 (160 LEDs) | WS2812B-COB-Streifen, 5 V, 5 mm breit (TOPAI) | 160 LEDs |
+| LED-Ring 2 (24 LEDs) | WS2812B-Ring, 24 LEDs, 5 V (TOPXCDZ) | 1 |
+| Pegelwandler | SN74AHCT125N, DIP-14 (je Ring ein Gatter) | 1 |
+| Pufferkondensatoren | Elko 1000 µF, 16 V (parallel an der 5-V-Versorgung) | 4 |
+
+**Raspberry Pi**
+
+| Teil | Typ / Produkt | Menge |
+|---|---|---|
+| Rechner | Raspberry Pi 4 Model B, 8 GB | 1 |
+| Bildschirm | ROADOM 7″ Touch, 1024×600 IPS, HDMI, Lautsprecher eingebaut | 1 |
+| WLAN-Stick | TP-Link Archer T2U Nano (AC600) – Haus- bzw. Spiele-WLAN | 1 |
+| OLED | 0,96″, 128×64, I2C, SSD1315, gelb/blau (GERUI, 4er-Pack) – in den Einstellungen Typ „SSD1306“ wählen | 1 |
+| LED-Rahmen (4 Ringe, 324 LEDs) | WS2812B-COB-Streifen, 5 V, 5 mm breit (TOPAI) | 324 LEDs |
+
+**An beiden Geräten**
+
+| Teil | Typ / Produkt | Menge je Gerät |
+|---|---|---|
+| USB-A-Einbaubuchse | 2-Draht, 3 A, Schnappbefestigung (RUNCCI-YUN) | 1 |
+| USB-C-Einbaubuchse | 2-polig, 3 A, Schnappbefestigung (KUOQIY) | 2 |
+| Kippschalter | rund, KCD1, 2 Pin, ein/aus (Hanibos) | offen |
+| Stromkabel | USB-C-Stecker 90° auf offenes Ende, 22 AWG, 5 V 3 A (RUNCCI-YUN) | offen |
+| Stromversorgung | Powerbank (Waage bisher 22 W) | Modell offen |
+
 ## Branch
 
 Aktiver Entwicklungsbranch: `beta`. Änderungen kommen über Pull Requests mit CI.
@@ -46,5 +83,6 @@ Updates des Pi: **Konfiguration → 5) System-Update** im Webinterface. Firmware
 
 ## Dokumentation
 
+- Stückliste: [oben](#stückliste)
 - Waage / ESP32: [`wage-esp32/README.md`](wage-esp32/README.md) – Hardware, Konfiguration, Schnittstelle, LED-Muster, Diagnose
 - Raspberry Pi: [`pi/README.md`](pi/README.md) – Dienste, Netzwerk, Spiele, LED-Rahmen, Ton, Energiesparen, Gesundheit, Sicherung, API, Fehlerbehebung
