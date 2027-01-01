@@ -128,9 +128,6 @@ class CachedReader:
             self._at = now
         return self._values
 
-    def invalidate(self) -> None:
-        self._at = None
-
     def prime(self, values: dict[str, str], hold: float = 0.0) -> None:
         """Stand vorgeben (Tests): gilt hold Sekunden lang statt ttl."""
         self._values = dict(values)
@@ -152,6 +149,3 @@ class ChangeWriter:
             self._written[key] = value
             return True
         return False
-
-    def forget(self, key: str) -> None:
-        self._written.pop(key, None)

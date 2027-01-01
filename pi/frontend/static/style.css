@@ -65,7 +65,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a { color: #7fb0ff; }
-.num, .kpi, td, .tnum { font-variant-numeric: tabular-nums; }
+.num, td { font-variant-numeric: tabular-nums; }
 svg.i { width: 20px; height: 20px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 1.8;
         stroke-linecap: round; stroke-linejoin: round; }
 
@@ -167,16 +167,6 @@ h3 { font-size: .72rem; font-weight: 700; margin: 0 0 10px; color: var(--text-3)
 .pill .dot { box-shadow: none; width: 7px; height: 7px; }
 
 /* === Kennzahlen === */
-.kpi {
-  font-size: clamp(1.25rem, 3.2vw, 1.9rem);
-  font-weight: 700;
-  color: #fff;
-  line-height: 1.15;
-  margin: 4px 0 6px;
-  letter-spacing: -.01em;
-  overflow-wrap: break-word;
-  word-break: break-word;
-}
 .stat-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .stat { padding: 2px 20px; border-left: 1px solid var(--line); min-width: 0; }
 .stat:first-child { border-left: 0; padding-left: 0; }
@@ -213,8 +203,6 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #8fb8ff; outline-offset: 2px; }
 button.btn-danger    { background: var(--err); }
 button.btn-danger:hover:not(:disabled) { background: #dc3c45; }
-button.btn-ok        { background: #16a34a; }
-button.btn-ok:hover:not(:disabled) { background: #15803d; }
 button.btn-secondary, a.btn.btn-secondary { background: var(--surface-2); border-color: var(--line-strong); color: var(--text); }
 button.btn-secondary:hover:not(:disabled), a.btn.btn-secondary:hover { background: var(--surface-3); }
 button.btn-ghost, a.btn.btn-ghost { background: transparent; color: var(--text-2); }
@@ -269,18 +257,11 @@ tr:hover td { background: rgba(255,255,255,.018); }
 .ota-safety .warn { color: var(--warn); font-weight: 600; }
 
 /* === Listen === */
-.list-row { padding: 11px 0; border-bottom: 1px solid var(--line); font-size: .88rem; color: var(--text-2); }
-.list-row:last-child { border-bottom: none; }
 .empty { color: var(--text-3); padding: 18px 0 6px; font-size: .9rem; }
 
 /* === Fortschrittsbalken === */
 .progress { width: 100%; height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
 .progress-bar { height: 100%; background: var(--accent); transition: width .25s ease; border-radius: 999px; }
-
-/* === Sektion-Gruppen === */
-.section-group { margin-bottom: 28px; }
-.section-group:last-child { margin-bottom: 0; }
-.section-group > h2 { margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 
 /* === Passwort-Felder === */
 .pw-field {
@@ -456,7 +437,6 @@ body:has(.save-bar:not([hidden])) main { padding-bottom: 90px; }
 
 /* Gesundheit, Protokolle, Sicherung (Seite Status) */
 .health-banner { background: linear-gradient(90deg, rgba(245,165,36,.26), rgba(245,165,36,.12)); color: #ffe7b8; border-bottom-color: rgba(245,165,36,.4); }
-.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 10px 0; }
 .health-item { background: var(--bg-card2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; }
 .health-item span { display: block; font-size: .72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; }
@@ -593,7 +573,6 @@ body:has(.save-bar:not([hidden])) main { padding-bottom: 90px; }
   h1 { font-size: 1.4rem; }
   .page-head { margin-bottom: 16px; }
   .card { padding: 16px; }
-  .kpi { font-size: 1.4rem; }
   .dash-side { grid-template-columns: 1fr; }
   .hero { min-height: 0; padding: 20px; }
   .hero-time { font-size: 3.6rem; }

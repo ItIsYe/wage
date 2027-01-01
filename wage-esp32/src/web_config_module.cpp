@@ -45,8 +45,6 @@ static const uint32_t STANDBY_FRAME_MIN_MS = 30U;
 static const uint32_t STANDBY_FRAME_MAX_MS = 1000U;
 static const uint32_t STANDBY_CHANGE_MIN_LIMIT_MS = 100U;
 static const uint32_t STANDBY_CHANGE_MAX_LIMIT_MS = 5000U;
-static const uint32_t WIFI_CONNECT_TIMEOUT_MIN_MS = 3000U;
-static const uint32_t WIFI_CONNECT_TIMEOUT_MAX_MS = 30000U;
 
 static String wifiDiagSsid;
 static String wifiDiagStatusText = "not attempted";

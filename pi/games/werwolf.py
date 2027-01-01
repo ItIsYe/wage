@@ -20,7 +20,6 @@ import random
 from .engine import Game, ranking
 from .rooms import Room
 
-ROLES = {"wolf": "Werwolf", "seer": "Seherin", "witch": "Hexe", "hunter": "Jäger", "villager": "Dorfbewohner"}
 NIGHT_SECONDS, WITCH_SECONDS, HUNTER_SECONDS, VOTE_SECONDS = 60, 40, 30, 90
 WIN_POINTS = 500
 

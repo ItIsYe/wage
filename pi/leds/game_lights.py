@@ -4,15 +4,15 @@ Reine Rechnung ohne Hardware (testbar); led_service.py setzt die Pixel. Lichtzus
 (app_state "games_light", siehe games/lights.py):
   lobby      lila-tuerkiser Verlauf, der langsam wandert
   game       ruhiges lila Atmen (z.B. waehrend der Auswertung)
-  countdown  Balken ueber alle Streifen, der mit der Zeit kuerzer wird: gruen -> gelb -> rot, am Ende blinkend
+  countdown  Balken ueber alle Streifen, der mit der Zeit kuerzer wird: gruen -> blau -> pink, am Ende blinkend
   flash      kurzer weisser Blitz bei Aufloesung/Ergebnis, danach wie "game"
   spin       schnelles Lauflicht, solange das Gluecksrad dreht
   scale      tuerkises Pulsieren: jemand muss an die Waage
   party      bunte Funken zum Endstand
-  buzzer     Reaktions-Buzzer: rot pulsierend ("Achtung"), zum Startsignal schlagartig gruen
+  buzzer     Reaktions-Buzzer: pink pulsierend ("Achtung"), zum Startsignal schlagartig gruen
   night      Werwolf-Nacht: tiefblaues, langsames Atmen
-  bomb       Heisse Kartoffel: orange-rotes Pulsieren, das immer schneller wird
-  boom       Knall: rotes Aufblitzen, das abklingt
+  bomb       Heisse Kartoffel: Pulsieren blau -> pink, das immer schneller wird
+  boom       Knall: weisses Aufblitzen, das pink nachglueht
 
 Mit einem Layout (layout.py, Pixelpositionen aus dem Rahmen-Modell) laufen Lobby-Verlauf, Countdown,
 Gluecksrad, Blitz und Knall raeumlich: rund um den Rahmen, von vorne nach hinten bzw. von der Mitte aus.

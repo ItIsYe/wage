@@ -110,7 +110,7 @@ if [ "${WAGE_UPDATE_RESTART_ALL:-0}" != "1" ] && [ -f "$REQ_SUM_FILE" ] && [ "$(
     PIP_CHANGED=0
 else
     # Ohne --upgrade: installiert nur Fehlendes und gepinnte Versionen. --upgrade zog bei jedem Update
-    # ungepinnte Pakete (z.B. numpy) hoch - langsam auf dem Pi und ein unnötiges Risiko.
+    # ungepinnte Pakete hoch - langsam auf dem Pi und ein unnötiges Risiko.
     "$PI/.venv/bin/pip" install -q -r "$PI/requirements.txt" 2>&1 | tail -5 | while read l; do log "  pip: $l"; done
     echo "$REQ_SUM" > "$REQ_SUM_FILE"
     log "  Pakete aktuell"

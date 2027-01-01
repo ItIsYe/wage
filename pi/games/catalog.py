@@ -139,7 +139,7 @@ RULES = {
         "Am Ende: Endstand und wer am häufigsten genannt wurde.",
     ],
     "buzzer": [
-        "Erst heißt es „Achtung“ (die LEDs leuchten rot). Nach 2–6 Sekunden werden Bildschirm, LEDs und Handys grün.",
+        "Erst heißt es „Achtung“ (die LEDs pulsieren pink). Nach 2–6 Sekunden werden Bildschirm, LEDs und Handys grün.",
         "Dann so schnell wie möglich am Handy drücken – ihr habt 3 Sekunden.",
         "Die schnellsten fünf bekommen 300, 200, 150, 100 und 50 Punkte.",
         "Wer vor Grün drückt, hat einen Fehlstart: 100 Punkte Abzug.",
