@@ -339,7 +339,10 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   Waage ein und wartet auf ihren nächsten Lauf (Status „ok“); der Lauf landet ganz normal in Läufen und
   Bestenliste. Am Ende ist wieder die vorher aktive Person eingestellt.
   - **Glücksrad**: dreht sich auf dem Bildschirm und bestimmt, wer an die Waage muss (alle oder die 3 Letzten der
-    Gesamtwertung), zeigt die Zeit und ob es eine neue Bestzeit ist. Keine Spielpunkte.
+    Gesamtwertung), zeigt die Zeit und ob es eine neue Bestzeit ist. Keine Spielpunkte. Wer seinen Lauf gemacht hat,
+    kommt nicht mehr aufs Rad, bis alle dran waren; dann beginnt von selbst eine neue Runde mit allen
+    („Die 3 Letzten“: die 3 mit den wenigsten Punkten unter denen, die noch nicht dran waren). Übersprungene bleiben
+    drauf. Gemerkt wird das nur, solange das Glücksrad läuft.
   - **Waagen-Duell**: zwei Spieler messen nacheinander, der Schnellere bekommt 500 Punkte (gleich schnell je 200).
     Wer nicht kommt, kann übersprungen werden.
 - **Wer würde eher …?** (ab 3 Spielern): Frage auf dem Bildschirm, alle stimmen am Handy für einen Mitspieler

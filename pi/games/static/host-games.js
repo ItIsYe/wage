@@ -186,8 +186,15 @@ function renderWheel(g) {
       ${r.best ? '<div class="best">🏆 Neue Bestzeit!</div>' : ''}`;
   }
   $('wheel-banner').innerHTML = banner;
-  $('wheel-hist').innerHTML = (g.history || []).length
-    ? `<h2>Zuletzt</h2><ul>${g.history.map((h) => `<li><span>${esc(h.name)}</span><b>${esc(h.time)}</b></li>`).join('')}</ul>` : '';
+  // Wer seinen Lauf gemacht hat, ist bis zur naechsten Runde nicht mehr auf dem Rad
+  let roundLine = '';
+  if (g.total) {
+    roundLine = g.open
+      ? `<div class="wheel-round">Runde ${g.round} · noch ${g.open} von ${g.total} auf dem Rad</div>`
+      : `<div class="wheel-round">Runde ${g.round}: alle waren dran – beim nächsten Drehen sind wieder alle drauf</div>`;
+  }
+  $('wheel-hist').innerHTML = roundLine + ((g.history || []).length
+    ? `<h2>Zuletzt</h2><ul>${g.history.map((h) => `<li><span>${esc(h.name)}</span><b>${esc(h.time)}</b></li>`).join('')}</ul>` : '');
   const spinBtn = `<button ${g.phase === 'spin' ? 'disabled' : ''} onclick="send({action:'game',cmd:'spin'})">${g.phase === 'ready' ? 'Drehen' : 'Nochmal drehen'}</button>`;
   $('wheel-bottom').innerHTML = `<button class="secondary" onclick="send({action:'end_game'})">Spiel beenden</button>
     <div class="spacer"></div>${g.phase === 'go' ? '<button class="secondary" onclick="send({action:\'game\',cmd:\'skip\'})">Überspringen</button>' : ''}${spinBtn}`;

@@ -595,6 +595,66 @@ def test_wheel_last3_pool():
     assert {s["id"] for s in w.host_view(0)["segments"]} == {ps[0].id, ps[1].id, ps[2].id}
 
 
+def _wheel_turn(w, store, now, ms=4000, skip=False):
+    """Einmal drehen und den Lauf des Ausgelosten abwarten (oder ueberspringen); gibt den Ausgelosten zurueck."""
+    from games.scale_games import SPIN_SECONDS
+    assert w.on_host({"cmd": "spin"}, now)
+    target = w.target
+    assert w.tick(now + SPIN_SECONDS) and w.phase == "go"
+    if skip:
+        assert w.on_host({"cmd": "skip"}, now + SPIN_SECONDS + 1) and w.phase == "ready"
+    else:
+        store.add_run(ms)
+        assert w.tick(now + SPIN_SECONDS + 1) and w.phase == "result"
+    return target
+
+
+def test_wheel_player_who_ran_stays_off_until_everyone_had_a_turn():
+    import random
+    from games.scale_games import Wheel
+    r = Room("WHEE")
+    ps = [r.join("WHEE", f"S{i}") for i in range(4)]
+    for i, p in enumerate(ps):
+        p.connected, p.person_id = True, 10 + i
+    store = FakeScale()
+    w = Wheel(r, {"pool": "all"}, now=0.0, store=store, rng=random.Random(3))
+    hv = w.host_view(0)
+    assert (hv["round"], hv["open"], hv["total"]) == (1, 4, 4)
+    # uebersprungen: bleibt auf dem Rad
+    skipped = _wheel_turn(w, store, 0.0, skip=True)
+    assert skipped in {seg["id"] for seg in w.host_view(10)["segments"]} and w.host_view(10)["open"] == 4
+    # vier Laeufe: jeder genau einmal, das Rad wird jedes Mal kleiner
+    seen = []
+    for k in range(4):
+        sizes = len(w.host_view(20 + k * 10)["segments"]) if w.phase == "ready" else None
+        seen.append(_wheel_turn(w, store, 20.0 + k * 10))
+        assert len(w.candidates) == 4 - k and seen[-1] in w.candidates
+        assert sizes in (None, 4 - k)
+    assert sorted(seen) == sorted(p.id for p in ps)
+    hv = w.host_view(70)
+    assert (hv["round"], hv["open"]) == (1, 0)
+    # alle waren dran: naechstes Drehen beginnt Runde 2 mit allen
+    _wheel_turn(w, store, 80.0)
+    assert w.round == 2 and len(w.candidates) == 4 and w.host_view(90)["open"] == 3
+
+
+def test_wheel_last3_skips_players_who_ran():
+    import random
+    from games.scale_games import Wheel
+    r = Room("WHEE")
+    ps = [r.join("WHEE", f"S{i}") for i in range(5)]
+    for i, p in enumerate(ps):
+        p.connected, p.person_id, p.score = True, 10 + i, i * 100
+    store = FakeScale()
+    w = Wheel(r, {"pool": "last3"}, now=0.0, store=store, rng=random.Random(1))
+    first = _wheel_turn(w, store, 0.0)
+    assert first in {ps[0].id, ps[1].id, ps[2].id}
+    # die 3 Letzten unter denen, die noch nicht dran waren
+    expected = [p.id for p in ps if p.id != first][:3]
+    w.phase = "ready"
+    assert {seg["id"] for seg in w.host_view(10)["segments"]} == set(expected)
+
+
 def test_scale_duel_order_points_and_skip():
     import random
     from games.scale_games import DUEL_WIN, RESULT_SECONDS, ScaleDuel
