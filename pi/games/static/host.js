@@ -121,6 +121,20 @@ function updateJoinMini(s) {
   q('[data-f="url"]').textContent = j.url_short || '';
 }
 
+let rulesBtn = null;
+function placeRulesButton() {
+  if (!rulesBtn) {
+    rulesBtn = document.createElement('button');
+    rulesBtn.className = 'secondary';
+    rulesBtn.textContent = 'Anleitung';
+    rulesBtn.addEventListener('click', () => openRules((lastState || {}).game_id));
+  }
+  const spot = document.querySelector('#game-view .host-bottom .spacer');
+  const final = ((lastState || {}).game || {}).phase === 'final';
+  if (final || !spot) { rulesBtn.remove(); return; }
+  if (rulesBtn.nextSibling !== spot) spot.parentNode.insertBefore(rulesBtn, spot);
+}
+
 function placeJoinMini() {
   const spot = document.querySelector('#game-view .host-bottom .spacer');
   if (joinMini && spot && joinMini.parentNode !== spot) spot.appendChild(joinMini);
@@ -306,7 +320,9 @@ function render(s) {
     else if (s.game_id === 'werwolf') renderWerwolf(s.game);
     updateJoinMini(s);
     placeJoinMini();
+    placeRulesButton();
   } else {
+    closeRules();
     wheelKey = '';
     drawKey = '';
     renderLobby(s);
@@ -399,3 +415,4 @@ function connect() {
 }
 
 connect();
+loadRules().catch(() => {});   // Anleitungen vorab holen, damit der Knopf sofort reagiert

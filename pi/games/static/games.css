@@ -529,3 +529,18 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 
 button:active:not(:disabled) { transform: translateY(1px); }
 button:not(.secondary):not(.danger):not(.kick):hover:not(:disabled) { filter: brightness(1.08); }
+
+/* Anleitung je Spiel (Fenster #rules, Bildschirm und Handy) */
+.rules-overlay { text-align: left; font-size: 1rem; z-index: 10; }
+.rules-box { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px 24px;
+  width: min(720px, 100%); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px);
+  display: flex; flex-direction: column; overflow: hidden; }
+.rules-box h2 { margin: 0; font-size: 1.4rem; }
+.rules-meta { color: var(--muted); font-size: .9rem; margin: 2px 0 10px; }
+.rules-list { margin: 0; padding: 0 4px 0 1.2em; overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.rules-list li { margin: 8px 0; line-height: 1.4; }
+.rules-box button.wide { width: 100%; padding: 12px; font-size: 1.05rem; margin-top: 14px; flex: none; }
+.setup-actions .rules-open { margin-right: auto; }
+.play h1 { display: flex; align-items: center; }
+.play h1 .rules-btn { margin-left: auto; width: auto; padding: 7px 12px; font-size: .9rem; }
+@media (max-width: 480px) { .rules-box { padding: 16px 18px; } .rules-list li { margin: 7px 0; } }

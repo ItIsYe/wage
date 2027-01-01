@@ -311,13 +311,17 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   Das Haus-WLAN ist so lange getrennt. Kann der Stick kein eigenes WLAN, bleibt er im Haus-WLAN und die Spieler
   kommen darüber. Aus dem Waage-WLAN wird niemand ins Spiel gelassen.
 - **Waage**: misst im Spiele-Modus weiter, Läufe werden gespeichert. Nach einem Neustart des Pi ist er wieder Waage.
+- **Anleitung**: Jedes Spiel hat eine kurze Anleitung (Ablauf, Punkte, wer gewinnt). Am Pi-Bildschirm über den
+  Knopf „Anleitung“ beim Einstellen vor dem Start und unten links im laufenden Spiel, am Handy über den Knopf oben
+  rechts, solange ein Spiel läuft. Die Texte stehen in `games/catalog.py` (`RULES`, abrufbar unter `/api/rules`);
+  ein Test prüft, dass die Punktzahlen darin zu den Spielen passen.
 - **Quiz & Schätzfragen**: Einstellungen vor dem Start (5/10/15/20 Fragen, 15/20/30 s, gemischt/nur Auswahl/nur
   Schätzen). Auswahlfrage: richtig 500 Punkte + bis zu 500 fürs Tempo. Schätzfrage: nach Nähe 1000/750/500/300,
   danach 200; exakt getroffen +250. Die Frage endet früher, wenn alle geantwortet haben; die Auflösung geht nach
   12 s von selbst weiter. Punkte kommen beim Zurückkehren in die Gesamtwertung des Raums.
   Fragenkatalog: `pi/games/data/quiz_de.json` (bei Auswahlfragen steht die richtige Antwort vorn).
 - Neues Spiel: Klasse auf Basis von `games/engine.py` (Helfer dort: `ranking`, `option`, `pick_fresh`,
-  `sync_events` für Stand nach dem Verbinden), Eintrag in `games/catalog.py`, Ansicht für Bildschirm und Handy in
+  `sync_events` für Stand nach dem Verbinden), Eintrag in `games/catalog.py` (samt Anleitung in `RULES`), Ansicht für Bildschirm und Handy in
   `games/static/host-*.js` und `play-*.js` (gemeinsame Helfer in `common.js`; `host.js`/`play.js` sind Lobby,
   Verbindung und Verteilung auf die Spiele).
 - **4 gewinnt / Tic-Tac-Toe**: zwei Spieler am Handy (vor dem Start auswählen, sonst zufällig), alle anderen
@@ -334,7 +338,7 @@ Der Pi ist entweder **Waage** (Standard) oder **Spielleiter**. Umschalten unter 
   zu viel, zu wenig oder vertauscht: Tulpe/Tullpe, Tübingen/Tübigen), zählen als doppelt; an der Variante steht
   „≈ wie Tulpe“, und „nicht gleich“ trennt sie wieder (z.B. Hamburg/Homburg). Bei Land, Tier, Beruf, Essen und
   Getränk schlägt ein Offline-Wörterbuch (pyspellchecker, Deutsch) sehr nahe Korrekturen vor („Tippfehler? →
-  Elefant“); das ändert keine Punkte, die Spielleitung entscheidet wie bisher. Bei Städten, Flüssen, Namen, Promis
+  Elefant“); das ändert keine Punkte, abgestimmt wird wie bisher. Bei Städten, Flüssen, Namen, Promis
   und Marken kein Wörterbuch (es kennt zu wenige Eigennamen und schlägt dort Unsinn vor). Das Wörterbuch lädt beim
   Start des Spiels im Hintergrund.
 - **Montagsmaler**: Einer wählt aus 3 Wörtern und malt am Handy, das Bild erscheint live auf dem Bildschirm, die
