@@ -53,14 +53,17 @@ function renderLobby(s) {
 
   const players = s.room.players || [];
   $('player-count').textContent = `${players.length}/${s.room.max}`;
+  // 4 Kacheln je Reihe, damit auch lange Namen (bis 16 Zeichen) lesbar bleiben. Freie Plaetze nur bis zum Ende der
+  // angefangenen Reihe: bis 8 Spieler bleibt es bei hoechstens zwei Reihen, die Spieleauswahl behaelt ihren Platz.
   const tiles = players.map((p) => `
     <div class="player">
       <span class="dot ${p.connected ? '' : 'off'}"></span>
-      <span class="name">${esc(p.name)}</span>
-      ${p.score ? `<span class="score">${fmt(p.score)}</span>` : ''}
+      <span class="pinfo"><span class="name">${esc(p.name)}</span>${p.score ? `<span class="score">${fmt(p.score)}</span>` : ''}</span>
       <button class="kick" title="Entfernen" onclick="kick('${esc(p.id)}', '${esc(p.name)}')">✕</button>
     </div>`);
-  for (let i = players.length; i < s.room.max; i += 1) tiles.push('<div class="player empty">frei</div>');
+  const cols = 4;
+  const slots = Math.min(s.room.max, players.length ? Math.ceil(players.length / cols) * cols : cols);
+  for (let i = players.length; i < slots; i += 1) tiles.push('<div class="player empty">frei</div>');
   $('players').innerHTML = tiles.join('');
 
   $('games').innerHTML = (s.games || []).map((g) => `

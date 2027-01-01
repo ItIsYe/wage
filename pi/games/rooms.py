@@ -35,6 +35,7 @@ class Player:
     connected: bool = False
     joined_at: float = field(default_factory=time.time)
     person_id: int | None = None      # Person der Waage (Kombi-Spiele), gilt fuer den ganzen Abend
+    device: str | None = None         # MAC-Adresse des Handys (nur im Speicher), erkennt dasselbe Geraet wieder
 
     def public(self) -> dict:
         return {"id": self.id, "name": self.name, "score": self.score, "connected": self.connected}
@@ -46,7 +47,10 @@ class Room:
         self.players: dict[str, Player] = {}
         self.phase = "lobby"
 
-    def join(self, code: str, name: str) -> Player:
+    def join(self, code: str, name: str, device: str | None = None) -> Player:
+        """device: MAC-Adresse des Handys, falls bekannt. Dasselbe Handy bekommt seinen Platz sofort zurueck (z.B.
+        Bildschirm war aus, Anmeldefenster neu geoeffnet, Browser-Daten weg) - auch wenn der Pi die alte Verbindung
+        noch fuer lebendig haelt. Ein anderes Geraet bekommt einen belegten Namen erst, wenn der Spieler getrennt ist."""
         if (code or "").strip().upper() != self.code:
             raise JoinError("Falscher Raumcode – schau auf den Bildschirm.")
         name = clean_name(name)
@@ -56,15 +60,17 @@ class Room:
             raise JoinError(f"Der Name ist zu lang (höchstens {NAME_MAX} Zeichen).")
         same = next((p for p in self.players.values() if p.name.casefold() == name.casefold()), None)
         if same is not None:
-            if same.connected:
+            same_device = device is not None and same.device == device
+            if same.connected and not same_device:
                 raise JoinError("Der Name ist schon vergeben – nimm einen anderen.")
             # Platz mit gleichem Namen wieder einnehmen (z.B. anderes Handy oder Browser-Daten weg);
-            # Punkte bleiben, das alte Handy kommt nicht mehr hinein
+            # Punkte bleiben, das alte Handy bzw. Fenster kommt nicht mehr hinein
             same.token = secrets.token_urlsafe(16)
+            same.device = device or same.device
             return same
         if len(self.players) >= MAX_PLAYERS:
             raise JoinError(f"Der Raum ist voll ({MAX_PLAYERS} Spieler).")
-        player = Player(id=secrets.token_hex(4), name=name, token=secrets.token_urlsafe(16))
+        player = Player(id=secrets.token_hex(4), name=name, token=secrets.token_urlsafe(16), device=device)
         self.players[player.id] = player
         return player
 
@@ -72,6 +78,11 @@ class Room:
         if not token:
             return None
         return next((p for p in self.players.values() if secrets.compare_digest(p.token, token)), None)
+
+    def by_device(self, device: str | None) -> Player | None:
+        if not device:
+            return None
+        return next((p for p in self.players.values() if p.device == device), None)
 
     def remove(self, player_id: str) -> Player | None:
         return self.players.pop(player_id, None)
