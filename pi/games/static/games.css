@@ -260,6 +260,7 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .result-time.small { font-size: 2.4rem; }
 .best { font-weight: 800; color: #facc15; margin-top: 4px; }
 #wheel-hist h2 { margin: 0 0 6px; font-size: .8rem; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+.wheel-round { color: var(--muted); font-size: .95rem; margin-bottom: 12px; line-height: 1.35; }
 #wheel-hist ul { list-style: none; margin: 0; padding: 0; }
 #wheel-hist li { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--border); }
 .sd-main { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; min-height: 0; }
